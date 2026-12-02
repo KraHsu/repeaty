@@ -34,7 +34,7 @@ test('deck selection retains the prototype motion without stale selections and r
     })
   const active = await animateSelection()
   expect(active).toHaveLength(1)
-  expect(active[0]!.duration).toBe(220)
+  expect(active[0]!.duration).toBe(200)
   expect(active[0]!.keyframes[0]!.transform).toBe('translateY(6px)')
   const selectedName = await page.locator('.b-deck-tile').first().locator('.deck-title').innerText()
   await expect(page.locator('.b-focus-card h2')).toHaveText(selectedName)
@@ -45,6 +45,14 @@ test('deck selection retains the prototype motion without stale selections and r
     )
     .toBe('1')
   await page.screenshot({ path: info.outputPath('prototype-home.png'), animations: 'disabled' })
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.reduceMotion = 'true'
+  })
+  expect(await animateSelection()).toEqual([])
+  await page.evaluate(() => {
+    document.documentElement.dataset.reduceMotion = 'false'
+  })
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await animateSelection()).toEqual([])

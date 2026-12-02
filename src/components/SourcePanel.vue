@@ -3035,13 +3035,20 @@ const readerActions = computed<MenuAction[]>(() => [
 .reading-splitter::after {
   content: '';
   position: absolute;
-  inset: 0 5px;
-  background: transparent;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--ui-border-muted);
   border-radius: 2px;
-  transition: background-color 150ms;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    width var(--motion-fast) var(--ease-standard);
 }
 .reading-splitter:hover::after,
 .reading-splitter:focus-visible::after {
+  width: 2px;
   background: var(--green);
 }
 .reading-splitter:focus-visible {
@@ -3050,10 +3057,13 @@ const readerActions = computed<MenuAction[]>(() => [
 }
 .source-list {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.25rem;
   max-height: 70vh;
   overflow: auto;
-  padding: 0.2rem;
+  padding: 0.25rem;
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
 }
 .source-list-pages {
   display: flex;
@@ -3064,24 +3074,20 @@ const readerActions = computed<MenuAction[]>(() => [
 .source-list-item {
   text-align: left;
   display: grid;
-  gap: 0.625rem;
-  padding: 1.25rem;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem;
   color: inherit;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
-  transition:
-    border-color 160ms,
-    background-color 160ms;
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
 .source-list-item:hover {
-  border-color: color-mix(in srgb, var(--green) 50%, var(--ui-border));
-  background: var(--ui-bg-muted);
+  background: var(--app-fill-subtle);
 }
 .source-list-item.selected {
-  border-color: var(--green);
-  background: var(--sage);
+  background: var(--app-selected);
 }
 .source-list-title {
   border: 0;
@@ -3093,7 +3099,7 @@ const readerActions = computed<MenuAction[]>(() => [
   cursor: pointer;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
-  line-height: 1.65;
+  line-height: 1.5;
 }
 .source-continue {
   justify-self: start;
@@ -3111,18 +3117,19 @@ const readerActions = computed<MenuAction[]>(() => [
 }
 .source-list-item .source-priority-badge {
   justify-self: start;
-  padding: 0.2rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  padding: 0.125rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-xs);
   color: var(--green);
-  background: var(--ui-bg-muted);
+  background: var(--app-selected);
 }
 .source-reader {
   min-width: 0;
   padding: 2rem;
   background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
 }
 .source-reader-heading {
   display: flex;

@@ -5,20 +5,20 @@ export async function sidebarDragFlow(page: Page) {
   await expect(page.getByRole('button', { name: '创建卡组', exact: true }).first()).toBeEnabled()
   const separator = page.getByRole('separator', { name: '调整侧栏宽度', exact: true })
   await expect(separator).toHaveAttribute('aria-orientation', 'vertical')
-  await expect(separator).toHaveAttribute('aria-valuenow', '80')
+  await expect(separator).toHaveAttribute('aria-valuenow', '64')
   const box = (await separator.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + 90)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2 + 220, box.y + 130, { steps: 5 })
+  await page.mouse.move(box.x + box.width / 2 + 236, box.y + 130, { steps: 5 })
   await page.mouse.up()
   await expect(separator).toHaveAttribute('aria-valuenow', '300')
   await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-resizing/)
   await page.reload()
   await expect(separator).toHaveAttribute('aria-valuenow', '300')
   await separator.dblclick()
-  await expect(separator).toHaveAttribute('aria-valuenow', '80')
+  await expect(separator).toHaveAttribute('aria-valuenow', '64')
   await page.reload()
-  await expect(separator).toHaveAttribute('aria-valuenow', '80')
+  await expect(separator).toHaveAttribute('aria-valuenow', '64')
 }
 
 export async function sidebarKeyboardFlow(page: Page) {
@@ -29,7 +29,7 @@ export async function sidebarKeyboardFlow(page: Page) {
   await separator.press('End')
   await expect(separator).toHaveAttribute('aria-valuenow', '360')
   await separator.press('Home')
-  await expect(separator).toHaveAttribute('aria-valuenow', '72')
+  await expect(separator).toHaveAttribute('aria-valuenow', '60')
   await expect(page.locator('.app-layout')).toHaveClass(/sidebar-collapsed/)
   await expect(page.locator('.topbar select')).toHaveCount(0)
   const createDeck = page.getByRole('button', { name: '创建卡组', exact: true }).first()
@@ -73,9 +73,9 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(page.locator('.settings-categories')).toHaveCount(0)
   await separator.focus()
   await separator.press('ArrowRight')
-  await expect(separator).toHaveAttribute('aria-valuenow', '80')
+  await expect(separator).toHaveAttribute('aria-valuenow', '68')
   await separator.press('ArrowLeft')
-  await expect(separator).toHaveAttribute('aria-valuenow', '72')
+  await expect(separator).toHaveAttribute('aria-valuenow', '60')
   await separator.press('End')
   await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-collapsed/)
   await expect(settings.locator('.nav-label')).toBeVisible()
@@ -99,16 +99,18 @@ export async function sidebarToggleFlow(page: Page) {
     await page.mouse.click(center.x, center.y)
     await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
     await expect(toggle).toHaveAccessibleName(expanded ? '收起侧栏' : '展开侧栏')
-    await expect(separator).toHaveAttribute('aria-valuenow', expanded ? '208' : '80')
+    await expect(separator).toHaveAttribute('aria-valuenow', expanded ? '208' : '64')
     const box = (await toggle.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - center.x)).toBeLessThanOrEqual(0.5)
     expect(Math.abs(box.y + box.height / 2 - center.y)).toBeLessThanOrEqual(0.5)
     if (expanded) await expect(help.locator('.nav-label')).toBeVisible()
     else await expect(help.locator('.nav-label')).toBeHidden()
   }
-  const divider = page.getByRole('separator', { name: '学习与管理', exact: true })
-  await expect(divider).toBeVisible()
-  await expect(divider).toHaveCSS('border-top-width', '1px')
+  await page.mouse.click(center.x, center.y)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const groupHeading = page.locator('.sidebar-group-heading[data-group="management"]')
+  await expect(groupHeading).toBeVisible()
+  await expect(groupHeading).toHaveText('资料与管理')
   const materials = (await page
     .locator('.main-nav')
     .getByRole('button', { name: '学习材料', exact: true })
@@ -117,7 +119,7 @@ export async function sidebarToggleFlow(page: Page) {
     .locator('.main-nav')
     .getByRole('button', { name: '数据与备份', exact: true })
     .boundingBox())!
-  const dividerBox = (await divider.boundingBox())!
-  expect(dividerBox.y).toBeGreaterThanOrEqual(materials.y + materials.height)
-  expect(dividerBox.y + dividerBox.height).toBeLessThanOrEqual(management.y)
+  const headingBox = (await groupHeading.boundingBox())!
+  expect(headingBox.y).toBeGreaterThanOrEqual(materials.y + materials.height)
+  expect(headingBox.y + headingBox.height).toBeLessThanOrEqual(management.y)
 }

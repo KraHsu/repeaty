@@ -25,7 +25,6 @@ const disclosureLabel = computed(() =>
     :data-path="tree.selectedPath.value.has(node.key) ? '' : undefined"
   >
     <div class="branched-menu__row" role="presentation">
-      <span v-if="item.parent" class="branched-menu__branch" aria-hidden="true" />
       <UButton
         :ref="(value) => tree.registerRow(node.key, value)"
         :id="`${tree.idPrefix}-category-${node.key}`"
