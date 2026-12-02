@@ -4,23 +4,10 @@ const manifest = JSON.parse(await readFile('dist/.vite/manifest.json', 'utf8'))
 for (const key of Object.keys(manifest)) {
   if (key.startsWith('plugins/') || key.startsWith('docs/examples/'))
     throw new Error(`Plugin source leaked into the application build: ${key}`)
-  if (
-    key.includes('plugins/leetcode') ||
-    key.includes('backend/') ||
-    key.includes('ServerConnection') ||
-    key.includes('AccountControls') ||
-    key.includes('desktop/') ||
-    key.includes('@tauri-apps')
-  )
-    throw new Error(`Backend module leaked into the static build: ${key}`)
+  if (key.includes('plugins/leetcode') || key.includes('desktop/') || key.includes('@tauri-apps'))
+    throw new Error(`Desktop module leaked into the static build: ${key}`)
 }
-try {
-  await access('dist/leetcode-connector.zip')
-  throw new Error('The obsolete browser extension must not be deployed.')
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error
-}
-console.log('Static build contains no backend or LeetCode modules.')
+console.log('Static build contains no desktop or LeetCode modules.')
 // Build metadata is only used for the check above. Pages excludes hidden files;
 // remove it locally too, so offline browser tests exercise the deployed artifact.
 await unlink('dist/.vite/manifest.json')

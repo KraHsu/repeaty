@@ -7,12 +7,11 @@ import { externalPlugins } from '../build/external-plugins.ts'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig(({ mode }) => {
-  const server = mode === 'server'
   const desktop = mode === 'desktop'
-  const edition = desktop ? 'desktop' : server ? 'server' : 'static'
+  const edition = desktop ? 'desktop' : 'static'
   return {
     root: fileURLToPath(new URL('..', import.meta.url)),
-    base: server || desktop ? '/' : process.env.VITE_BASE_PATH || '/',
+    base: desktop ? '/' : process.env.VITE_BASE_PATH || '/',
     optimizeDeps: { entries: ['index.html'] },
     define: { __REPEATY_EDITION__: JSON.stringify(edition) },
     server: { watch: { ignored: ['**/target/**'] } },
@@ -33,7 +32,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      outDir: desktop ? 'dist-desktop' : server ? 'dist-server' : 'dist',
+      outDir: desktop ? 'dist-desktop' : 'dist',
       target: 'esnext',
       manifest: true,
     },
@@ -49,7 +48,7 @@ export default defineConfig(({ mode }) => {
         icon: { clientBundle: { scan: { globInclude: ['src/**/*.{vue,ts}'] } } },
       }),
       externalPlugins(desktop),
-      ...(server || desktop ? [] : [offlinePlugin()]),
+      ...(desktop ? [] : [offlinePlugin()]),
     ],
     test: {
       include: ['src/**/*.test.ts'],

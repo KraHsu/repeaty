@@ -5,7 +5,7 @@ import {
   rewriteWorkspaceDocument,
   type JsonObject,
 } from '../workspace/markdown'
-import { sha256 } from '../workspace/source-revisions'
+import { sha256 } from '../workspace/hash'
 
 const extensions: Record<string, string> = {
   'image/png': 'png',

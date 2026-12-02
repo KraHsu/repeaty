@@ -30,8 +30,8 @@ Windows / macOS 安装包尚未配置代码签名或公证。自动构建、MCP 
 发布一个新版本时，在同一分支更新：
 
 - `package.json` 与 `package-lock.json` 的根包版本。
-- `server/Cargo.toml`、`src-tauri/Cargo.toml`、`crates/workspace-store/Cargo.toml`。
-- 对应三个 `Cargo.lock` 中的自身包版本，以及桌面锁文件中嵌入的本地存储包版本。
+- `src-tauri/Cargo.toml`、`crates/workspace-store/Cargo.toml`。
+- 对应两个 `Cargo.lock` 中的自身包版本，以及桌面锁文件中嵌入的本地存储包版本。
 - `src-tauri/tauri.conf.json`。
 
 运行 `node scripts/release.mjs check` 核对版本，再完成正常测试与 PR。合并后自动发布；已有公开 Release 的同版本提交只做正常检查和部署，不替换下载文件。需要发布后续修复时，增加版本号。

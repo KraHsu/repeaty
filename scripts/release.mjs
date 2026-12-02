@@ -41,7 +41,6 @@ export async function checkVersions(root = '.') {
     ['src-tauri/tauri.conf.json', (await json('src-tauri/tauri.conf.json')).version],
   ]
   for (const [directory, name] of [
-    ['server', 'repeaty-server'],
     ['src-tauri', 'repeaty-desktop'],
     ['crates/workspace-store', 'repeaty-workspace'],
   ]) {

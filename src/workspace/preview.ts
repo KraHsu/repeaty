@@ -3,13 +3,6 @@ import { classifyWorkspaceChanges, type AcceptedFile } from './changes'
 import { readWorkspaceMarkdown } from './markdown'
 
 const path = z.string().min(1).max(32_768)
-export const previewStatusSchema = z.object({
-  epoch: z.uuid(),
-  active: z.object({ path, id: z.uuid(), token: z.uuid() }).nullable(),
-  recent: z.array(z.object({ path, id: z.uuid() })).max(8),
-  restore_error: z.string().nullable(),
-})
-export type PreviewStatus = z.infer<typeof previewStatusSchema>
 export const previewScanSchema = z.object({
   token: z.uuid(),
   complete: z.boolean(),

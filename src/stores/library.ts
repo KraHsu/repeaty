@@ -3,7 +3,7 @@ import { computed, onScopeDispose } from 'vue'
 import { createLibraryState } from '../composables/library-state'
 import { createLibraryService } from '../application/library'
 import { createWorkspaceRepository } from '@repeaty-platform'
-import { remoteWorkspace, desktopEdition } from '../edition'
+import { desktopEdition } from '../edition'
 import { usePlugins } from '../plugins'
 
 export const useLibraryStore = defineStore('library', () => {
@@ -11,7 +11,6 @@ export const useLibraryStore = defineStore('library', () => {
   const state = createLibraryState()
   const service = createLibraryService(state, {
     createWorkspaceRepository,
-    remoteWorkspace,
     desktopEdition,
     canReviewCard,
   })

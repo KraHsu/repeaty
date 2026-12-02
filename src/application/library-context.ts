@@ -7,7 +7,6 @@ import type { CardEligibility } from '../core/scheduler'
 import type { DisplayMessage, MessageKey } from '../i18n'
 import type { BackupSummary, createRepository } from '../core/storage'
 import type { createNativeRepository, DocumentWrite } from '../desktop/repository'
-import type { createServerRepository } from '../backend/repository'
 import type { createBrowserRepository } from '../browser/repository'
 
 /** Application services accept observable cells without depending on Vue or Pinia. */
@@ -17,7 +16,6 @@ export interface Cell<T> {
 export type LibraryRepository =
   | ReturnType<typeof createRepository>
   | ReturnType<typeof createNativeRepository>
-  | ReturnType<typeof createServerRepository>
   | ReturnType<typeof createBrowserRepository>
 export type UndoEntry = Operation
 export interface LibraryState {
@@ -66,7 +64,6 @@ export interface LibraryContext extends LibraryState {
 }
 export interface LibraryDependencies {
   createWorkspaceRepository(onBlocked: () => void): Promise<LibraryRepository>
-  remoteWorkspace: { readonly value: boolean }
   desktopEdition: boolean
   canReviewCard: CardEligibility
 }

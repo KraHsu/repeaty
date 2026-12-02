@@ -4,7 +4,6 @@ import { clozes } from '../core/model'
 import { pluginDataSchema } from '../plugins/data'
 import { parseSourceProperties, sourcePropertyReserved } from '../core/source-properties'
 
-// M0 prototype: no filesystem, repository, UI, or global storage access.
 export const MAX_WORKSPACE_TEXT_BYTES = 2 * 1024 * 1024
 // Includes legacy plugin JSON (up to 200,000 UTF-16 code units), not just small tags.
 export const MAX_FRONTMATTER_BYTES = 1024 * 1024

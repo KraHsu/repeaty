@@ -27,7 +27,7 @@ import { sourceAtVersion } from '../../src/core/source-data'
 import { exportBackup, parseBackup, rekeyBackup } from '../../src/core/backups'
 import { prepareBackupRestore } from '../../src/core/backup-restore'
 import { readWorkspaceMarkdown, registerWorkspaceNote } from '../../src/workspace/markdown'
-import { sha256 } from '../../src/workspace/source-revisions'
+import { sha256 } from '../../src/workspace/hash'
 import type { CardDraft } from '../../src/core/card-draft-data'
 import { materialFixture } from '../fixtures/material-model'
 import {

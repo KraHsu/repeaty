@@ -19,7 +19,6 @@ async function setup() {
     state = createLibraryState(),
     service = createLibraryService(state, {
       createWorkspaceRepository: async () => repo,
-      remoteWorkspace: { value: false },
       desktopEdition: false,
       canReviewCard: () => true,
     })

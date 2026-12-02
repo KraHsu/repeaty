@@ -2,7 +2,6 @@
 import { UiButton, UiSelect } from '../components/ui'
 import { computed, ref, watch } from 'vue'
 import { t, type DisplayMessage } from '../i18n'
-import { remoteWorkspace } from '../edition'
 import { referencedSource, type SourceExcerpt } from '../core/source-data'
 import type { MediaUpload, NoteInput } from '../core/model'
 import type { CardDraft } from '../core/draft-proposals'
@@ -171,13 +170,13 @@ async function discard(id: string) {
   <UiButton
     variant="ghost"
     type="submit"
-    v-if="!remoteWorkspace && (count || draftSession.selection || draftState.error)"
+    v-if="count || draftSession.selection || draftState.error"
     @click="openQueue"
   >
     {{ t('制卡草稿（{count}）', { count }) }}
   </UiButton>
   <AppModal
-    v-if="selection && !remoteWorkspace"
+    v-if="selection"
     wide
     :title="t('通过 MCP 制卡')"
     :busy="sharing"
@@ -225,7 +224,7 @@ async function discard(id: string) {
     </form>
   </AppModal>
   <AppModal
-    v-if="queueOpen && !editing && !selection && !remoteWorkspace"
+    v-if="queueOpen && !editing && !selection"
     wide
     :title="t('制卡草稿')"
     :busy="workspace.busy.value || saving"
@@ -300,7 +299,7 @@ async function discard(id: string) {
     </section>
   </AppModal>
   <AppModal
-    v-if="editing && !remoteWorkspace"
+    v-if="editing"
     wide
     :title="t('确认制卡草稿')"
     :busy="workspace.busy.value || saving"

@@ -291,7 +291,6 @@ async function setup(name = `material-test-${crypto.randomUUID()}`, seed = true)
   const state = createLibraryState()
   const service = createLibraryService(state, {
     createWorkspaceRepository: async () => repo,
-    remoteWorkspace: { value: false },
     desktopEdition: false,
     canReviewCard: () => true,
   })

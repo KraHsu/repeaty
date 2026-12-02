@@ -2,8 +2,7 @@
 import { UiButton } from '../../components/ui'
 import { t } from '../../i18n'
 import { ChevronRight, Undo2, Redo2 } from '@lucide/vue'
-import { remoteWorkspace, desktopEdition } from '../../edition'
-import { AccountControls, DraftWorkbench } from '@repeaty-platform'
+import { DraftWorkbench } from '@repeaty-platform'
 import { useApplication } from '../context'
 const {
   workspace,
@@ -53,10 +52,6 @@ const {
         :workspace="workspace"
         :selection="mcpSelection"
         @close-selection="mcpSelection = undefined"
-      />
-      <component
-        v-if="AccountControls && (!desktopEdition || remoteWorkspace)"
-        :is="AccountControls"
       />
     </div>
   </header>

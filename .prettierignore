@@ -7,11 +7,6 @@ package-lock.json
 .agents
 .codex
 .aws
-dist-server
-server/target
-server/Cargo.lock
-playwright-report-server/
-dist-connector/
 dist-desktop/
 src-tauri/target/
 src-tauri/gen/
@@ -24,6 +19,4 @@ plugins/*/dist/
 plugins/document-reader/assets/
 plugins/pdf-reader/assets/
 plugins/packages/
-docs/designs/b-prototype/site/
 plugins/fsrs-optimizer/assets/
-plugins/static-publish/assets/

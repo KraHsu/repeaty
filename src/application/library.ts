@@ -49,7 +49,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     operations,
     redoOperations,
   } = state
-  const { createWorkspaceRepository, remoteWorkspace, desktopEdition, canReviewCard } = dependencies
+  const { createWorkspaceRepository, desktopEdition, canReviewCard } = dependencies
 
   const backupListWarning = '修改已保存，但暂时无法读取快照列表。'
 
@@ -146,10 +146,9 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       await refreshBackups()
     } catch (error) {
       if (!owns()) return
-      loadError.value =
-        remoteWorkspace.value || desktopEdition
-          ? (error as Error)
-          : '无法读取本地数据库。请确认浏览器允许本站使用存储，再刷新页面。已有数据不会被自动覆盖。'
+      loadError.value = desktopEdition
+        ? (error as Error)
+        : '无法读取本地数据库。请确认浏览器允许本站使用存储，再刷新页面。已有数据不会被自动覆盖。'
     } finally {
       if (owns()) busy.value = false
     }
@@ -449,7 +448,6 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
   }
   function localLearningSnapshot(expectedScope: string) {
     if (
-      remoteWorkspace.value ||
       !ready.value ||
       busy.value ||
       !expectedScope ||
@@ -462,7 +460,6 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
   function draftRepository(expectedScope: string) {
     // Auxiliary draft transactions may finish while a formal save is in progress.
     if (
-      remoteWorkspace.value ||
       !ready.value ||
       !expectedScope ||
       expectedScope !== scope.value ||

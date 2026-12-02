@@ -1,6 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { ref, shallowRef, watch } from 'vue'
-import { remoteWorkspace } from '../edition'
 import { LearningQueryError, type LearningQuery } from '../core/learning-reader'
 import { draftSession, bindDraftScope, receiveDrafts, type DraftWorkspace } from './drafts'
 import type {
@@ -80,8 +79,7 @@ export async function connectLearningReader(reader: DraftWorkspace): Promise<() 
         scope,
         signal: controller.signal,
         assertCurrent() {
-          if (!alive || scope !== reader.scope.value || remoteWorkspace.value)
-            throw new Error('library-changed')
+          if (!alive || scope !== reader.scope.value) throw new Error('library-changed')
         },
       },
       { authorize: async () => false, grant: () => automationGrant.value },
@@ -90,7 +88,7 @@ export async function connectLearningReader(reader: DraftWorkspace): Promise<() 
   onRequest.onmessage = async (request) => {
     let reply: unknown
     try {
-      if (!alive || remoteWorkspace.value) throw new LearningQueryError('library-unavailable')
+      if (!alive) throw new LearningQueryError('library-unavailable')
       let data: unknown
       if (request.query.tool === 'repeaty_automation_status') {
         data = automationApi(request.scope).capabilities()
@@ -166,7 +164,7 @@ export async function connectLearningReader(reader: DraftWorkspace): Promise<() 
     const attachment = await invoke<string>('mcp_attach', { onRequest })
     function update() {
       const scope = reader.scope.value
-      bindDraftScope(reader, remoteWorkspace.value ? '' : scope)
+      bindDraftScope(reader, scope)
       if (scope !== lastScope) {
         lastScope = scope
         controller.abort()
@@ -182,8 +180,8 @@ export async function connectLearningReader(reader: DraftWorkspace): Promise<() 
           scope,
           scopeEpoch,
           sequence: ++sequence,
-          available: reader.ready.value && !reader.busy.value && !remoteWorkspace.value,
-          ready: reader.ready.value && !remoteWorkspace.value,
+          available: reader.ready.value && !reader.busy.value,
+          ready: reader.ready.value,
           automation: {
             readEnabled: !!automationGrant.value,
             writeEnabled: !!automationGrant.value?.write,
@@ -196,7 +194,6 @@ export async function connectLearningReader(reader: DraftWorkspace): Promise<() 
         () => reader.scope.value,
         () => reader.ready.value,
         () => reader.busy.value,
-        remoteWorkspace,
         automationGrant,
       ],
       () => {

@@ -8,7 +8,7 @@ import type {
   SourceBatchUpdate,
   ReadingUpdate,
 } from '../core/source-data'
-import { remoteWorkspace, desktopEdition } from '../edition'
+import { desktopEdition } from '../edition'
 import type { useLibrary } from '../composables/useLibrary'
 import type { useReadingProgress } from '../composables/useReadingProgress'
 import type { useStudyClock } from './useStudyClock'
@@ -39,7 +39,7 @@ export function useSourceActions({
       scope: workspace.scope.value,
       reading: readingProgress,
       now: now.value,
-      canShare: desktopEdition && !remoteWorkspace.value,
+      canShare: desktopEdition,
       read: workspace.getSource,
       save: saveSource,
       updateDetails: editSourceDetails,

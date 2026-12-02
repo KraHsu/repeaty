@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { fixture } from './test-fixtures'
 import { prepareRetiredDocument } from './retired-document'
 import { createWorkspaceMarkdown, readWorkspaceMarkdown } from '../workspace/markdown'
-import { sha256 } from '../workspace/source-revisions'
+import { sha256 } from '../workspace/hash'
 
 it('pairs newer note bodies, variants and attachments with their retired raw while retaining unrelated YAML', async () => {
   const note = fixture({
