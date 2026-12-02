@@ -1,6 +1,6 @@
 # 渐进阅读参考
 
-[开发计划](../open-learning-runtime-roadmap.md) · [材料使用说明](SOURCES.md)
+[返回首页](../README.md) · [材料使用说明](SOURCES.md)
 
 参考项目：[Foliole](https://github.com/campfirium/foliole)。以下记录基于其 `dev` 分支提交 [`708d977`](https://github.com/campfirium/foliole/tree/708d977634c87cd2464dfcfe65413fa45457a159)（2026-10-20 读取）；这是开发分支，后续评估以具体版本为准。
 

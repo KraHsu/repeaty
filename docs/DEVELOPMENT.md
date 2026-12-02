@@ -18,11 +18,9 @@ npm run format:check # 格式检查；npm run format 自动整理
 npm run typecheck    # Vue / TypeScript 类型检查
 npm test             # 核心逻辑、离线缓存、语言偏好与 DOM 交互测试
 npm run build        # 纯前端构建到 dist/，复制已构建插件包并检查宿主模块隔离
-npm run build:server # 后端版网页到 dist-server/，不生成离线缓存
 npm run preview      # 本地预览生产构建
 npm run test:e2e     # 构建后执行 Playwright，使用生产站点而非开发服务器
 npm run check        # 格式检查 + 单元测试 + 静态构建 + 浏览器测试
-npm run check:server # Schema 一致性、插件测试、Rust fmt/clippy/test、后端浏览器测试
 npm run schema:workspace # 修改实体模型后重新生成 Rust 使用的 JSON Schema
 ```
 
