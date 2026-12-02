@@ -11,7 +11,7 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Prototype roots are private and fixed. Full capability-based directory traversal is an M1 gate.
+/// Opens a regular file without following symlinks, reparse points, or hard links.
 pub fn regular_file(path: &Path) -> io::Result<File> {
     open_regular(path, false)
 }

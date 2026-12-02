@@ -10,7 +10,7 @@ import {
   readWorkspaceMarkdown,
   workspaceBytes,
 } from '../workspace/markdown'
-import { sha256 } from '../workspace/source-revisions'
+import { sha256 } from '../workspace/hash'
 import { prepareBackupRestore } from './backup-restore'
 
 it.each(['indexeddb', 'readonly-copy'] as const)(

@@ -1,12 +1,10 @@
-//! Desktop workspace storage and isolated file protocol experiments.
+//! Desktop workspace storage and native file transaction engine.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod atomic;
 pub mod attachments;
 pub mod backup;
 pub mod files;
-pub mod preview;
-pub mod prototype;
 
 pub mod error;
 pub mod records;
