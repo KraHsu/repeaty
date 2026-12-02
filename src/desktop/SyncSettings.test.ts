@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, shallowRef } from 'vue'
 import SyncSettings from './SyncSettings.vue'
 import { setLocale } from '../i18n'
-import { isPrivateSyncAddress, syncUiKey, type SyncAction, type SyncUiState } from '../sync/ui'
+import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncUiState } from '../sync/ui'
 
 let unmount: (() => void) | undefined
 const clipboard = vi.fn(async (_value: string) => {})
+
 beforeEach(() => {
   setLocale('zh-CN')
   vi.clearAllMocks()
@@ -15,6 +16,7 @@ beforeEach(() => {
     value: { writeText: clipboard },
   })
 })
+
 afterEach(() => {
   unmount?.()
   unmount = undefined
@@ -29,10 +31,9 @@ function initial(overrides: Partial<SyncUiState> = {}): SyncUiState {
     paused: false,
     deviceId: 'device-this',
     groupId: 'group-this',
-    address: '192.168.1.8:43127',
+    relayUrl: 'https://relay.example.com',
+    hasAccessToken: false,
     invite: null,
-    peers: [{ id: 'device-other', name: 'Study laptop', address: '192.168.1.9:43127' }],
-    requests: [],
     pending: 0,
     conflicts: [],
     preview: null,
@@ -42,6 +43,7 @@ function initial(overrides: Partial<SyncUiState> = {}): SyncUiState {
     ...overrides,
   }
 }
+
 async function mount(
   overrides: Partial<SyncUiState> = {},
   implementation?: (action: SyncAction) => Promise<void>,
@@ -57,6 +59,7 @@ async function mount(
   await nextTick()
   return { host, state, run }
 }
+
 function button(label: string, root: ParentNode = document) {
   const result = [...root.querySelectorAll<HTMLButtonElement>('button')].find(
     (entry) => entry.textContent?.trim() === label,
@@ -64,53 +67,70 @@ function button(label: string, root: ParentNode = document) {
   expect(result, `Button: ${label}`).toBeDefined()
   return result!
 }
+
 async function click(label: string) {
   button(label).click()
   await nextTick()
   await Promise.resolve()
   await nextTick()
 }
+
 async function input(element: HTMLInputElement, value: string) {
   element.value = value
   element.dispatchEvent(new Event('input', { bubbles: true }))
   await nextTick()
 }
 
-it('only accepts explicit private or loopback address literals', () => {
-  for (const address of [
-    '10.2.3.4:443',
-    '172.16.0.2:65535',
-    '192.168.1.8:43127',
-    '127.0.0.1:80',
-    '[::1]:80',
-    '[fd12::1]:80',
+it('only accepts valid HTTPS relay URLs and explicit HTTP loopback addresses', () => {
+  for (const url of [
+    'https://relay.example.com',
+    'https://relay.example.com:8443/repeaty',
+    'https://relay.example.com/',
+    'http://localhost:8787',
+    'http://localhost',
+    'http://127.0.0.1:8787',
+    'http://[::1]:8787',
+    'http://[::1]/sync',
   ]) {
-    expect(isPrivateSyncAddress(address), address).toBe(true)
+    expect(isValidRelayUrl(url), url).toBe(true)
   }
-  for (const address of [
-    '8.8.8.8:80',
-    '0.0.0.0:80',
-    '192.168.1.8:0',
-    '192.168.1.8:65536',
-    'localhost:80',
-    'https://192.168.1.8',
-    '192.168.1.8:80/path',
-    '[::]:80',
-    '[2001:db8::1]:80',
-    '192.168.1.999:80',
-    '127.00.0.1:80',
+  for (const url of [
+    '',
+    '   ',
+    'http://relay.example.com',
+    'http://192.168.1.8:8787',
+    'http://127.0.0.2:8787',
+    'ftp://relay.example.com',
+    'https://user:pass@relay.example.com',
+    'https://user@relay.example.com',
+    'https://:@relay.example.com',
+    'https://relay.example.com?token=1',
+    'https://relay.example.com?',
+    'https://relay.example.com#section',
+    'https://relay.example.com#',
+    'https:relay.example.com',
+    'https://relay.example.com/with space',
+    `https://relay.example.com/${'a'.repeat(2048)}`,
   ]) {
-    expect(isPrivateSyncAddress(address), address).toBe(false)
+    expect(isValidRelayUrl(url), url).toBe(false)
   }
 })
 
+it('clearly explains that no default official relay node is deployed and content is E2EE', async () => {
+  const { host } = await mount()
+  expect(host.textContent).toContain('公网中继同步')
+  expect(host.textContent).toContain('当前尚未提供默认官方公网中继节点')
+  expect(host.textContent).toContain('本机端到端加密')
+})
+
 it('never starts a network action or exposes an invitation on mount', async () => {
-  const secret = 'pairing-invitation-secret'
+  const secret =
+    '{"version":2,"groupId":"group-this","relayUrl":"https://relay.example.com","groupKey":"secret-key"}'
   const { host, run, state } = await mount({ invite: secret })
   expect(run).not.toHaveBeenCalled()
   expect(clipboard).not.toHaveBeenCalled()
   expect(host.innerHTML).not.toContain(secret)
-  await click('添加设备或更改连接')
+  await click('配置中继或添加设备')
   await click('显示邀请')
   expect(host.querySelector('textarea')?.value).toBe(secret)
   await click('隐藏邀请')
@@ -124,33 +144,62 @@ it('never starts a network action or exposes an invitation on mount', async () =
   expect(host.textContent).not.toContain('邀请已复制。')
 })
 
-it('keeps setup collapsed for a paired library and opens it for a new group', async () => {
-  const { host, state } = await mount({ requests: [{ id: 'request-one', name: 'Desk computer' }] })
-  expect(host.querySelector('input')).toBeNull()
-  expect(button('添加设备或更改连接').getAttribute('aria-expanded')).toBe('false')
-  expect(button('批准加入')).toBeDefined()
-  state.value = initial({ groupId: null, enabled: false })
+it('keeps setup collapsed for a configured group and opens it when no group or relay URL is set', async () => {
+  const { host, state } = await mount()
+  expect(host.querySelector('#sync-relay-url')).toBeNull()
+  expect(button('配置中继或添加设备').getAttribute('aria-expanded')).toBe('false')
+  state.value = initial({ groupId: null, enabled: false, relayUrl: '' })
   await nextTick()
-  await vi.waitFor(() => expect(host.querySelector('input[type="text"]')).not.toBeNull())
-  expect(button('添加设备或更改连接').getAttribute('aria-expanded')).toBe('true')
+  await vi.waitFor(() => expect(host.querySelector('#sync-relay-url')).not.toBeNull())
+  expect(button('配置中继或添加设备').getAttribute('aria-expanded')).toBe('true')
 })
 
-it('rejects a public listener address and preserves input after a failed action', async () => {
+it('rejects non-HTTPS remote relay URLs, supports saving/testing config, and redacts failed action errors', async () => {
   const { host, run } = await mount({}, async () => {
-    throw new Error('secret-in-error')
+    throw new Error('secret-token-in-error')
   })
-  await click('添加设备或更改连接')
-  const address = host.querySelector<HTMLInputElement>('input[type="text"]')!
-  await input(address, '8.8.8.8:80')
-  await click('设置监听地址')
+  await click('配置中继或添加设备')
+  const urlInput = host.querySelector<HTMLInputElement>('#sync-relay-url')!
+  const tokenInput = host.querySelector<HTMLInputElement>('#sync-access-token')!
+
+  await input(urlInput, 'http://relay.example.com')
+  await click('保存中继配置')
   expect(run).not.toHaveBeenCalled()
-  expect(host.textContent).toContain('请输入私有局域网或回环 IP 地址与端口。')
-  await input(address, '10.0.0.7:43127')
-  await click('设置监听地址')
-  expect(run).toHaveBeenCalledWith({ type: 'listen', address: '10.0.0.7:43127' })
-  expect(address.value).toBe('10.0.0.7:43127')
+  expect(host.textContent).toContain('请输入有效的 HTTPS 中继地址')
+
+  await input(urlInput, 'https://sync.example.org')
+  await input(tokenInput, 'my-secret-token')
+  await click('测试中继连接')
+  expect(run).toHaveBeenCalledWith({
+    type: 'check',
+    relayUrl: 'https://sync.example.org',
+    accessToken: 'my-secret-token',
+  })
+
+  await click('保存中继配置')
+  expect(run).toHaveBeenLastCalledWith({
+    type: 'configure',
+    relayUrl: 'https://sync.example.org',
+    accessToken: 'my-secret-token',
+  })
+  expect(urlInput.value).toBe('https://sync.example.org')
   expect(host.textContent).toContain('同步操作未完成，请重试。')
-  expect(host.textContent).not.toContain('secret-in-error')
+  expect(host.textContent).not.toContain('secret-token-in-error')
+})
+
+it('allows clearing a saved access token when hasAccessToken is true', async () => {
+  const { host, run } = await mount({ hasAccessToken: true })
+  await click('配置中继或添加设备')
+  const checkbox = host.querySelector<HTMLButtonElement>('#sync-clear-token')!
+  expect(checkbox).not.toBeNull()
+  checkbox.click()
+  await nextTick()
+  await click('保存中继配置')
+  expect(run).toHaveBeenLastCalledWith({
+    type: 'configure',
+    relayUrl: 'https://relay.example.com',
+    clearAccessToken: true,
+  })
 })
 
 it('blocks applying during study and requires a preview with no unresolved conflict', async () => {
@@ -191,17 +240,6 @@ it('blocks applying during study and requires a preview with no unresolved confl
   expect(run.mock.calls.filter(([action]) => action.type === 'apply')).toHaveLength(1)
 })
 
-it('requires confirmation before revoking a paired device and dispatches approvals explicitly', async () => {
-  const { run } = await mount({ requests: [{ id: 'request-one', name: 'Desk computer' }] })
-  await click('批准加入')
-  expect(run).toHaveBeenLastCalledWith({ type: 'approve', id: 'request-one' })
-  await click('移除设备')
-  expect(run.mock.calls.some(([action]) => action.type === 'revoke')).toBe(false)
-  await vi.waitFor(() => expect(document.body.textContent).toContain('已下载的内容仍保留'))
-  await click('确认移除')
-  expect(run).toHaveBeenLastCalledWith({ type: 'revoke', id: 'device-other' })
-})
-
 it('summarizes a schedule choice while keeping both review histories and hiding technical details', async () => {
   const { run } = await mount({
     conflicts: [
@@ -226,7 +264,7 @@ it('summarizes a schedule choice while keeping both review histories and hiding 
   expect(run).toHaveBeenLastCalledWith({ type: 'resolve', id: 'schedule-choice', choice: 'local' })
 })
 
-it('clears invitation input on a workspace change and ignores late failures', async () => {
+it('clears invitation and token inputs on a workspace change and ignores late failures', async () => {
   let reject!: (reason: Error) => void
   const { host, state } = await mount(
     {},
@@ -235,16 +273,18 @@ it('clears invitation input on a workspace change and ignores late failures', as
         reject = fail
       }),
   )
-  await click('添加设备或更改连接')
-  await input(host.querySelector<HTMLInputElement>('input[type="password"]')!, 'private-invite')
-  await click('申请加入')
+  await click('配置中继或添加设备')
+  await input(host.querySelector<HTMLInputElement>('#sync-access-token')!, 'private-token')
+  await input(host.querySelector<HTMLInputElement>('#sync-join-invite')!, 'private-invite')
+  await click('加入同步组')
   state.value = initial({ groupId: 'next-group', deviceId: 'next-device' })
   await nextTick()
   reject(new Error('private-invite'))
   await Promise.resolve()
   await nextTick()
-  await click('添加设备或更改连接')
-  expect(host.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('')
+  await click('配置中继或添加设备')
+  expect(host.querySelector<HTMLInputElement>('#sync-access-token')!.value).toBe('')
+  expect(host.querySelector<HTMLInputElement>('#sync-join-invite')!.value).toBe('')
   expect(host.textContent).not.toContain('同步操作未完成')
   expect(host.textContent).not.toContain('private-invite')
 })
@@ -266,7 +306,7 @@ it('allows cancellation while a command is pending and ignores completion after 
         finish = resolve
       })
   })
-  await click('立即交换更新')
+  await click('立即同步')
   expect(button('取消当前操作').disabled).toBe(false)
   await click('取消当前操作')
   expect(run).toHaveBeenLastCalledWith({ type: 'cancel' })
@@ -285,14 +325,17 @@ it('renders a usable unavailable state without an injected desktop service', asy
   unmount = () => app.unmount()
   await nextTick()
   expect(host.textContent).toContain('请先打开桌面工作目录。')
-  expect(button('启动同步').disabled).toBe(true)
+  expect(button('创建同步组').disabled).toBe(true)
 })
 
 it('uses the registered English catalog for sync controls and guidance', async () => {
   setLocale('en')
-  const { host } = await mount({ requests: [{ id: 'request-one', name: 'Desk computer' }] })
-  await click('Add a device or change connection')
-  expect(host.textContent).toContain('LAN sync')
-  expect(host.textContent).toContain('Exchange updates now')
+  const { host } = await mount({ hasAccessToken: true })
+  await click('Configure relay or add a device')
+  expect(host.textContent).toContain('Public relay sync')
+  expect(host.textContent).toContain('No default official public relay node is currently deployed')
+  expect(host.textContent).toContain('Sync now')
+  expect(host.textContent).toContain('Save relay settings')
+  expect(host.textContent).toContain('Test relay connection')
   expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/)
 })

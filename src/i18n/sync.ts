@@ -1,6 +1,6 @@
 export const syncMessages = {
   设备同步: 'Device sync',
-  添加设备或更改连接: 'Add a device or change connection',
+  配置中继或添加设备: 'Configure relay or add a device',
   查看记录标识: 'View record identifier',
   此字段不存在: 'This field is absent',
   此记录已删除: 'This record was deleted',
@@ -62,26 +62,31 @@ export const syncMessages = {
   '请先打开桌面工作目录。': 'Open a desktop workspace first.',
   同步需要处理: 'Sync needs attention',
   正在处理同步: 'Sync in progress',
-  同步尚未启动: 'Sync is not running',
+  尚未启用同步: 'Sync is not enabled',
   同步已暂停: 'Sync paused',
+  尚未配置中继地址: 'Relay URL not configured',
   等待同步: 'Ready to sync',
-  尚未配对: 'Not paired',
   '同步操作未完成，请重试。': 'The sync action did not finish. Please try again.',
-  '请输入私有局域网或回环 IP 地址与端口。': 'Enter a private LAN or loopback IP address and port.',
   '无法复制邀请，请显示后手动复制。':
     'Could not copy the invitation. Reveal it and copy it manually.',
   '无法显示此版本，请重新检查。': 'Could not display this version. Check again.',
-  局域网同步: 'LAN sync',
-  '在同一局域网内交换学习库更新。收到内容后，先检查再合入。':
-    'Exchange library updates on the same local network. Review received changes before applying them.',
-  启动同步: 'Start sync',
+  公网中继同步: 'Public relay sync',
+  '通过公网中继异步交换加密的学习库更新。收到内容后，先检查再合入。':
+    'Exchange encrypted library updates asynchronously through a public relay. Review received changes before applying them.',
+  '当前尚未提供默认官方公网中继节点。请填写自建或可信的公网中继地址（HTTPS）；同步内容在上传前于本机端到端加密，中继节点无法读取明文。':
+    'No default official public relay node is currently deployed. Enter a self-hosted or trusted public relay URL (HTTPS); study content is end-to-end encrypted on this device before upload so the relay cannot read plaintext.',
+  创建同步组: 'Create sync group',
   恢复同步: 'Resume sync',
-  立即交换更新: 'Exchange updates now',
+  立即同步: 'Sync now',
   暂停同步: 'Pause sync',
   取消当前操作: 'Cancel current action',
   刷新状态: 'Refresh status',
   本机设备: 'This device',
   同步组: 'Sync group',
+  中继地址: 'Relay URL',
+  访问令牌: 'Access token',
+  已配置: 'Configured',
+  未配置: 'Not configured',
   接收的更新: 'Received updates',
   '待检查 {count} 项更新': '{count} updates to review',
   '复习、阅读或编辑进行中时不能合入。先结束当前操作，学习内容才会更新。':
@@ -93,38 +98,35 @@ export const syncMessages = {
     '{changes} content changes and {events} change records will be applied.',
   预览合入: 'Preview changes',
   确认合入学习库: 'Apply to library',
-  设备与配对: 'Devices and pairing',
-  '只与自己信任的设备配对。请核对设备标识后批准加入。':
-    'Pair only with devices you trust. Verify the device identifier before approving a request.',
-  本机监听地址: 'Local listening address',
-  '手动填写本机私有 IP 与端口，例如 192.168.1.8:43127。回环地址只用于本机连接。':
-    'Enter this device’s private IP address and port, such as 192.168.1.8:43127. Loopback addresses connect only on this machine.',
-  设置监听地址: 'Set listening address',
-  生成配对邀请: 'Create invitation',
-  '邀请含有配对密钥。请通过可信方式交给另一台设备。':
-    'The invitation contains a pairing secret. Share it with the other device using a trusted method.',
+  中继节点与同步组: 'Relay node and sync group',
+  '配置公网中继地址，或通过加密同步邀请将另一台设备加入同一同步组。':
+    'Configure a public relay URL or join another device to the same sync group using an encrypted invitation.',
+  公网中继地址: 'Public relay URL',
+  '请填写 HTTPS 公网中继地址，例如 https://relay.example.com。本机调试仅允许 http://localhost、127.0.0.1 或 [::1]。':
+    'Enter an HTTPS public relay URL, such as https://relay.example.com. HTTP is allowed only for local loopback (localhost, 127.0.0.1, or [::1]).',
+  '访问令牌（可选）': 'Access token (optional)',
+  '已保存访问令牌，留空则保持不变': 'Access token saved; leave blank to keep unchanged',
+  '如果中继节点启用了访问控制，请填写 Bearer 令牌。令牌仅保存在本机。':
+    'Enter a Bearer token if your relay requires authentication. Tokens are stored only on this device.',
+  清除已保存的访问令牌: 'Clear saved access token',
+  保存中继配置: 'Save relay settings',
+  测试中继连接: 'Test relay connection',
+  生成同步邀请: 'Create sync invitation',
+  '同步邀请包含端到端加密密钥与中继地址。请仅通过可信方式交给自己的设备。':
+    'The invitation contains the end-to-end encryption key and relay URL. Share it only with your own devices using a trusted channel.',
   隐藏邀请: 'Hide invitation',
   显示邀请: 'Reveal invitation',
   复制邀请: 'Copy invitation',
   '邀请已复制。': 'Invitation copied.',
-  配对邀请: 'Pairing invitation',
-  另一台设备的邀请: 'Invitation from another device',
-  '粘贴邀请后申请加入，并在另一台设备上批准。':
-    'Paste the invitation to request access, then approve it on the other device.',
-  申请加入: 'Request to join',
-  加入申请: 'Join requests',
-  批准加入: 'Approve request',
-  拒绝: 'Reject',
-  已配对设备: 'Paired devices',
-  移除设备: 'Remove device',
-  '尚未连接其他设备。': 'No other devices are connected.',
+  同步邀请: 'Sync invitation',
+  另一台设备的同步邀请: 'Sync invitation from another device',
+  '粘贴同步邀请后加入同一同步组，无需对方同时在线。':
+    'Paste a sync invitation to join the same sync group without needing the other device online.',
+  加入同步组: 'Join sync group',
   同步诊断: 'Sync diagnostics',
-  '查看连接状态、协议和传输计数。诊断不包含正文、邀请密钥或凭据。':
-    'Inspect connection status, protocol, and transfer counts. Diagnostics exclude content, pairing secrets, and credentials.',
+  '查看协议版本、中继配置状态和错误分类。诊断不包含正文、中继地址、密钥或访问令牌。':
+    'Inspect protocol version, relay configuration status, and error categories. Diagnostics exclude content, relay URLs, keys, and access tokens.',
   查看同步诊断: 'View sync diagnostics',
-  '移除“{name}”后，此设备不能继续同步。已下载的内容仍保留在对方设备上。':
-    'Removing “{name}” prevents further sync. Content already downloaded remains on that device.',
-  确认移除: 'Confirm removal',
   处理同步冲突: 'Resolve sync conflict',
   '选择要使用的版本，再预览并确认合入。': 'Choose a version, then preview and confirm the changes.',
   本机版本: 'Local version',
@@ -133,63 +135,85 @@ export const syncMessages = {
   使用远端版本: 'Use remote version',
   退出同步组: 'Leave sync group',
   确认退出同步组: 'Confirm leaving group',
-  '退出后停止同步并移除本机保存的配对授权。学习内容和插件数据保留，旧同步日志归档后不再交换。':
-    'Leaving stops sync and removes pairing authorizations stored on this device. Study content and plugin data are kept. Previous sync logs are archived and no longer exchanged.',
+  '退出后停止同步并移除本机保存的同步组密钥与中继配置。学习内容和插件数据保留，旧同步日志归档后不再交换。':
+    'Leaving stops sync and removes the sync group key and relay configuration stored on this device. Study content and plugin data are kept. Previous sync logs are archived and no longer exchanged.',
   '已退出同步组，学习内容和插件数据保留。':
     'Left the sync group. Study content and plugin data are kept.',
   '同步已取消，已接收的更新仍保留。': 'Sync cancelled. Received updates are kept.',
   '学习库已变化，请重新预览合入。': 'The library has changed. Preview the updates again.',
-  '当前学习库已加入其他同步组，不能直接更换配对。':
+  '当前学习库已加入其他同步组，请先退出后再加入新组。':
     'This library already belongs to another sync group. Leave that group before joining another.',
-  '邀请无效或已过期，请重新生成。':
-    'The invitation is invalid or expired. Create a new invitation.',
-  '对方拒绝了加入申请。': 'The other device rejected the request.',
-  '无法使用这个本机地址，请检查 IP、端口和网络权限。':
-    'Cannot use this local address. Check the IP address, port, and network permissions.',
-  '请先填写并设置本机监听地址。': 'Enter and set the local listening address first.',
-  '设备协议不兼容，请将两端更新到兼容版本。':
-    'The device protocols are incompatible. Update both devices to compatible versions.',
+  '同步邀请无效，请检查内容或重新生成。':
+    'The sync invitation is invalid. Check its contents or create a new one.',
+  '请先填写并保存公网中继地址。': 'Enter and save a public relay URL first.',
+  '请输入有效的 HTTPS 中继地址（本机调试仅允许 http://localhost、127.0.0.1 或 [::1]）。':
+    'Enter a valid HTTPS relay URL (HTTP is allowed only for localhost, 127.0.0.1, or [::1]).',
+  '访问令牌格式无效，请检查是否包含空格或控制字符。':
+    'The access token format is invalid. Check for spaces or control characters.',
+  '公网中继服务不可用，请检查中继地址或稍后重试。':
+    'The public relay service is unavailable. Check the relay URL or try again later.',
+  '中继请求过于频繁，请稍后重试。': 'Too many relay requests. Please try again later.',
+  '中继协议版本不兼容，请更新客户端或中继服务。':
+    'The relay protocol version is incompatible. Update the client or relay service.',
+  '无法连接公网中继，请检查中继地址和网络连接。':
+    'Cannot reach the public relay. Check the relay URL and network connection.',
+  '与中继的连接已断开，已收到的更新保留，可以重新同步。':
+    'The connection to the relay was lost. Received updates are kept. You can sync again.',
+  '连接中继超时，请检查网络或中继状态后重试。':
+    'Timed out connecting to the relay. Check your network or relay status and try again.',
+  '中继认证失败，请检查访问令牌或同步组邀请。':
+    'Relay authentication failed. Check the access token or sync group invitation.',
+  '端到端解密失败，同步组密钥不匹配或密文已被篡改。':
+    'End-to-end decryption failed. The group key does not match or the ciphertext was tampered with.',
+  '中继检测到重复序号但内容不一致的冲突事件，已停止上传以保护同步日志。':
+    'The relay detected a conflicting event with the same sequence number. Upload was stopped to protect the sync log.',
+  '中继返回的同步组标识不匹配，已停止同步。':
+    'The relay returned a mismatched sync group identifier. Sync was stopped.',
+  '本机加密操作失败，同步未继续。': 'Local encryption failed. Sync did not continue.',
+  '本机同步身份异常，请检查应用数据目录。':
+    'Local sync identity is invalid. Check the application data directory.',
+  '无法读写本机同步凭据，请检查应用数据目录权限。':
+    'Could not read or write local sync credentials. Check permissions on the application data directory.',
+  '中继消息体积超出上限，未继续传输。':
+    'The relay message exceeded the size limit. Transfer stopped.',
+  '中继返回的数据格式无效，请检查中继兼容性。':
+    'The relay returned an invalid response format. Check relay compatibility.',
   '单次合入最多处理 10 万条更新、10 万项变更和 64 MiB；本次未合入，待处理更新保留。':
     'A single apply can process up to 100,000 updates, 100,000 changes, and 64 MiB. Nothing was applied; pending updates are kept.',
-  '部分更新缺少前序记录，请与原设备继续交换。':
-    'Some updates are missing earlier records. Exchange updates with the original device again.',
+  '部分更新缺少前序记录，请继续同步以补齐缺失记录。':
+    'Some updates are missing earlier records. Sync again to fetch missing records.',
   '请先处理冲突，再确认合入。': 'Resolve conflicts before applying the updates.',
   '关联记录存在冲突，当前无法合入；双方版本仍保留。':
     'Related records conflict and cannot be applied yet. Both versions are kept.',
-  '所需附件尚未传输完成，请继续交换更新。':
-    'Required attachments are not fully transferred. Exchange updates again.',
-  '请先配对另一台设备。': 'Pair with another device first.',
-  '请先启动同步并设置本机监听地址。': 'Start sync and set the local listening address first.',
+  '所需附件尚未传输完成，请继续同步。':
+    'Required attachments are not fully transferred. Sync again.',
+  '请先创建或加入同步组，并配置公网中继地址。':
+    'Create or join a sync group and configure a public relay URL first.',
   '请先结束当前学习或编辑，再合入同步更新。':
     'Finish the current study or editing activity before applying sync updates.',
   '学习库已切换，请重新打开同步设置。': 'The library has changed. Reopen sync settings.',
-  '同步操作未完成，请检查连接和待处理状态后重试。':
-    'The sync action did not finish. Check the connection and pending updates, then try again.',
-  '交换完成。请预览收到的更新，再确认合入。':
-    'Exchange completed. Preview the received updates before applying them.',
+  '同步操作未完成，请检查中继配置和待处理状态后重试。':
+    'The sync action did not finish. Check your relay settings and pending updates, then try again.',
+  '同步交换完成。请预览收到的更新，再确认合入。':
+    'Sync exchange completed. Preview the received updates before applying them.',
   '同步更新已合入学习库。': 'Sync updates applied to the library.',
-  '同步组已创建，请设置本机监听地址。': 'Sync group created. Set the local listening address.',
-  '地址已准备。可以创建同步组，或使用另一台设备的邀请加入。':
-    'Address prepared. Create a sync group or join using another device’s invitation.',
-  '加入申请已发送，请在另一台设备上批准。': 'Join request sent. Approve it on the other device.',
-  '设备已配对。现在可以交换更新。': 'Devices paired. You can now exchange updates.',
+  '同步组已创建。': 'Sync group created.',
+  '同步组已创建，请填写并保存公网中继地址。':
+    'Sync group created. Enter and save a public relay URL.',
+  '中继配置已保存。': 'Relay settings saved.',
+  '中继配置已准备。可以创建同步组，或使用同步邀请加入。':
+    'Relay settings prepared. Create a sync group or join with a sync invitation.',
+  '中继连接正常，协议兼容。': 'Relay connection succeeded and protocol is compatible.',
+  '已加入同步组。现在可以立即同步。': 'Joined the sync group. You can sync now.',
   '学习库正在保存，请稍后再合入。':
     'The library is being saved. Apply updates after saving finishes.',
   '请先结束当前复习，再合入同步更新。': 'Finish the current review before applying sync updates.',
   '请先结束阅读或编辑，再合入同步更新。': 'Finish reading or editing before applying sync updates.',
-  '无法连接对方设备，请检查局域网地址、监听状态和防火墙。':
-    'Cannot reach the other device. Check its local address, listening status, and firewall.',
-  '连接已断开，已收到的更新保留，可以重新交换。':
-    'The connection was lost. Received updates are kept. You can exchange updates again.',
-  '连接等待超时，请检查对方设备后重试。':
-    'The connection timed out. Check the other device and try again.',
-  '设备认证失败，请检查配对是否已被撤销。':
-    'Device authentication failed. Check whether pairing has been revoked.',
   '同步已暂停，请恢复后重试。': 'Sync is paused. Resume it and try again.',
   '磁盘空间不足，已接收的分块保留，请释放空间后重试。':
     'The disk is full. Received chunks are kept. Free some space and try again.',
-  '附件校验失败，未合入学习库，请重新交换。':
-    'Attachment verification failed. Nothing was applied. Exchange updates again.',
+  '附件校验失败，未合入学习库，请重新同步。':
+    'Attachment verification failed. Nothing was applied. Sync again.',
   '同一附件标识的内容不同，已停止合入以保留原有内容。':
     'An attachment identifier has conflicting content. Applying was stopped to preserve existing content.',
   '附件超过传输上限，原数据和待处理更新均保留。':

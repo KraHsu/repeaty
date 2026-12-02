@@ -21,12 +21,7 @@ import {
   type SyncSnapshot,
 } from './protocol'
 import type { SyncCommit } from './commit'
-import {
-  isPrivateSyncAddress,
-  type SyncAction,
-  type SyncUiController,
-  type SyncUiState,
-} from './ui'
+import { isValidRelayUrl, type SyncAction, type SyncUiController, type SyncUiState } from './ui'
 
 export type SyncRequest = (method: string, payload?: unknown) => Promise<unknown>
 export interface DeviceSyncOptions {
@@ -52,10 +47,9 @@ export const emptySyncUiState = (): SyncUiState => ({
   paused: false,
   deviceId: '',
   groupId: null,
-  address: '',
+  relayUrl: '',
+  hasAccessToken: false,
   invite: null,
-  peers: [],
-  requests: [],
   pending: 0,
   conflicts: [],
   preview: null,
@@ -71,19 +65,34 @@ const journalSchema = z.object({
   pending: count,
   receivedClock: z.unknown().optional(),
 })
-const peerSchema = z.object({ id: z.string(), name: z.string(), address: z.string() })
 const statusSchema = z.object({
   transport: z.object({
+    protocol: count,
+    mode: z.literal('public-relay'),
     deviceId: z.string(),
     enabled: z.boolean(),
     paused: z.boolean(),
-    listenAddress: z.string().nullable(),
     group: z.string().nullable(),
-    peers: z.array(peerSchema).max(32),
-    pending: z.array(z.object({ id: z.string(), name: z.string() })).max(128),
+    relayUrl: z.string().nullable(),
+    hasAccessToken: z.boolean(),
     errors: z.array(z.string()).max(100),
   }),
   journal: journalSchema,
+})
+const relayStatusSchema = z.object({
+  groupId: z.string(),
+  receivedClock: z.unknown(),
+})
+const healthSchema = z.object({
+  protocol: z.literal(2),
+  status: z.literal('ok'),
+})
+const inviteSchema = z.object({
+  version: z.literal(2),
+  groupId: z.string().min(1),
+  relayUrl: z.string().min(1),
+  groupKey: z.string().min(1),
+  accessToken: z.string().optional(),
 })
 const snapshotSchema = z.object({ snapshot: z.unknown(), status: journalSchema, revision: count })
 const objectSchema = z.object({
@@ -93,9 +102,14 @@ const objectSchema = z.object({
   hash: z.string().regex(/^[a-f0-9]{64}$/),
   size: count,
 })
+const relayObjectSchema = objectSchema.extend({ complete: z.boolean() })
 const CHUNK_BYTES = 262144
 const inventorySchema = z.object({
   objects: z.array(objectSchema).max(200_000),
+  chunkSize: z.literal(CHUNK_BYTES),
+})
+const relayInventorySchema = z.object({
+  objects: z.array(relayObjectSchema).max(200_000),
   chunkSize: z.literal(CHUNK_BYTES),
 })
 const progressSchema = z.object({
@@ -111,44 +125,51 @@ const chunkSchema = z.object({
 const cancelled = () => new Error('sync-cancelled')
 const invalid = () => new Error('sync-invalid-response')
 
-/** Redact exceptions by translating known codes; never echo transport or invitation payloads. */
+/** Redact exceptions by translating known codes; never echo transport, token, or invitation payloads. */
 export function syncErrorMessage(issue: unknown): string {
   const code = typeof issue === 'string' ? issue : issue instanceof Error ? issue.message : ''
   const messages: Record<string, string> = {
     'sync-cancelled': '同步已取消，已接收的更新仍保留。',
     'sync-preview-stale': '学习库已变化，请重新预览合入。',
-    'sync-already-grouped': '当前学习库已加入其他同步组，不能直接更换配对。',
-    'sync-invalid-invitation': '邀请无效或已过期，请重新生成。',
-    'sync-pairing-expired': '邀请无效或已过期，请重新生成。',
-    'sync-pairing-rejected': '对方拒绝了加入申请。',
-    'sync-listen-failed': '无法使用这个本机地址，请检查 IP、端口和网络权限。',
-    'sync-invalid-address': '请输入私有局域网或回环 IP 地址与端口。',
-    'sync-address-required': '请先填写并设置本机监听地址。',
-    'sync-protocol-incompatible': '设备协议不兼容，请将两端更新到兼容版本。',
-    'sync-incompatible': '设备协议不兼容，请将两端更新到兼容版本。',
-    'sync-unreachable': '无法连接对方设备，请检查局域网地址、监听状态和防火墙。',
-    'sync-disconnected': '连接已断开，已收到的更新保留，可以重新交换。',
-    'sync-timeout': '连接等待超时，请检查对方设备后重试。',
-    'sync-authentication-failed': '设备认证失败，请检查配对是否已被撤销。',
-    'sync-not-listening': '请先填写并设置本机监听地址。',
+    'sync-already-grouped': '当前学习库已加入其他同步组，请先退出后再加入新组。',
+    'sync-invalid-invitation': '同步邀请无效，请检查内容或重新生成。',
+    'sync-relay-required': '请先填写并保存公网中继地址。',
+    'sync-invalid-relay-url':
+      '请输入有效的 HTTPS 中继地址（本机调试仅允许 http://localhost、127.0.0.1 或 [::1]）。',
+    'sync-invalid-token': '访问令牌格式无效，请检查是否包含空格或控制字符。',
+    'sync-relay-unavailable': '公网中继服务不可用，请检查中继地址或稍后重试。',
+    'sync-rate-limited': '中继请求过于频繁，请稍后重试。',
+    'sync-protocol-incompatible': '中继协议版本不兼容，请更新客户端或中继服务。',
+    'sync-incompatible': '中继协议版本不兼容，请更新客户端或中继服务。',
+    'sync-unreachable': '无法连接公网中继，请检查中继地址和网络连接。',
+    'sync-disconnected': '与中继的连接已断开，已收到的更新保留，可以重新同步。',
+    'sync-timeout': '连接中继超时，请检查网络或中继状态后重试。',
+    'sync-authentication-failed': '中继认证失败，请检查访问令牌或同步组邀请。',
+    'sync-decryption-failed': '端到端解密失败，同步组密钥不匹配或密文已被篡改。',
+    'sync-equivocation': '中继检测到重复序号但内容不一致的冲突事件，已停止上传以保护同步日志。',
+    'sync-wrong-group': '中继返回的同步组标识不匹配，已停止同步。',
+    'sync-crypto-error': '本机加密操作失败，同步未继续。',
+    'sync-identity-error': '本机同步身份异常，请检查应用数据目录。',
+    'sync-storage-error': '无法读写本机同步凭据，请检查应用数据目录权限。',
+    'sync-message-limit': '中继消息体积超出上限，未继续传输。',
+    'sync-invalid-message': '中继返回的数据格式无效，请检查中继兼容性。',
     'sync-paused': '同步已暂停，请恢复后重试。',
     'sync-disk-full': '磁盘空间不足，已接收的分块保留，请释放空间后重试。',
-    'sync-hash-mismatch': '附件校验失败，未合入学习库，请重新交换。',
+    'sync-hash-mismatch': '附件校验失败，未合入学习库，请重新同步。',
     'sync-object-conflict': '同一附件标识的内容不同，已停止合入以保留原有内容。',
-    'sync-object-incomplete': '所需附件尚未传输完成，请继续交换更新。',
+    'sync-object-incomplete': '所需附件尚未传输完成，请继续同步。',
     'sync-object-limit': '附件超过传输上限，原数据和待处理更新均保留。',
     'sync-batch-limit':
       '单次合入最多处理 10 万条更新、10 万项变更和 64 MiB；本次未合入，待处理更新保留。',
-    'sync-dependency-missing': '部分更新缺少前序记录，请与原设备继续交换。',
+    'sync-dependency-missing': '部分更新缺少前序记录，请继续同步以补齐缺失记录。',
     'sync-conflict-blocked': '请先处理冲突，再确认合入。',
     'sync-structure-conflict': '关联记录存在冲突，当前无法合入；双方版本仍保留。',
-    'sync-object-missing': '所需附件尚未传输完成，请继续交换更新。',
-    'sync-no-peers': '请先配对另一台设备。',
-    'sync-not-enabled': '请先启动同步并设置本机监听地址。',
+    'sync-object-missing': '所需附件尚未传输完成，请继续同步。',
+    'sync-not-enabled': '请先创建或加入同步组，并配置公网中继地址。',
     'sync-study-active': '请先结束当前学习或编辑，再合入同步更新。',
     'sync-workspace-changed': '学习库已切换，请重新打开同步设置。',
   }
-  return messages[code] ?? '同步操作未完成，请检查连接和待处理状态后重试。'
+  return messages[code] ?? '同步操作未完成，请检查中继配置和待处理状态后重试。'
 }
 
 export function createSyncController(
@@ -161,6 +182,7 @@ export function createSyncController(
     refreshing = false
   let committing = false
   let closing: Promise<void> | undefined
+  let stagedToken = ''
   let preview:
     | {
         source: SyncSnapshot
@@ -202,16 +224,19 @@ export function createSyncController(
     parseSyncClock(journal.clock)
     if (data.value.groupId && data.value.groupId !== journal.groupId) {
       clearPreview()
+      stagedToken = ''
       update({ invite: null })
     }
+    const hasGroup = Boolean(journal.groupId)
     update({
       deviceId: transport.deviceId,
       enabled: transport.enabled,
       paused: transport.paused,
       groupId: journal.groupId,
-      address: transport.listenAddress ?? data.value.address,
-      peers: transport.peers,
-      requests: transport.pending,
+      relayUrl: hasGroup ? (transport.relayUrl ?? '') : (transport.relayUrl ?? data.value.relayUrl),
+      hasAccessToken: hasGroup
+        ? transport.hasAccessToken
+        : transport.hasAccessToken || Boolean(stagedToken),
       pending: journal.pending,
     })
     return result
@@ -368,40 +393,19 @@ export function createSyncController(
     preview = { ...base, groupId: base.groupId, events: pending, plan }
     showPlan(plan, changedChoices)
   }
-  async function transferObjects(source: SyncRequest, destination: SyncRequest) {
-    const { objects } = inventorySchema.parse(await source('objects/info'))
-    for (const object of objects) {
-      const progress = progressSchema.parse(await destination('objects/info', { object }))
-      if (!progress.complete) {
-        const received = new Set(progress.received)
-        for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
-          if (received.has(index)) continue
-          const offset = index * CHUNK_BYTES
-          const chunk = chunkSchema.parse(await source('objects/read', { object, offset }))
-          if (chunk.offset !== offset) throw invalid()
-          progressSchema.parse(await destination('objects/write', { object, ...chunk }))
-        }
-      }
-      const finished = z
-        .object({ complete: z.literal(true) })
-        .parse(await destination('objects/finish', { object }))
-      if (!finished.complete) throw invalid()
-    }
-  }
-  async function sendEvents(source: SyncRequest, destination: SyncRequest, groupId: string) {
-    const remote = journalSchema.parse(await destination('journal/status'))
-    if (remote.groupId !== groupId) throw new Error('sync-workspace-changed')
-    // This traversal cursor never becomes the applied frontier. The receiver acknowledges only contiguous receipt.
-    const cursor = parseSyncClock(remote.receivedClock ?? {})
+  async function pushEventsToRelay(call: SyncRequest, groupId: string) {
+    const relay = relayStatusSchema.parse(await call('relay/status'))
+    if (relay.groupId !== groupId) throw new Error('sync-wrong-group')
+    const cursor = parseSyncClock(relay.receivedClock)
     while (true) {
       const batch = parseSyncEvents(
-        await source('journal/list', { clock: cursor, limit: 128 }),
+        await call('journal/list', { clock: cursor, limit: 128 }),
         groupId,
       )
       if (!batch.length) return
       const response = z
         .object({ receivedClock: z.unknown() })
-        .parse(await destination('journal/receive', { events: batch }))
+        .parse(await call('relay/events/push', { events: batch }))
       parseSyncClock(response.receivedClock)
       for (const event of batch) {
         if (event.sequence <= (cursor[event.deviceId] ?? 0)) throw invalid()
@@ -409,22 +413,87 @@ export function createSyncController(
       }
     }
   }
+  async function pushObjectsToRelay(call: SyncRequest) {
+    const { objects } = inventorySchema.parse(await call('objects/info'))
+    for (const object of objects) {
+      const progress = progressSchema.parse(await call('relay/objects/init', { object }))
+      if (!progress.complete) {
+        const received = new Set(progress.received)
+        for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
+          if (received.has(index)) continue
+          const offset = index * CHUNK_BYTES
+          const chunk = chunkSchema.parse(await call('objects/read', { object, offset }))
+          if (chunk.offset !== offset) throw invalid()
+          progressSchema.parse(await call('relay/objects/write', { object, ...chunk }))
+        }
+        const finished = z
+          .object({ complete: z.literal(true) })
+          .parse(await call('relay/objects/finish', { object }))
+        if (!finished.complete) throw invalid()
+      }
+    }
+  }
+  async function pullEventsFromRelay(call: SyncRequest, groupId: string) {
+    const local = journalSchema.parse(await call('journal/status'))
+    if (local.groupId !== groupId) throw new Error('sync-workspace-changed')
+    // This traversal cursor never becomes the applied frontier. The receiver acknowledges only contiguous receipt.
+    const cursor = parseSyncClock(local.receivedClock ?? {})
+    while (true) {
+      const batch = parseSyncEvents(
+        await call('relay/events/pull', { clock: cursor, limit: 128 }),
+        groupId,
+      )
+      if (!batch.length) return
+      const response = z
+        .object({ receivedClock: z.unknown() })
+        .parse(await call('journal/receive', { events: batch }))
+      parseSyncClock(response.receivedClock)
+      for (const event of batch) {
+        if (event.sequence <= (cursor[event.deviceId] ?? 0)) throw invalid()
+        cursor[event.deviceId] = event.sequence
+      }
+    }
+  }
+  async function pullObjectsFromRelay(call: SyncRequest) {
+    const { objects } = relayInventorySchema.parse(await call('relay/objects/list'))
+    for (const entry of objects) {
+      if (!entry.complete) continue
+      const object = {
+        kind: entry.kind,
+        id: entry.id,
+        mime: entry.mime,
+        hash: entry.hash,
+        size: entry.size,
+      }
+      const progress = progressSchema.parse(await call('objects/info', { object }))
+      if (!progress.complete) {
+        const received = new Set(progress.received)
+        for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
+          if (received.has(index)) continue
+          const offset = index * CHUNK_BYTES
+          const chunk = chunkSchema.parse(await call('relay/objects/read', { object, offset }))
+          if (chunk.offset !== offset) throw invalid()
+          progressSchema.parse(await call('objects/write', { object, ...chunk }))
+        }
+      }
+      const finished = z
+        .object({ complete: z.literal(true) })
+        .parse(await call('objects/finish', { object }))
+      if (!finished.complete) throw invalid()
+    }
+  }
   async function exchange(call: SyncRequest) {
     clearPreview()
     const currentStatus = await status(call)
     const groupId = currentStatus.journal.groupId
-    if (!groupId || !currentStatus.transport.enabled || currentStatus.transport.paused)
-      throw new Error('sync-not-enabled')
-    if (!currentStatus.transport.peers.length) throw new Error('sync-no-peers')
-    for (const peer of currentStatus.transport.peers) {
-      const remote: SyncRequest = (method, payload = {}) =>
-        call('peer', { peerId: peer.id, method, payload })
-      await sendEvents(call, remote, groupId)
-      await transferObjects(call, remote)
-      await sendEvents(remote, call, groupId)
-      await transferObjects(remote, call)
-    }
-    update({ message: '交换完成。请预览收到的更新，再确认合入。' })
+    if (!groupId || !currentStatus.transport.enabled) throw new Error('sync-not-enabled')
+    if (currentStatus.transport.paused) throw new Error('sync-paused')
+    if (!currentStatus.transport.relayUrl) throw new Error('sync-relay-required')
+    await pushEventsToRelay(call, groupId)
+    await pushObjectsToRelay(call)
+    await pullEventsFromRelay(call, groupId)
+    await pullObjectsFromRelay(call)
+    update({ message: '同步交换完成。请预览收到的更新，再确认合入。' })
   }
   async function documentBodies(call: SyncRequest, next: SyncSnapshot) {
     const required = new Set(
@@ -546,20 +615,64 @@ export function createSyncController(
       case 'refresh':
         await status(call)
         return
-      case 'start':
-        await call('start', { groupId: data.value.groupId ?? crypto.randomUUID() })
-        if (isPrivateSyncAddress(data.value.address))
-          await call('listen', { address: data.value.address })
-        else update({ message: '同步组已创建，请设置本机监听地址。' })
+      case 'start': {
+        const relayUrl = isValidRelayUrl(data.value.relayUrl) ? data.value.relayUrl.trim() : ''
+        const payload: Record<string, unknown> = {
+          groupId: data.value.groupId ?? crypto.randomUUID(),
+        }
+        if (relayUrl) payload.relayUrl = relayUrl
+        if (stagedToken) payload.accessToken = stagedToken
+        await call('start', payload)
+        stagedToken = ''
+        update({
+          message: relayUrl ? '同步组已创建。' : '同步组已创建，请填写并保存公网中继地址。',
+        })
         break
-      case 'listen':
-        if (!isPrivateSyncAddress(action.address)) throw new Error('sync-invalid-address')
-        update({ address: action.address })
-        if (data.value.groupId) await call('listen', { address: action.address })
-        else update({ message: '地址已准备。可以创建同步组，或使用另一台设备的邀请加入。' })
+      }
+      case 'configure': {
+        const relayUrl = action.relayUrl.trim()
+        if (!isValidRelayUrl(relayUrl)) throw new Error('sync-invalid-relay-url')
+        const accessToken = action.accessToken?.trim()
+        if (data.value.groupId) {
+          const payload: Record<string, unknown> = { relayUrl }
+          if (action.clearAccessToken) payload.clearAccessToken = true
+          else if (accessToken) payload.accessToken = accessToken
+          await call('configure', payload)
+          update({ message: '中继配置已保存。' })
+        } else {
+          if (action.clearAccessToken) stagedToken = ''
+          else if (accessToken) stagedToken = accessToken
+          update({
+            relayUrl,
+            hasAccessToken: Boolean(stagedToken),
+            message: '中继配置已准备。可以创建同步组，或使用同步邀请加入。',
+          })
+          return
+        }
         break
+      }
+      case 'check': {
+        const payload: Record<string, unknown> = {}
+        if (action.relayUrl !== undefined) {
+          const relayUrl = action.relayUrl.trim()
+          if (!relayUrl) throw new Error('sync-relay-required')
+          if (!isValidRelayUrl(relayUrl)) throw new Error('sync-invalid-relay-url')
+          payload.relayUrl = relayUrl
+        } else if (!data.value.groupId) {
+          if (!data.value.relayUrl) throw new Error('sync-relay-required')
+          payload.relayUrl = data.value.relayUrl
+        }
+        if (action.accessToken !== undefined) {
+          const token = action.accessToken.trim()
+          if (token) payload.accessToken = token
+        } else if (!data.value.groupId && stagedToken) {
+          payload.accessToken = stagedToken
+        }
+        healthSchema.parse(await call('check', payload))
+        update({ message: '中继连接正常，协议兼容。' })
+        break
+      }
       case 'join': {
-        if (!isPrivateSyncAddress(data.value.address)) throw new Error('sync-address-required')
         let invitation: unknown
         try {
           invitation = JSON.parse(action.invite)
@@ -568,32 +681,26 @@ export function createSyncController(
         }
         if (!invitation || typeof invitation !== 'object' || Array.isArray(invitation))
           throw new Error('sync-invalid-invitation')
-        await call('prepareJoin', { invitation })
-        await call('listen', { address: data.value.address })
-        update({ message: '加入申请已发送，请在另一台设备上批准。' })
         await call('join', { invitation })
-        update({ message: '设备已配对。现在可以交换更新。' })
+        stagedToken = ''
+        update({ message: '已加入同步组。现在可以立即同步。' })
         break
       }
       case 'invite':
-        update({ invite: JSON.stringify(await call('invite')) })
+        update({ invite: JSON.stringify(inviteSchema.parse(await call('invite'))) })
         break
       case 'leave':
         await call('leave')
         clearPreview()
+        stagedToken = ''
         update({
           invite: null,
           groupId: null,
-          peers: [],
-          requests: [],
+          relayUrl: '',
+          hasAccessToken: false,
           pending: 0,
           message: '已退出同步组，学习内容和插件数据保留。',
         })
-        break
-      case 'approve':
-      case 'reject':
-      case 'revoke':
-        await call(action.type, { id: action.id })
         break
       case 'pause':
       case 'resume':
@@ -629,10 +736,11 @@ export function createSyncController(
         const report = z
           .object({
             protocol: count,
+            mode: z.literal('public-relay'),
             enabled: z.boolean(),
             paused: z.boolean(),
-            peerCount: count,
-            pendingCount: count,
+            relayConfigured: z.boolean(),
+            hasAccessToken: z.boolean(),
             errors: z.array(z.string()).max(100),
           })
           .parse(await call('diagnostics'))
@@ -640,10 +748,11 @@ export function createSyncController(
           message: JSON.stringify(
             {
               protocol: report.protocol,
+              mode: report.mode,
               enabled: report.enabled,
               paused: report.paused,
-              pairedDevices: report.peerCount,
-              joinRequests: report.pendingCount,
+              relayConfigured: report.relayConfigured,
+              hasAccessToken: report.hasAccessToken,
               issues: report.errors.map(syncErrorMessage),
             },
             null,
@@ -712,6 +821,7 @@ export function createSyncController(
       alive = false
       epoch++
       active = false
+      stagedToken = ''
       preview = undefined
       choices = Object.create(null)
       data.value = emptySyncUiState()

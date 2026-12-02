@@ -2,23 +2,26 @@ import { expect, it, vi } from 'vitest'
 import { emptyLibrary } from '../core/model'
 import { fixture } from '../core/test-fixtures'
 import { snapshotFromLibrary } from './projection'
-import { createSyncController, type SyncRequest } from './controller'
+import { createSyncController, syncErrorMessage, type SyncRequest } from './controller'
 import type { SyncClock, SyncEvent, SyncSnapshot } from './protocol'
 
 const group = 'group-one'
+const relayUrl = 'https://relay.example.com'
 const event = (
   sequence: number,
   before: unknown = null,
   after: unknown = `value-${sequence}`,
+  deviceId = 'other',
 ): SyncEvent => ({
   protocol: 1,
   groupId: group,
-  deviceId: 'other',
-  id: `other:${sequence}`,
+  deviceId,
+  id: `${deviceId}:${sequence}`,
   sequence,
-  clock: { other: sequence - 1 },
+  clock: { [deviceId]: sequence - 1 },
   changes: [{ store: 'values:plugin:reader', id: `key-${sequence}`, before, after }],
 })
+
 function harness(pending: SyncEvent[] = []) {
   let revision = 4,
     clock: SyncClock = {},
@@ -26,29 +29,30 @@ function harness(pending: SyncEvent[] = []) {
   let blocked: string | null = null,
     current = true
   const transport = {
+    protocol: 2,
+    mode: 'public-relay' as const,
     deviceId: 'this-device',
     enabled: true,
     paused: false,
-    listenAddress: '192.168.1.8:43127',
-    group,
-    peers: [{ id: 'other', name: 'Other', address: '192.168.1.9:43127' }],
-    pending: [],
-    errors: [],
+    group: group as string | null,
+    relayUrl: relayUrl as string | null,
+    hasAccessToken: false,
+    errors: [] as string[],
   }
   const request = vi.fn<SyncRequest>(async (method, payload) => {
     if (method === 'status')
       return {
         transport,
-        journal: { groupId: group, clock, receivedClock: {}, pending: pending.length },
+        journal: { groupId: transport.group, clock, receivedClock: {}, pending: pending.length },
       }
     if (method === 'snapshot')
       return {
         snapshot: source,
-        status: { groupId: group, clock, pending: pending.length },
+        status: { groupId: transport.group, clock, pending: pending.length },
         revision,
       }
     if (method === 'journal/status')
-      return { groupId: group, clock, pending: pending.length, receivedClock: {} }
+      return { groupId: transport.group, clock, pending: pending.length, receivedClock: {} }
     if (method === 'journal/list') {
       const args = payload as { clock: SyncClock; limit: number }
       return pending
@@ -295,7 +299,7 @@ it('does not cancel a transaction that has entered the commit boundary', async (
   expect(test.controller.state.value.message).toBe('同步更新已合入学习库。')
 })
 
-it('clears invitations and previews when leaving without replacing learning data', async () => {
+it('clears invitations, relay state, and previews when leaving without replacing learning data', async () => {
   const test = harness([event(1)]),
     original = test.request.getMockImplementation()!
   let left = false
@@ -304,10 +308,22 @@ it('clears invitations and previews when leaving without replacing learning data
       left = true
       return null
     }
-    if (method === 'invite') return { secret: 'private-invitation' }
+    if (method === 'invite')
+      return {
+        version: 2,
+        groupId: group,
+        relayUrl,
+        groupKey: 'k'.repeat(43),
+      }
     if (method === 'status' && left)
       return {
-        transport: { ...test.transport, group: null, enabled: false, peers: [] },
+        transport: {
+          ...test.transport,
+          group: null,
+          enabled: false,
+          relayUrl: null,
+          hasAccessToken: false,
+        },
         journal: { groupId: null, clock: {}, pending: 0, receivedClock: {} },
       }
     return original(method, payload)
@@ -319,6 +335,8 @@ it('clears invitations and previews when leaving without replacing learning data
   expect(test.controller.state.value.invite).toBeNull()
   expect(test.controller.state.value.preview).toBeNull()
   expect(test.controller.state.value.groupId).toBeNull()
+  expect(test.controller.state.value.relayUrl).toBe('')
+  expect(test.controller.state.value.hasAccessToken).toBe(false)
   expect(test.apply).not.toHaveBeenCalled()
 })
 
@@ -327,7 +345,13 @@ it('does not revive historical transport errors and clears old invitations if th
     original = test.request.getMockImplementation()!
   let nextGroup = group
   test.request.mockImplementation(async (method, payload) => {
-    if (method === 'invite') return { secret: 'private-invitation' }
+    if (method === 'invite')
+      return {
+        version: 2,
+        groupId: group,
+        relayUrl,
+        groupKey: 'k'.repeat(43),
+      }
     if (method === 'status')
       return {
         transport: { ...test.transport, group: nextGroup, errors: ['sync-disconnected'] },
@@ -346,81 +370,282 @@ it('does not revive historical transport errors and clears old invitations if th
   expect(test.controller.state.value.error).toBeNull()
 })
 
-it('stages a bidirectional exchange and resumes only missing attachment chunks', async () => {
-  const test = harness()
+it('exchanges events and resumable chunked objects bidirectionally through the public relay', async () => {
+  const localEvent = event(1, null, 'local-change', 'this-device')
+  const remoteEvent = event(1, null, 'remote-change', 'other')
+  const test = harness([localEvent])
   const original = test.request.getMockImplementation()!
-  const object = {
-    kind: 'media',
-    id: 'attachment',
+  const localObject = {
+    kind: 'media' as const,
+    id: 'local-attachment',
     mime: 'application/pdf',
     hash: 'a'.repeat(64),
     size: 262144 * 2 + 5,
   }
-  const written: number[] = []
-  const received: string[] = []
-  let sent = false
+  const remoteObject = {
+    kind: 'media' as const,
+    id: 'remote-attachment',
+    mime: 'image/png',
+    hash: 'c'.repeat(64),
+    size: 262144 + 12,
+  }
+  const incompleteRemoteObject = {
+    kind: 'media' as const,
+    id: 'incomplete-attachment',
+    mime: 'image/png',
+    hash: 'd'.repeat(64),
+    size: 128,
+  }
+  const pushedEventIds: string[] = []
+  const pushedChunkOffsets: number[] = []
+  const pulledEventIds: string[] = []
+  const pulledChunkOffsets: number[] = []
+  const finishedLocalIds: string[] = []
+  let pulledOnce = false
+
   test.request.mockImplementation(async (method, payload) => {
-    if (method === 'objects/info') return { objects: [object], chunkSize: 262144 }
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') {
+      const batch = (payload as { events: SyncEvent[] }).events
+      pushedEventIds.push(...batch.map((entry) => entry.id))
+      return { receivedClock: { 'this-device': 1 } }
+    }
+    if (method === 'objects/info') {
+      const args = payload as { object?: typeof remoteObject }
+      if (!args.object) return { objects: [localObject], chunkSize: 262144 }
+      expect(args.object).toEqual(remoteObject)
+      return { complete: false, received: [0], chunkSize: 262144 }
+    }
+    if (method === 'relay/objects/init') {
+      expect((payload as { object: typeof localObject }).object).toEqual(localObject)
+      return { complete: false, received: [1], chunkSize: 262144 }
+    }
     if (method === 'objects/read') {
       const offset = (payload as { offset: number }).offset
       return { offset, data: 'eA==', chunkHash: 'b'.repeat(64) }
     }
+    if (method === 'relay/objects/write') {
+      pushedChunkOffsets.push((payload as { offset: number }).offset)
+      return { complete: false, received: [0, 1, 2], chunkSize: 262144 }
+    }
+    if (method === 'relay/objects/finish') return { complete: true }
+    if (method === 'relay/events/pull') {
+      if (pulledOnce) return []
+      pulledOnce = true
+      return [remoteEvent]
+    }
     if (method === 'journal/receive') {
-      received.push(...(payload as { events: SyncEvent[] }).events.map((entry) => entry.id))
+      pulledEventIds.push(...(payload as { events: SyncEvent[] }).events.map((entry) => entry.id))
       return { receivedClock: { other: 1 } }
     }
-    if (method === 'peer') {
-      const peer = payload as { method: string; payload: Record<string, unknown> }
-      if (peer.method === 'journal/status')
-        return { groupId: group, clock: {}, pending: 0, receivedClock: {} }
-      if (peer.method === 'journal/list') {
-        if (sent) return []
-        sent = true
-        return [event(1)]
+    if (method === 'relay/objects/list')
+      return {
+        chunkSize: 262144,
+        objects: [
+          { ...remoteObject, complete: true },
+          { ...incompleteRemoteObject, complete: false },
+        ],
       }
-      if (peer.method === 'objects/info')
-        return peer.payload.object
-          ? { complete: false, received: [1], chunkSize: 262144 }
-          : { objects: [], chunkSize: 262144 }
-      if (peer.method === 'objects/write') {
-        written.push(peer.payload.offset as number)
-        return { complete: false, received: [0, 1, 2], chunkSize: 262144 }
-      }
-      if (peer.method === 'objects/finish') return { complete: true }
-      throw new Error(`unexpected-peer:${peer.method}`)
+    if (method === 'relay/objects/read') {
+      const offset = (payload as { offset: number }).offset
+      return { offset, data: 'eQ==', chunkHash: 'e'.repeat(64) }
+    }
+    if (method === 'objects/write') {
+      pulledChunkOffsets.push((payload as { offset: number }).offset)
+      return { complete: false, received: [0, 1], chunkSize: 262144 }
+    }
+    if (method === 'objects/finish') {
+      finishedLocalIds.push((payload as { object: { id: string } }).object.id)
+      return { complete: true }
     }
     return original(method, payload)
   })
+
   await test.controller.run({ type: 'exchange' })
   expect(test.controller.state.value.error).toBeNull()
-  expect(written).toEqual([0, 524288])
-  expect(received).toEqual(['other:1'])
+  expect(pushedEventIds).toEqual(['this-device:1'])
+  expect(pushedChunkOffsets).toEqual([0, 524288])
+  expect(pulledEventIds).toEqual(['other:1'])
+  expect(pulledChunkOffsets).toEqual([262144])
+  expect(finishedLocalIds).toEqual(['remote-attachment'])
   expect(test.apply).not.toHaveBeenCalled()
   expect(test.controller.state.value.preview).toBeNull()
 })
 
-it('prepares the invited group before listening and keeps invitation secrets out of errors', async () => {
+it('rejects relay exchange when relay URL is missing, sync is paused, or sync is disabled', async () => {
+  const test = harness()
+  test.transport.relayUrl = null
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBe(syncErrorMessage('sync-relay-required'))
+
+  test.transport.relayUrl = relayUrl
+  test.transport.paused = true
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBe(syncErrorMessage('sync-paused'))
+
+  test.transport.paused = false
+  test.transport.enabled = false
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBe(syncErrorMessage('sync-not-enabled'))
+})
+
+it('stages relay config before group creation, configures and clears token on active groups, and checks relay health', async () => {
+  const test = harness()
+  test.transport.group = null
+  test.transport.enabled = false
+  test.transport.relayUrl = null
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'start') {
+      const args = payload as { groupId: string; relayUrl?: string; accessToken?: string }
+      test.transport.group = args.groupId
+      test.transport.enabled = true
+      test.transport.relayUrl = args.relayUrl ?? null
+      test.transport.hasAccessToken = Boolean(args.accessToken)
+      return test.transport
+    }
+    if (method === 'configure') {
+      const args = payload as {
+        relayUrl: string
+        accessToken?: string
+        clearAccessToken?: boolean
+      }
+      test.transport.relayUrl = args.relayUrl
+      if (args.clearAccessToken) test.transport.hasAccessToken = false
+      else if (args.accessToken) test.transport.hasAccessToken = true
+      return test.transport
+    }
+    if (method === 'check') return { protocol: 2, status: 'ok' }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'refresh' })
+  await test.controller.run({
+    type: 'configure',
+    relayUrl: 'http://relay.example.com',
+  })
+  expect(test.controller.state.value.error).toBe(syncErrorMessage('sync-invalid-relay-url'))
+
+  await test.controller.run({
+    type: 'configure',
+    relayUrl: 'https://relay.example.com',
+    accessToken: 'secret-bearer-token',
+  })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.relayUrl).toBe('https://relay.example.com')
+  expect(test.controller.state.value.hasAccessToken).toBe(true)
+  expect(JSON.stringify(test.controller.state.value)).not.toContain('secret-bearer-token')
+
+  await test.controller.run({ type: 'check' })
+  expect(test.request).toHaveBeenCalledWith('check', {
+    relayUrl: 'https://relay.example.com',
+    accessToken: 'secret-bearer-token',
+  })
+  expect(test.controller.state.value.message).toContain('中继连接正常')
+
+  await test.controller.run({ type: 'start' })
+  expect(test.request).toHaveBeenCalledWith(
+    'start',
+    expect.objectContaining({
+      relayUrl: 'https://relay.example.com',
+      accessToken: 'secret-bearer-token',
+    }),
+  )
+  expect(test.controller.state.value.enabled).toBe(true)
+  expect(test.controller.state.value.hasAccessToken).toBe(true)
+
+  await test.controller.run({
+    type: 'configure',
+    relayUrl: 'https://relay-2.example.com',
+    clearAccessToken: true,
+  })
+  expect(test.request).toHaveBeenCalledWith('configure', {
+    relayUrl: 'https://relay-2.example.com',
+    clearAccessToken: true,
+  })
+  expect(test.controller.state.value.relayUrl).toBe('https://relay-2.example.com')
+  expect(test.controller.state.value.hasAccessToken).toBe(false)
+})
+
+it('joins directly via v2 invitation and keeps invitation secrets and relay URLs out of errors and diagnostics', async () => {
   const test = harness()
   const original = test.request.getMockImplementation()!
   test.request.mockImplementation(async (method, payload) => {
-    if (['prepareJoin', 'listen', 'join'].includes(method)) return {}
+    if (method === 'join') return test.transport
+    if (method === 'diagnostics')
+      return {
+        protocol: 2,
+        mode: 'public-relay',
+        enabled: true,
+        paused: false,
+        relayConfigured: true,
+        hasAccessToken: true,
+        errors: ['sync-rate-limited'],
+      }
     return original(method, payload)
   })
-  await test.controller.run({ type: 'listen', address: '192.168.1.11:43127' })
-  expect(test.request).toHaveBeenLastCalledWith('status', {})
-  test.request.mockClear()
-  await test.controller.run({ type: 'join', invite: '{"groupId":"group-one","secret":"private"}' })
-  expect(test.request.mock.calls.slice(0, 3).map(([method]) => method)).toEqual([
-    'prepareJoin',
-    'listen',
-    'join',
-  ])
-  expect(JSON.stringify(test.controller.state.value)).not.toContain('private')
+
+  await test.controller.run({
+    type: 'join',
+    invite: JSON.stringify({
+      version: 2,
+      groupId: group,
+      relayUrl,
+      groupKey: 'private-group-key-material',
+      accessToken: 'private-access-token',
+    }),
+  })
+  expect(test.request).toHaveBeenCalledWith('join', {
+    invitation: {
+      version: 2,
+      groupId: group,
+      relayUrl,
+      groupKey: 'private-group-key-material',
+      accessToken: 'private-access-token',
+    },
+  })
+  expect(JSON.stringify(test.controller.state.value)).not.toContain('private-group-key-material')
+  expect(JSON.stringify(test.controller.state.value)).not.toContain('private-access-token')
+
+  await test.controller.run({ type: 'diagnostics' })
+  const report = JSON.parse(test.controller.state.value.message!)
+  expect(report).toEqual({
+    protocol: 2,
+    mode: 'public-relay',
+    enabled: true,
+    paused: false,
+    relayConfigured: true,
+    hasAccessToken: true,
+    issues: [syncErrorMessage('sync-rate-limited')],
+  })
+  expect(test.controller.state.value.message).not.toContain(relayUrl)
+
   test.request.mockImplementation(async () => {
-    throw new Error('private-secret-from-transport')
+    throw new Error('private-secret-from-relay-transport')
   })
   await test.controller.run({ type: 'invite' })
   expect(test.controller.state.value.error).not.toContain('private-secret')
+})
+
+it('translates all public relay error codes cleanly and redacts unknown messages', () => {
+  for (const code of [
+    'sync-relay-required',
+    'sync-invalid-relay-url',
+    'sync-invalid-token',
+    'sync-relay-unavailable',
+    'sync-rate-limited',
+    'sync-decryption-failed',
+    'sync-equivocation',
+    'sync-crypto-error',
+    'sync-storage-error',
+    'sync-wrong-group',
+    'sync-authentication-failed',
+  ]) {
+    const message = syncErrorMessage(code)
+    expect(message).not.toBe(syncErrorMessage('unknown-code'))
+    expect(message).not.toContain(code)
+  }
+  expect(syncErrorMessage('leaked-token=abc123')).not.toContain('abc123')
 })
 
 it('invalidates in-flight replies on cancellation and disposes native resources once', async () => {
