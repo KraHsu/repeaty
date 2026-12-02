@@ -654,21 +654,8 @@ function fieldLabel(field: string) {
 <style scoped>
 .sync-settings {
   display: grid;
-  gap: 2rem;
+  gap: 1.75rem;
   min-width: 0;
-}
-.sync-settings > :deep(.ui-setting-group) {
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  background: transparent;
-}
-.sync-settings > :deep(.ui-setting-group > [data-slot='header']),
-.sync-settings > :deep(.ui-setting-group > [data-slot='body']) {
-  padding-inline: 0;
-}
-.sync-settings > :deep(.ui-setting-group > [data-slot='header']) {
-  border-bottom: 0;
 }
 .sync-actions,
 .sync-status-row {
@@ -726,6 +713,14 @@ function fieldLabel(field: string) {
 .sync-form > :deep(button) {
   justify-self: start;
 }
+.sync-form :deep(.ui-setting-field),
+.sync-pairing :deep(.ui-setting-field) {
+  padding-inline: 0;
+}
+.sync-form :deep(.ui-setting-field:not(:last-child)::after),
+.sync-pairing :deep(.ui-setting-field:not(:last-child)::after) {
+  inset-inline-start: 0;
+}
 .sync-list {
   list-style: none;
   padding: 0;
@@ -738,7 +733,7 @@ function fieldLabel(field: string) {
   flex-wrap: wrap;
   gap: 1rem;
   padding-block: 1rem;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--app-soft-line);
 }
 .sync-entry {
   display: grid;
@@ -788,8 +783,8 @@ function fieldLabel(field: string) {
   max-height: 24rem;
   overflow: auto;
   padding: 1rem;
-  border-radius: 0.5rem;
-  background: var(--sage);
+  border-radius: var(--radius-sm);
+  background: var(--app-fill-subtle);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);

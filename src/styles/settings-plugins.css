@@ -31,7 +31,8 @@
 }
 /* System Settings inset-grouped: header sits cleanly above a white rounded-12 card. */
 .settings-panel .settings-configuration,
-.settings-panel .settings-view > .ui-setting-group {
+.settings-panel .settings-view > .ui-setting-group,
+.settings-panel .settings-view > :not(.ui-setting-group) > .ui-setting-group {
   margin: 0;
   padding: 0;
   border: 0;
@@ -42,7 +43,12 @@
   --tw-ring-shadow: 0 0 #0000;
 }
 .settings-panel .settings-configuration > [data-slot='header'],
-.settings-panel .settings-view > .ui-setting-group > [data-slot='header'] {
+.settings-panel .settings-view > .ui-setting-group > [data-slot='header'],
+.settings-panel
+  .settings-view
+  > :not(.ui-setting-group)
+  > .ui-setting-group
+  > [data-slot='header'] {
   padding: 0 0.25rem 0.625rem;
   border: 0;
 }
@@ -53,7 +59,8 @@
   line-height: 1.4;
 }
 .settings-panel .settings-configuration > [data-slot='body'],
-.settings-panel .settings-view > .ui-setting-group > [data-slot='body'] {
+.settings-panel .settings-view > .ui-setting-group > [data-slot='body'],
+.settings-panel .settings-view > :not(.ui-setting-group) > .ui-setting-group > [data-slot='body'] {
   padding: 0;
   background: var(--ui-bg);
   border-radius: var(--radius-md);
@@ -61,13 +68,46 @@
   overflow: hidden;
 }
 /* Non-field direct children inside custom settings views get comfortable inset padding. */
-.settings-panel .settings-configuration > [data-slot='body'] > :not(.ui-setting-field),
-.settings-panel .settings-view > .ui-setting-group > [data-slot='body'] > :not(.ui-setting-field) {
+.settings-panel
+  .settings-configuration
+  > [data-slot='body']
+  > :not(.ui-setting-field):not(.ui-button):not(.ui-notice),
+.settings-panel
+  .settings-view
+  > .ui-setting-group
+  > [data-slot='body']
+  > :not(.ui-setting-field):not(.ui-button):not(.ui-notice),
+.settings-panel
+  .settings-view
+  > :not(.ui-setting-group)
+  > .ui-setting-group
+  > [data-slot='body']
+  > :not(.ui-setting-field):not(.ui-button):not(.ui-notice) {
   margin: 0;
   padding: 1rem 1.25rem;
 }
+.settings-panel .settings-configuration > [data-slot='body'] > :is(.ui-button, .ui-notice),
+.settings-panel
+  .settings-view
+  > .ui-setting-group
+  > [data-slot='body']
+  > :is(.ui-button, .ui-notice),
+.settings-panel
+  .settings-view
+  > :not(.ui-setting-group)
+  > .ui-setting-group
+  > [data-slot='body']
+  > :is(.ui-button, .ui-notice) {
+  margin: 1rem 1.25rem;
+}
 .settings-panel .settings-configuration > [data-slot='body'] > .ui-setting-group,
-.settings-panel .settings-view > .ui-setting-group > [data-slot='body'] > .ui-setting-group {
+.settings-panel .settings-view > .ui-setting-group > [data-slot='body'] > .ui-setting-group,
+.settings-panel
+  .settings-view
+  > :not(.ui-setting-group)
+  > .ui-setting-group
+  > [data-slot='body']
+  > .ui-setting-group {
   border-radius: 0;
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
