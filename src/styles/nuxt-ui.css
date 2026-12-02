@@ -5,26 +5,26 @@
 @source '../../config/ui.ts';
 
 @theme {
-  --color-sage-50: #f3f7ef;
-  --color-sage-100: #e5eddf;
-  --color-sage-200: #cbdcc1;
-  --color-sage-300: #aac49d;
-  --color-sage-400: #76986c;
-  --color-sage-500: #527c50;
-  --color-sage-600: #40765a;
+  --color-sage-50: #f3f7f4;
+  --color-sage-100: #e5ebe8;
+  --color-sage-200: #cde0d4;
+  --color-sage-300: #9dc5ae;
+  --color-sage-400: #5fbf86;
+  --color-sage-500: #45966a;
+  --color-sage-600: #3a7c5a;
   --color-sage-700: #34674d;
   --color-sage-800: #29563f;
-  --color-sage-900: #244637;
+  --color-sage-900: #214433;
   --color-sage-950: #14271f;
   --font-sans: var(--font-ui);
-  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
+  --font-mono: 'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
   --text-xs: 0.875rem;
   --text-sm: 1rem;
   --text-base: 1rem;
   --text-lg: 1.125rem;
-  --text-xl: 1.25rem;
-  --text-2xl: 1.75rem;
-  --text-3xl: 2rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.875rem;
+  --text-3xl: 2.75rem;
 }
 
 :root {
@@ -32,53 +32,56 @@
      text defaults with fixed light surfaces makes controls unreadable. */
   --ui-primary: var(--color-sage-700);
   --ui-secondary: #6b558d;
-  --ui-success: #326442;
-  --ui-info: #35638b;
-  --ui-warning: #845b18;
-  --ui-error: #b34339;
+  --ui-success: #286843;
+  --ui-info: #1c5fa3;
+  --ui-warning: #94570d;
+  --ui-error: #b32e26;
   --ui-bg: #ffffff;
-  --ui-bg-muted: #f3f5f0;
-  --ui-bg-elevated: #edf1e8;
-  --ui-bg-accented: #e2e9dd;
-  --ui-bg-inverted: #243c31;
-  --ui-text: #243c31;
-  --ui-text-muted: #52665a;
-  --ui-text-dimmed: #647260;
-  --ui-text-toned: #405348;
-  --ui-text-highlighted: #1f352a;
+  --ui-bg-muted: #f4f5f4;
+  --ui-bg-elevated: #eef0ef;
+  --ui-bg-accented: #e5ebe8;
+  --ui-bg-inverted: #1d201e;
+  --ui-text: #1d201e;
+  --ui-text-muted: #616362;
+  --ui-text-dimmed: #6a6c6b;
+  --ui-text-toned: #3c403e;
+  --ui-text-highlighted: #161917;
   --ui-text-inverted: #ffffff;
-  --ui-border: #d8e1d4;
-  --ui-border-muted: #e7ece3;
-  --ui-border-accented: #aebfa5;
-  --ui-border-inverted: #243c31;
-  --ui-radius: 0.5rem;
+  --ui-border: #dfe2e0;
+  --ui-border-muted: #eaedeb;
+  --ui-border-accented: #c3c8c5;
+  --ui-border-inverted: #1d201e;
+  --ui-radius: var(--radius-sm, 0.5rem);
 }
 
 :root.dark {
-  --ui-primary: #a2c7a3;
+  --ui-primary: #5fbf86;
   --ui-secondary: #c6b4e1;
-  --ui-success: #a4cfaa;
-  --ui-info: #a6c5e9;
-  --ui-warning: #e8c080;
-  --ui-error: #f0aaa0;
-  --ui-bg: #1b2721;
-  --ui-bg-muted: #121b17;
-  --ui-bg-elevated: #25332b;
-  --ui-bg-accented: #34473a;
-  --ui-bg-inverted: #e5ece4;
-  --ui-text: #e5ece4;
-  --ui-text-muted: #b0bfb0;
-  --ui-text-dimmed: #95a892;
-  --ui-text-toned: #cad6c8;
-  --ui-text-highlighted: #f0f5ed;
-  --ui-text-inverted: #15251c;
-  --ui-border: #3b4c40;
-  --ui-border-muted: #2f3d33;
-  --ui-border-accented: #667e62;
-  --ui-border-inverted: #e5ece4;
+  --ui-success: #7cd49c;
+  --ui-info: #82beff;
+  --ui-warning: #f5bf6b;
+  --ui-error: #ff8a80;
+  --ui-bg: #262927;
+  --ui-bg-muted: #181a19;
+  --ui-bg-elevated: #202321;
+  --ui-bg-accented: #2e3e34;
+  --ui-bg-inverted: #f2f4f3;
+  --ui-text: #f2f4f3;
+  --ui-text-muted: #b5b7b6;
+  --ui-text-dimmed: #adafad;
+  --ui-text-toned: #d2d5d3;
+  --ui-text-highlighted: #ffffff;
+  --ui-text-inverted: #14271f;
+  --ui-border: #3a3f3c;
+  --ui-border-muted: #2e3230;
+  --ui-border-accented: #545b57;
+  --ui-border-inverted: #f2f4f3;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-scale: 0;
+  }
   *,
   *::before,
   *::after {

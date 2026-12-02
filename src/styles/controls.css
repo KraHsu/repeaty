@@ -9,14 +9,24 @@
   }
 }
 
-/* Match the approved prototype's tactile controls without moving native Snap targets. */
+/* Crisp desktop hover/active fill transitions; keep tactile scale only on coarse/touch pointers. */
 @media (prefers-reduced-motion: no-preference) {
   .ui-button:not(.desktop-window-button) {
     transition:
-      background-color 160ms,
-      border-color 160ms,
-      box-shadow 160ms,
-      transform 80ms;
+      background-color var(--motion-fast, 120ms) var(--ease-standard, ease),
+      border-color var(--motion-fast, 120ms) var(--ease-standard, ease),
+      box-shadow var(--motion-fast, 120ms) var(--ease-standard, ease),
+      color var(--motion-fast, 120ms) var(--ease-standard, ease);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (pointer: coarse) {
+  .ui-button:not(.desktop-window-button) {
+    transition:
+      background-color var(--motion-fast, 120ms) var(--ease-standard, ease),
+      border-color var(--motion-fast, 120ms) var(--ease-standard, ease),
+      box-shadow var(--motion-fast, 120ms) var(--ease-standard, ease),
+      color var(--motion-fast, 120ms) var(--ease-standard, ease),
+      transform var(--motion-fast, 120ms) var(--ease-standard, ease);
   }
   .ui-button:not(.desktop-window-button):active:not(:disabled):not([aria-disabled='true']) {
     transform: scale(0.98);

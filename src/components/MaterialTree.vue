@@ -542,9 +542,9 @@ async function drop(row?: Row) {
   min-width: 9rem;
   padding: 0.4rem;
   background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 6px 24px #0002;
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
   display: grid;
 }
 .tree-menu[open] > div button {
