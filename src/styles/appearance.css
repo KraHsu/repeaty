@@ -78,9 +78,12 @@
 .source-list {
   font-size: calc(var(--font-size-body) * var(--list-scale, 1));
 }
-:root[data-reduce-motion='true'] *,
-:root[data-reduce-motion='true'] *::before,
-:root[data-reduce-motion='true'] *::after {
+:root[data-reduce-motion]:not([data-reduce-motion='false']) {
+  --motion-scale: 0;
+}
+:root[data-reduce-motion]:not([data-reduce-motion='false']) *,
+:root[data-reduce-motion]:not([data-reduce-motion='false']) *::before,
+:root[data-reduce-motion]:not([data-reduce-motion='false']) *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;

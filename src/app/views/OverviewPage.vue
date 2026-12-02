@@ -5,6 +5,7 @@ import AppPage from '../../components/AppPage.vue'
 import PluginWidgetSlot from '../../components/PluginWidgetSlot.vue'
 import { t } from '../../i18n'
 import { ArrowRight, BookOpen, Check, ChevronDown, Ellipsis, Layers, Plus } from '@lucide/vue'
+import { prefersReducedMotion } from '../../motion'
 import { useApplication } from '../context'
 import '../../styles/review-deck.css'
 
@@ -52,13 +53,13 @@ watch(
 function focusDeck(id: string) {
   selectedDeck.value = id
   selectionAnimation?.cancel()
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!prefersReducedMotion()) {
     selectionAnimation = focusStage.value?.animate(
       [
         { opacity: 0.65, transform: 'translateY(6px)' },
         { opacity: 1, transform: 'translateY(0)' },
       ],
-      { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' },
+      { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
     )
   }
 }
