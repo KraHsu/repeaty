@@ -3,10 +3,11 @@
 :root {
   --font-ui:
     -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI Variable Text', 'Segoe UI',
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
-    'Noto Sans CJK SC', sans-serif;
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC',
+    sans-serif;
   --font-rounded: ui-rounded, 'SF Pro Rounded', var(--font-ui);
-  --font-mono: 'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
+  --font-mono:
+    'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
   --font-size-caption: 0.75rem;
   --font-size-meta: 0.875rem;
   --font-size-body: 1rem;

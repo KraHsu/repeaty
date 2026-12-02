@@ -81,11 +81,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="panel" class="settings-content">
-    <div
-      v-for="entry in entries"
-      :key="registrationKey(entry.contribution)"
-      class="settings-entry"
-    >
+    <div v-for="entry in entries" :key="registrationKey(entry.contribution)" class="settings-entry">
       <div v-if="entry.standalone" class="settings-view">
         <component :is="entry.contribution.component" />
       </div>

@@ -17,7 +17,8 @@
   --color-sage-900: #214433;
   --color-sage-950: #14271f;
   --font-sans: var(--font-ui);
-  --font-mono: 'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
+  --font-mono:
+    'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
   --text-xs: 0.875rem;
   --text-sm: 1rem;
   --text-base: 1rem;

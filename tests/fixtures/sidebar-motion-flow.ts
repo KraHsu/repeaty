@@ -107,7 +107,7 @@ export async function sidebarSelectionMotionFlow(page: Page, info: TestInfo, des
       if ((await toggle.getAttribute('aria-expanded')) !== String(expanded))
         await toggleSidebarWithWidthCheck(page)
       await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
-      await expect(page.locator('.sidebar')).toHaveCSS('width', expanded ? '208px' : '80px')
+      await expect(page.locator('.sidebar')).toHaveCSS('width', expanded ? '208px' : '64px')
       await navigationButton(page, '学习概览').click()
       await expectSidebarSelectionAligned(page, '学习概览')
       const motion = await sampleSidebarSelection(page, ['学习材料'])

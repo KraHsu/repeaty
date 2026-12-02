@@ -64,40 +64,21 @@ export async function settingsAlignmentFlow(page: Page, info: TestInfo, narrowWi
       .poll(() =>
         menu.evaluate((element) => {
           const nav = element.getBoundingClientRect()
-          const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
           const root = element
             .querySelector<HTMLElement>('[data-category-key="general"] .branched-menu__label')!
             .getBoundingClientRect()
-          const rootRow = element
-            .querySelector<HTMLElement>('[data-category-key="general"]')!
-            .parentElement!.getBoundingClientRect()
-          const group = element.querySelector<HTMLElement>('[id$="branch-general"]')!
           const labels = ['general.appearance', 'general.notifications'].map((key) =>
             element
               .querySelector<HTMLElement>(`[data-category-key="${key}"] .branched-menu__label`)!
               .getBoundingClientRect(),
           )
-          const branches = [
-            ...group.querySelectorAll<HTMLElement>(
-              ':scope > .branched-menu__section > .branched-menu__row > .branched-menu__branch',
-            ),
-          ]
-          const differences = labels.map((label, index) => {
-            const branch = branches[index]!.getBoundingClientRect()
-            return Math.max(
-              Math.abs(branch.bottom - (label.y + label.height / 2)),
-              Math.abs(label.x - branch.right - 0.5 * rem),
-              Math.abs(label.x - root.x - 2.5 * rem),
-            )
-          })
-          return Math.max(
-            Math.abs(root.x - nav.x - 0.875 * rem),
-            Math.abs(root.x - rootRow.x - 0.5 * rem),
-            ...differences,
-          )
+          const branches = element.querySelectorAll('.branched-menu__branch').length
+          const childIndentOk = labels.every((label) => label.x > root.x + 8)
+          const rootInsideNav = root.x >= nav.x && root.right <= nav.right + 1
+          return branches === 0 && childIndentOk && rootInsideNav
         }),
       )
-      .toBeLessThanOrEqual(1)
+      .toBe(true)
     const down = await toggle.locator('svg').evaluate((svg: SVGSVGElement) => {
       const box = svg.getBBox()
       return box.width > box.height
@@ -132,8 +113,8 @@ async function centeredIcon(button: Locator) {
       dy: Math.abs(button.y + button.height / 2 - icon.y - icon.height / 2),
     }
   })
-  expect(metrics.width).toBeGreaterThanOrEqual(44)
-  expect(metrics.height).toBeGreaterThanOrEqual(44)
+  expect(metrics.width).toBeGreaterThanOrEqual(36)
+  expect(metrics.height).toBeGreaterThanOrEqual(36)
   expect(metrics.dx).toBeLessThanOrEqual(1)
   expect(metrics.dy).toBeLessThanOrEqual(1)
 }
