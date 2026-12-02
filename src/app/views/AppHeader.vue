@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { UiButton } from '../../components/ui'
 import { t } from '../../i18n'
-import { ChevronRight, Undo2, Redo2 } from '@lucide/vue'
+import { Undo2, Redo2 } from '@lucide/vue'
 import { DraftWorkbench } from '@repeaty-platform'
 import { useApplication } from '../context'
 const {
@@ -9,7 +9,6 @@ const {
   mcpSelection,
   review,
   mixed,
-  pageTitle,
   shortcutLocked,
   canUndoAction,
   undoTitle,
@@ -21,30 +20,37 @@ const {
 </script>
 <template>
   <header class="topbar">
-    <div class="breadcrumb">
-      Repeaty<ChevronRight :size="14" /><strong>{{
-        mixed ? t('混合学习') : review ? t('复习') : pageTitle
+    <div class="topbar-context">
+      <strong v-if="mixed || review" class="topbar-session-title">{{
+        mixed ? t('混合学习') : t('复习')
       }}</strong>
     </div>
     <div class="topbar-tools">
       <UiButton
         variant="ghost"
-        type="submit"
+        icon
+        type="button"
+        class="topbar-action"
         :disabled="shortcutLocked || !canUndoAction"
+        :aria-label="t('撤销')"
         :title="undoTitle"
         aria-keyshortcuts="Control+Z Meta+Z"
         @click="undoLastAction"
       >
-        <Undo2 :size="18" />{{ t('撤销') }}
+        <Undo2 :size="18" aria-hidden="true" />
       </UiButton>
       <UiButton
         variant="ghost"
+        icon
+        type="button"
+        class="topbar-action"
         :disabled="shortcutLocked || !canRedoAction"
+        :aria-label="t('重做')"
         :title="redoTitle"
         aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
         @click="redoLastAction"
       >
-        <Redo2 :size="18" />{{ t('重做') }}
+        <Redo2 :size="18" aria-hidden="true" />
       </UiButton>
       <component
         v-if="DraftWorkbench"

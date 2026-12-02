@@ -270,15 +270,18 @@ onBeforeUnmount(() => {
       <nav ref="navigation" id="primary-navigation" class="main-nav" :aria-label="t('主导航')">
         <span ref="selection" class="sidebar-nav-selection" aria-hidden="true" />
         <template v-for="(item, index) in items" :key="item.id">
-          <hr
+          <div
             v-if="
               !navigationPreferences.order.length &&
-              item.group === 'management' &&
-              items[index - 1]?.group === 'learning'
+              ((item.group === 'learning' && index === 0) ||
+                (item.group === 'management' && items[index - 1]?.group !== 'management'))
             "
-            class="sidebar-divider"
-            :aria-label="t('学习与管理')"
-          />
+            class="sidebar-group-heading"
+            :data-group="item.group"
+            aria-hidden="true"
+          >
+            {{ item.group === 'learning' ? t('学习') : t('资料与管理') }}
+          </div>
           <UiButton
             variant="ghost"
             class="nav-link text-(--muted) hover:bg-(--app-nav-hover)"
@@ -307,7 +310,7 @@ onBeforeUnmount(() => {
               aria-hidden="true"
               ><PluginNavigationIcon :component="item.icon"
             /></span>
-            <component :is="itemIcon(item)" v-else :size="22" aria-hidden="true" />
+            <component :is="itemIcon(item)" v-else :size="19" aria-hidden="true" />
             <span class="nav-label">{{ t(item.label) }}</span>
             <span
               v-if="item.id === 'workspace' && workspacePendingCount"

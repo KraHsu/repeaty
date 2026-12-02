@@ -1,46 +1,49 @@
-/* B composition for the live application. Controls remain shared Nuxt UI components. */
+/* Apple HIG Source List shell and unified page rhythm. Controls remain shared Nuxt UI components. */
 @layer components {
   .app-layout {
-    --sidebar-width: 80px;
+    --sidebar-width: 64px;
     background: var(--app-canvas);
   }
   .app-layout > .sidebar {
-    padding: 16px 12px 12px;
+    padding: 12px 8px 12px;
     background: var(--app-rail);
-    border-color: var(--line);
-    gap: 18px;
+    border-right: 1px solid var(--ui-border-muted);
+    gap: 12px;
   }
   .app-layout:not(.sidebar-resizing) > .sidebar {
-    transition: width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: width var(--motion-slow) var(--ease-sheet);
   }
   .app-layout:not(.sidebar-resizing) > .main-content {
-    transition: margin-left 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: margin-left var(--motion-slow) var(--ease-sheet);
   }
   .app-layout:not(.sidebar-resizing) > .sidebar-resizer {
-    transition: left 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: left var(--motion-slow) var(--ease-sheet);
   }
   .sidebar-tools {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
     flex-shrink: 0;
   }
   .sidebar .sidebar-toggle {
     align-self: flex-start;
-    margin-left: 4px;
-    width: 48px;
-    min-width: 48px;
-    height: 44px;
-    min-height: 44px;
-    padding: 10px;
+    margin-left: 2px;
+    width: 44px;
+    min-width: 44px;
+    height: 36px;
+    min-height: 36px;
+    padding: 6px;
+    border-radius: var(--radius-sm);
   }
   .sidebar .brand {
     margin: 0;
-    min-height: 44px;
+    min-height: 36px;
     font-size: var(--font-size-brand);
+    padding: 0 4px;
   }
   .sidebar .brand-mark {
-    background: #37634b;
+    background: var(--ui-primary);
+    color: var(--ui-text-inverted);
     flex-shrink: 0;
   }
   .desktop-window .sidebar .brand {
@@ -52,29 +55,45 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: thin;
-    margin-left: -12px;
-    padding-left: 12px;
   }
   .sidebar .main-nav {
     position: relative;
     isolation: isolate;
     margin: 0;
-    gap: 12px;
+    gap: 4px;
     flex: 1;
+  }
+  .sidebar-group-heading {
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ui-text-muted);
+    padding: 12px 10px 4px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+  }
+  .sidebar-group-heading:first-of-type {
+    padding-top: 2px;
   }
   .sidebar .main-nav .nav-link {
     position: relative;
     z-index: 1;
     min-width: 0;
     max-width: 100%;
-    min-height: 48px;
+    min-height: 44px;
     height: auto;
     flex-shrink: 0;
     justify-content: flex-start;
-    padding: 10px 16px;
-    gap: 12px;
-    border-radius: 12px;
+    padding: 8px 10px;
+    gap: 10px;
+    border-radius: var(--radius-sm);
     font-size: var(--font-size-control);
+    font-weight: var(--font-weight-regular);
+  }
+  .sidebar .main-nav .nav-link.active {
+    font-weight: var(--font-weight-medium);
   }
   .sidebar .main-nav .nav-link > svg {
     flex-shrink: 0;
@@ -82,8 +101,8 @@
   .plugin-nav-icon {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     flex-shrink: 0;
   }
   .plugin-nav-icon > * {
@@ -106,14 +125,14 @@
     top: 0;
     left: 0;
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--radius-sm);
     background: var(--app-nav-active);
     pointer-events: none;
     opacity: 0;
     transition:
-      transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
-      height 220ms cubic-bezier(0.23, 1, 0.32, 1),
-      opacity 150ms ease;
+      transform var(--motion-base) var(--ease-standard),
+      height var(--motion-base) var(--ease-standard),
+      opacity var(--motion-fast) var(--ease-standard);
   }
   .sidebar-nav-selection[data-on] {
     opacity: 1;
@@ -121,34 +140,34 @@
   .sidebar-resizing .sidebar-nav-selection {
     transition: none;
   }
-  .sidebar-nav-selection::before {
-    content: '';
-    position: absolute;
-    left: -12px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 3px;
-    height: 22px;
-    border-radius: 0 3px 3px 0;
-    background: var(--green);
-  }
-  .sidebar-divider {
-    border: 0;
-    border-top: 1px solid var(--line);
-    margin: 0 4px;
-    flex-shrink: 0;
-  }
   .sidebar .main-nav .nav-utility-start {
     margin-top: auto;
   }
   .sidebar .sidebar-bottom {
     margin: 0;
-    padding: 0 10px;
+    padding: 8px 8px 0;
   }
   .sidebar .version-links {
     margin: 0;
     justify-content: space-between;
-    font-size: var(--font-size-meta);
+    font-size: var(--font-size-caption);
+  }
+  .sidebar-collapsed > .sidebar {
+    padding-inline: 8px;
+  }
+  .sidebar-collapsed > .sidebar .sidebar-group-heading {
+    height: 0;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+  .sidebar-collapsed > .sidebar .sidebar-group-heading[data-group='management'] {
+    height: 1px;
+    margin: 6px 8px;
+    background: var(--ui-border-muted);
+    opacity: 1;
+    font-size: 0;
   }
   .sidebar-collapsed > .sidebar .main-nav .nav-link {
     justify-content: center;
@@ -162,49 +181,81 @@
     justify-content: center;
   }
   .sidebar-collapsed > .sidebar .sidebar-bottom {
-    padding: 0;
+    padding: 8px 0 0;
   }
   .topbar {
     height: auto;
-    min-height: 56px;
-    padding: 8px 48px;
+    min-height: 44px;
+    padding: 6px 40px 0;
     border-bottom: 0;
   }
-  .breadcrumb {
-    gap: 10px;
+  .topbar-context {
+    display: flex;
+    align-items: center;
+    min-width: 0;
   }
-  .topbar .today-date {
-    display: none;
+  .topbar-session-title {
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-medium);
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .topbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     flex-wrap: wrap;
+    margin-left: auto;
   }
   .page {
     max-width: 1440px;
-    padding: 24px 48px 40px;
+    padding: 16px 40px 40px;
   }
   .page-heading {
-    margin-bottom: 32px;
+    margin-bottom: 24px;
   }
   .page-heading h1 {
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
+    font-weight: var(--font-weight-brand);
   }
   .page-heading p {
     color: var(--muted);
     font-size: var(--font-size-meta);
   }
+  @media (pointer: fine) {
+    .sidebar .main-nav .nav-link {
+      min-height: 36px;
+      padding: 6px 10px;
+      gap: 8px;
+      font-size: 0.9375rem;
+    }
+    .sidebar .sidebar-toggle {
+      min-height: 36px;
+      height: 36px;
+    }
+    .topbar-action.ui-button {
+      min-height: 34px;
+      min-width: 34px;
+      height: 34px;
+      width: 34px;
+      padding: 0;
+      border-radius: var(--radius-sm);
+    }
+  }
   @media (max-width: 1100px) {
     .page {
-      padding: 24px 28px 32px;
+      padding: 16px 24px 32px;
     }
     .topbar {
-      padding-inline: 28px;
+      padding-inline: 24px;
     }
   }
   @media (max-width: 720px) {
     .app-layout:not(.desktop-window) > .sidebar {
       padding: 12px 16px;
-      gap: 12px;
+      gap: 10px;
       position: static;
       width: 100%;
     }
@@ -227,43 +278,40 @@
       min-height: 44px;
       padding: 8px 10px;
       gap: 7px;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
     }
     .app-layout:not(.desktop-window) .sidebar-nav-selection {
       width: var(--selection-width);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       transition-property: transform, height, opacity, width;
     }
     .app-layout:not(.desktop-window) .sidebar .main-nav .nav-utility-start {
       margin-top: 0;
     }
-    .app-layout:not(.desktop-window) .sidebar-divider,
+    .app-layout:not(.desktop-window) .sidebar-group-heading,
     .app-layout:not(.desktop-window) .sidebar-bottom {
       display: none;
     }
     .page {
-      padding: 20px 18px 28px;
+      padding: 16px 18px 28px;
     }
     .topbar {
-      padding: 8px 18px;
+      padding: 8px 18px 0;
       gap: 8px;
       flex-wrap: wrap;
     }
-    .desktop-window .topbar .breadcrumb {
-      display: none;
-    }
     .desktop-window .sidebar .main-nav {
-      gap: 8px;
+      gap: 4px;
     }
     .desktop-window .sidebar .main-nav .nav-link {
-      min-height: 44px;
-      border-radius: 9px;
+      min-height: 40px;
+      border-radius: var(--radius-sm);
     }
     .desktop-window .sidebar-nav-selection {
-      border-radius: 9px;
+      border-radius: var(--radius-sm);
     }
     .page-heading {
-      margin-bottom: 24px;
+      margin-bottom: 20px;
     }
   }
 }
@@ -286,6 +334,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .main-content > .app-page,
   .main-content > .plugin-page-host {
-    animation: app-page-enter 220ms ease-out both;
+    animation: app-page-enter var(--motion-base) var(--ease-standard) both;
   }
 }

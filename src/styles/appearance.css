@@ -56,7 +56,7 @@
 .sidebar[data-density='compact'] .main-nav .nav-link {
   min-height: 40px;
 }
-.sidebar[data-custom-order='true'] .sidebar-divider {
+.sidebar[data-custom-order='true'] .sidebar-group-heading {
   display: none;
 }
 .sidebar[data-custom-order='true'] .nav-utility-start {
