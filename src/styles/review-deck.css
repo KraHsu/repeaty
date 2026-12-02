@@ -1,4 +1,4 @@
-/* Green B layout uses the application's shared Nuxt UI controls and real data.
+/* Apple HIG clean flat B "review deck" layout using shared Nuxt UI controls and real data.
    Scope every rule to these views so plugin editors and content keep their APIs. */
 @layer theme, base, components, utilities;
 
@@ -10,7 +10,6 @@
     flex: 1;
   }
   .b-focus-total,
-  .b-focus-label,
   .b-focus-state,
   .b-deck-total,
   .b-deck-counts,
@@ -21,111 +20,110 @@
   }
   .b-focus-stage {
     position: relative;
-    width: min(47.5rem, 100%);
-    margin: auto auto 4.125rem;
+    width: min(46rem, 100%);
+    margin: 0.75rem auto 3rem;
     flex-shrink: 0;
     isolation: isolate;
   }
+  /* Retain 1 subtle fill-only stack layer (no outline) to preserve B's deck identity. */
   .b-stack-layer {
     position: absolute;
     inset: 0;
-    border: 1px solid var(--line);
-    border-radius: 1rem;
+    border: 0;
+    border-radius: var(--radius-lg);
     pointer-events: none;
     z-index: -1;
   }
   .b-stack-near {
-    transform: translateY(0.5rem) scaleX(0.974);
+    transform: translateY(0.5rem) scaleX(0.968);
     background: var(--app-stack-near);
-  }
-  .b-stack-far {
-    transform: translateY(1rem) scaleX(0.948);
-    background: var(--app-stack-far);
-    box-shadow: 0 1rem 1.5625rem -1.4375rem #48644180;
   }
   .b-focus-card {
     display: flex;
     align-items: center;
     flex-direction: column;
     text-align: center;
-    min-height: 28.125rem;
-    padding: 2.125rem 3rem 1.5rem;
-    border: 1px solid var(--line);
-    border-radius: 1rem;
+    padding: 1.75rem 2.75rem 1.75rem;
+    border: 0;
+    border-radius: var(--radius-lg);
     background: var(--paper);
-    box-shadow: 0 0.1875rem 0.5625rem #263d2008;
+    box-shadow: var(--shadow-card);
   }
   .b-focus-top {
     position: relative;
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
-    gap: 1rem;
     width: 100%;
+    min-height: 2rem;
   }
   .b-focus-top > .ui-button {
     position: absolute;
-    right: -0.625rem;
-    top: 50%;
-    translate: 0 -50%;
-  }
-  .b-focus-label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    right: -0.5rem;
+    top: 0;
   }
   .b-focus-card h2 {
-    margin: 2rem 0 0.75rem;
-    font-size: 2.5rem;
-    line-height: 1.4;
-    letter-spacing: -0.025em;
+    margin: 0.75rem 0 0.5rem;
+    font-size: 2rem;
+    line-height: var(--line-height-heading);
+    letter-spacing: -0.02em;
+    font-weight: var(--font-weight-brand);
     overflow-wrap: anywhere;
   }
   .b-focus-description {
     text-wrap: balance;
-    max-width: 36rem;
+    max-width: 34rem;
     color: var(--muted);
     font-size: var(--font-size-body);
-    margin: 0 0 0.75rem;
+    margin: 0 0 0.5rem;
     line-height: var(--line-height-ui);
     overflow-wrap: anywhere;
   }
   .b-focus-total {
     margin: 0;
-    font-size: var(--font-size-body);
+    font-size: var(--font-size-meta);
   }
   .b-focus-counts {
     display: flex;
     align-items: center;
     justify-content: center;
     flex-wrap: wrap;
-    margin: 1.875rem 0 0;
-    gap: 2.1875rem;
+    margin: 1.75rem 0 0;
+    gap: 2.25rem;
   }
   .b-focus-counts > div {
     display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    min-width: 7.375rem;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 6.5rem;
     justify-content: center;
   }
   .b-focus-counts > div + div {
-    padding-left: 2.1875rem;
-    border-left: 1px solid var(--line);
+    padding-left: 2.25rem;
+    border-left: 1px solid var(--app-soft-line);
   }
   .b-focus-counts dt {
-    font-size: var(--font-size-body);
+    font-size: var(--font-size-meta);
     color: var(--muted);
   }
   .b-focus-counts dd {
     margin: 0;
-    font-size: 2.5rem;
+    font-family: var(--font-rounded);
+    font-size: var(--font-size-display);
+    line-height: 1.1;
     font-variant-numeric: tabular-nums;
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-brand);
+    letter-spacing: -0.02em;
+  }
+  .b-focus-count-due dd {
     color: var(--green);
   }
+  .b-focus-count-new dd {
+    color: var(--ui-text);
+  }
   .b-focus-state {
-    margin: 1.25rem 0 0;
+    margin: 1rem 0 0;
   }
   .b-focus-state:empty {
     display: none;
@@ -136,16 +134,18 @@
   .b-focus-primary {
     display: flex;
     justify-content: center;
-    width: 86%;
+    width: 100%;
+    margin-top: 1.75rem;
   }
   .b-start-review {
-    min-width: 15rem;
+    min-width: 14rem;
     min-height: 3rem;
-    gap: 1.5rem;
+    border-radius: var(--radius-pill);
+    gap: 0.75rem;
     justify-content: center;
   }
   .b-browse-deck {
-    margin-top: 0.5625rem;
+    margin-top: 0.5rem;
     font-size: var(--font-size-meta);
     color: var(--muted);
     justify-content: center;
@@ -154,15 +154,17 @@
     margin-top: 0;
   }
   .b-deck-queue .section-heading {
-    margin-bottom: 1rem;
+    margin-bottom: 0.875rem;
   }
   .b-deck-queue .section-heading h2 {
-    font-size: var(--font-size-body);
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-semibold);
+    color: var(--muted);
   }
   .b-deck-overview .b-deck-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1rem;
+    gap: 0.875rem;
   }
   .b-deck-grid .b-deck-tile {
     display: flex;
@@ -171,22 +173,22 @@
     flex-direction: column;
     gap: 0;
     min-width: 0;
-    min-height: 8rem;
-    padding: 1.25rem;
-    border: 1px solid var(--line);
-    border-radius: 0.75rem;
-    background: var(--app-surface-subtle);
+    min-height: 7.5rem;
+    padding: 1.125rem 1.25rem;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--paper);
+    box-shadow: var(--shadow-card);
     color: var(--ui-text);
     text-align: left;
     white-space: normal;
   }
   .b-deck-grid .b-deck-tile:hover {
-    border-color: var(--ui-border-accented);
+    background: var(--app-surface-subtle);
   }
   .b-deck-grid .b-deck-tile.selected {
     background: var(--app-selected);
-    border-color: var(--ui-border-accented);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 12%, transparent);
+    box-shadow: inset 0 0 0 2px var(--ui-primary);
   }
   .b-deck-title-row {
     display: flex;
@@ -196,6 +198,10 @@
   .b-deck-title-row > svg {
     flex-shrink: 0;
     margin-top: 0.15rem;
+    color: var(--muted);
+  }
+  .b-deck-tile.selected .b-deck-title-row > svg {
+    color: var(--green);
   }
   .b-deck-tile .deck-title {
     font-size: var(--font-size-body);
@@ -206,7 +212,7 @@
     padding: 0;
   }
   .b-deck-total {
-    margin: 0.3rem 0 0.8rem 1.625rem;
+    margin: 0.25rem 0 0.75rem 1.625rem;
   }
   .b-deck-counts {
     display: flex;
@@ -214,6 +220,7 @@
     flex-wrap: wrap;
     gap: 0.5rem 1rem;
     margin-top: auto;
+    font-variant-numeric: tabular-nums;
   }
   .b-deck-counts b {
     color: var(--green);
@@ -224,16 +231,35 @@
     margin-left: auto;
     color: var(--green);
   }
+
+  /* Unified Apple-style inset-grouped Today section. */
+  .b-today-section {
+    margin-top: 2rem;
+  }
+  .b-today-heading {
+    margin: 0 0 0.625rem 0.25rem;
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-semibold);
+    color: var(--muted);
+  }
+  .b-today-card {
+    background: var(--paper);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
   .b-deck-overview .b-reading-band {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 1.25rem;
-    margin: 2rem 0 0;
-    padding: 1.25rem 1.5rem;
-    border-radius: 0.75rem;
-    border: 1px solid var(--line);
-    background: var(--app-surface-subtle);
+    gap: 1rem;
+    margin: 0;
+    padding: 1.125rem 1.25rem;
+    border-radius: 0;
+    border: 0;
+    border-bottom: 1px solid var(--app-soft-line);
+    background: transparent;
+    box-shadow: none;
   }
   .b-reading-band > svg {
     flex-shrink: 0;
@@ -243,9 +269,11 @@
     flex: 1;
     min-width: 10rem;
   }
-  .b-reading-band h2 {
-    margin: 0 0 0.35rem;
+  .b-reading-band h3 {
+    margin: 0 0 0.2rem;
     font-size: var(--font-size-body);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ui-text);
   }
   .b-reading-band p {
     margin: 0;
@@ -257,41 +285,49 @@
   }
   .b-learning-footer {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    margin-top: 1.75rem;
+    flex-wrap: wrap;
+    gap: 0.75rem 1rem;
+    margin-top: 0;
+    padding: 0.875rem 1.25rem;
   }
-  .b-learning-footer > span {
-    padding-top: 0.7rem;
+  .b-today-reviews {
+    color: var(--ui-text);
+    font-size: var(--font-size-body);
+    font-variant-numeric: tabular-nums;
   }
   .b-activity-details {
     min-width: 0;
-    width: min(24rem, 60%);
+    flex: 1 1 18rem;
   }
   .b-activity-toggle {
     margin-left: auto;
     display: flex;
+    font-variant-numeric: tabular-nums;
   }
   .b-activity-details .b-activity-chart {
-    height: 9rem;
-    margin-top: 1rem;
+    height: 8.5rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--app-soft-line);
   }
 
+  /* Streamlined review session with Apple segmented rating bar. */
   .review-space.b-review-space {
     max-width: 90rem;
     width: 100%;
     /* The desktop main column is flex: vertical auto margins would recenter
        the whole session whenever an answer or plugin panel changes its height. */
     margin: 0 auto;
-    padding: 1.5rem 3rem 3rem;
+    padding: 1rem 2.5rem 2.5rem;
   }
   .b-review-space .review-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: 1.25rem;
+    gap: 1rem;
     align-items: center;
-    min-height: 3.25rem;
+    min-height: 2.75rem;
   }
   .b-review-space .review-header > :first-child {
     justify-self: start;
@@ -301,8 +337,12 @@
     justify-self: end;
     text-align: right;
   }
+  .b-review-counter {
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--font-weight-medium);
+  }
   .b-review-space .b-review-progress {
-    margin-top: 1.125rem;
+    margin-top: 0.75rem;
   }
   .b-review-space .b-review-deck {
     display: flex;
@@ -331,7 +371,7 @@
   .b-review-space .grade-area,
   .b-review-space .review-done,
   .b-review-space .b-review-panel {
-    width: min(47.5rem, 100%);
+    width: min(46rem, 100%);
     margin-left: auto;
     margin-right: auto;
   }
@@ -344,15 +384,17 @@
     width: min(65rem, 100%);
   }
   .b-review-space .review-tools {
-    gap: 0.5rem;
-    margin-top: 1rem;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    margin-top: 0.75rem;
     flex-wrap: wrap;
   }
   .b-review-space .review-context {
     justify-content: flex-start;
     flex-wrap: wrap;
     margin-top: 0.25rem;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.625rem;
     color: var(--muted);
   }
   .b-review-space .review-context .pill {
@@ -361,124 +403,172 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    border: 0;
+    background: var(--app-fill-subtle);
   }
   .b-review-space .flashcard {
-    min-height: 28.125rem;
-    padding: 1.5rem 2.5rem 2.25rem;
+    min-height: 16rem;
+    padding: 2rem 2.5rem 2.25rem;
     align-items: stretch;
-    border-color: var(--line);
-    border-radius: 1rem;
-    box-shadow: 0 0.375rem 1.5rem #243c3105;
-  }
-  .b-review-space .flashcard > .eyebrow {
-    align-self: flex-start;
-    min-height: 2.75rem;
-    display: flex;
-    align-items: center;
-    font-weight: var(--font-weight-semibold);
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    box-shadow: var(--shadow-card);
   }
   .b-review-space .flashcard .card-question {
     color: var(--ui-text);
-    margin: 2rem 0 0;
-    font-size: 1.25rem;
-    line-height: 1.85;
+    margin: 0;
+    font-size: 1.3125rem;
+    line-height: 1.75;
     font-weight: var(--font-weight-semibold);
+  }
+  .b-review-space .flashcard .card-answer {
+    border-block-start: 1px solid var(--app-soft-line);
+    margin-block-start: 1.75rem;
+    padding-block-start: 1.5rem;
+  }
+  .b-review-space .flashcard .card-answer > .eyebrow {
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semibold);
+    color: var(--muted);
   }
   .b-review-space .flashcard .card-answer > .card-content {
     color: var(--ui-text);
-    font-size: 1.25rem;
-    line-height: 1.85;
-    margin-top: 1rem;
+    font-size: var(--font-size-reading);
+    line-height: var(--line-height-reading);
+    margin-top: 0.75rem;
   }
   .b-review-space .flashcard .tag-list {
     justify-content: flex-start;
     margin: 1.25rem 0 0;
   }
   .b-review-space .flashcard .tag {
-    padding: 0.1875rem 0.5625rem;
-    border-radius: 0.3125rem;
-    background: var(--ui-bg-elevated);
+    padding: 0.1875rem 0.5rem;
+    border-radius: var(--radius-xs);
+    background: var(--app-fill-subtle);
     color: var(--muted);
   }
   .b-review-space .reveal-action {
-    margin-top: 1.375rem;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+    margin-top: 1.5rem;
     padding-bottom: 1rem;
+  }
+  .b-reveal-button {
+    min-width: 14rem;
+    border-radius: var(--radius-pill);
+  }
+  .b-reveal-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.25rem 0.5rem;
+    border-radius: var(--radius-xs);
+    background: var(--app-fill-subtle);
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.3;
   }
   .b-review-space .grade-area {
     position: sticky;
     bottom: 0;
     z-index: 3;
-    padding: 1.25rem 0 0.75rem;
-    background: var(--app-canvas);
+    padding: 0.875rem 0 0.75rem;
+    background: color-mix(in srgb, var(--app-canvas) 82%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    backdrop-filter: blur(16px) saturate(160%);
   }
-  .b-review-space .grade-area > p:first-child {
-    text-align: left;
-    font-size: var(--font-size-body);
-    font-weight: var(--font-weight-medium);
-    color: var(--ui-text);
-    margin: 0 0 0.875rem;
+  .b-review-space .grade-buttons {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: var(--paper);
+    box-shadow: var(--shadow-card);
   }
   .b-review-space .grade-button {
     align-items: stretch;
     min-width: 0;
-    padding: 1rem;
-    border-width: 1px;
+    padding: 0.75rem 0.875rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+    --tw-ring-shadow: 0 0 #0000;
   }
   .b-review-space .grade-button.again {
     --rating-foreground: var(--app-rating-again-fg);
     --rating-background: var(--app-rating-again-bg);
     --rating-hover: var(--app-rating-again-hover);
-    border-color: var(--app-rating-again-border);
   }
   .b-review-space .grade-button.hard {
     --rating-foreground: var(--app-rating-hard-fg);
     --rating-background: var(--app-rating-hard-bg);
     --rating-hover: var(--app-rating-hard-hover);
-    border-color: var(--app-rating-hard-border);
   }
   .b-review-space .grade-button.good {
     --rating-foreground: var(--app-rating-good-fg);
     --rating-background: var(--app-rating-good-bg);
     --rating-hover: var(--app-rating-good-hover);
-    border-color: var(--app-rating-good-border);
   }
   .b-review-space .grade-button.easy {
     --rating-foreground: var(--app-rating-easy-fg);
     --rating-background: var(--app-rating-easy-bg);
     --rating-hover: var(--app-rating-easy-hover);
-    border-color: var(--app-rating-easy-border);
   }
-  .b-review-space .grade-button.again:hover {
-    border-color: var(--app-rating-again-fg);
+  .b-review-space .grade-button:active:not(:disabled) {
+    background: var(--rating-hover);
   }
-  .b-review-space .grade-button.hard:hover {
-    border-color: var(--app-rating-hard-fg);
+  .grade-label-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    font-weight: var(--font-weight-semibold);
   }
-  .b-review-space .grade-button.good:hover {
-    border-color: var(--app-rating-good-fg);
-  }
-  .b-review-space .grade-button.easy:hover {
-    border-color: var(--app-rating-easy-fg);
+  .grade-dot {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: var(--radius-pill);
+    background: currentColor;
+    flex-shrink: 0;
   }
   .b-review-space .grade-title kbd {
-    opacity: 0.72;
-    color: inherit;
-    width: 1.5rem;
-    height: 1.5rem;
+    opacity: 0.6;
+    color: var(--ui-text-muted);
+    border: 0;
+    background: var(--app-fill-subtle);
+    width: 1.375rem;
+    height: 1.375rem;
     display: inline-flex;
     justify-content: center;
     align-items: center;
-    border-radius: 0.3125rem;
+    border-radius: var(--radius-xs);
+    font-size: var(--font-size-caption);
+  }
+  .b-review-space .grade-button small {
+    color: var(--ui-text-muted);
+    font-size: var(--font-size-caption);
+    margin-top: 0.25rem;
   }
   .b-review-space .grade-button strong {
-    margin-top: 0.75rem;
+    margin-top: 0.5rem;
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    color: var(--rating-foreground);
   }
   .b-review-space .review-done {
-    padding: 3.5rem 2rem;
-    margin-top: 2rem;
+    padding: 3rem 2rem;
+    margin-top: 1.5rem;
     background: var(--paper);
-    border: 1px solid var(--line);
-    border-radius: 1rem;
+    border: 0;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
   }
   .b-review-space .review-done p {
     color: var(--muted);
@@ -489,41 +579,34 @@
       display: none;
     }
     .review-space.b-review-space {
-      padding: 1.25rem 1.75rem 1.75rem;
+      padding: 1rem 1.5rem 1.75rem;
     }
     .b-review-space .review-tools {
-      margin-top: 1rem;
+      margin-top: 0.75rem;
     }
     .b-review-space .review-context {
       margin-top: 0.25rem;
       margin-bottom: 0.5rem;
     }
     .b-review-space .flashcard {
-      min-height: 22rem;
-      padding: 1.25rem 2rem 1.5rem;
-    }
-    .b-review-space .flashcard .card-question {
-      margin: 1.25rem 0 0;
+      min-height: 14rem;
+      padding: 1.5rem 1.75rem;
     }
     .b-review-space .flashcard .card-answer > .card-content {
-      margin-top: 0.75rem;
+      margin-top: 0.5rem;
     }
     .b-review-space .flashcard .tag-list {
-      margin-top: 0;
-    }
-    .b-review-space .grade-area > p:first-child {
-      margin-top: 1.25rem;
-      margin-bottom: 0.75rem;
+      margin-top: 0.75rem;
     }
   }
   @media (min-height: 850px) {
     .b-focus-stage {
-      margin-top: 2.5rem;
+      margin-top: 1.5rem;
     }
   }
   @media (max-width: 1100px) {
     .b-focus-stage {
-      margin: 1.5rem auto 3.25rem;
+      margin: 1rem auto 2.5rem;
     }
     .b-deck-overview .b-deck-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -531,29 +614,28 @@
   }
   @media (max-width: 760px) {
     .b-focus-stage {
-      margin: 1.125rem auto 2.375rem;
+      margin: 0.75rem auto 2rem;
     }
     .b-focus-card {
-      padding: 1.5rem 1.125rem 1.125rem;
-      min-height: 24.375rem;
+      padding: 1.375rem 1.25rem 1.25rem;
     }
     .b-focus-card h2 {
-      font-size: 1.75rem;
-      margin-top: 1.75rem;
+      font-size: 1.625rem;
+      margin-top: 0.75rem;
     }
     .b-focus-counts {
       gap: 1.25rem;
-      margin: 1.375rem 0 0;
+      margin: 1.25rem 0 0;
     }
     .b-focus-counts > div {
-      gap: 0.5rem;
+      gap: 0.25rem;
       min-width: 0;
     }
     .b-focus-counts > div + div {
-      padding-left: 1rem;
+      padding-left: 1.25rem;
     }
     .b-focus-counts dd {
-      font-size: 2rem;
+      font-size: 2.125rem;
     }
     .b-focus-primary {
       width: 100%;
@@ -570,7 +652,9 @@
     }
     .b-learning-footer {
       flex-direction: column;
+      align-items: flex-start;
       gap: 0.5rem;
+      padding: 0.875rem 1rem;
     }
     .b-activity-details {
       width: 100%;
@@ -579,7 +663,7 @@
       margin-left: 0;
     }
     .review-space.b-review-space {
-      padding: 1.25rem;
+      padding: 1rem;
     }
     .b-review-space .review-header {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -595,7 +679,7 @@
       grid-column: 2;
     }
     .b-review-space .flashcard {
-      min-height: 22rem;
+      min-height: 14rem;
       padding: 1.25rem;
     }
     .b-review-space .grade-buttons {

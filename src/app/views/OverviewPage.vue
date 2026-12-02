@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { UiButton, UiCollapsible } from '../../components/ui'
 import AppPage from '../../components/AppPage.vue'
 import PluginWidgetSlot from '../../components/PluginWidgetSlot.vue'
-import { t } from '../../i18n'
+import { locale, t } from '../../i18n'
 import { ArrowRight, BookOpen, Check, ChevronDown, Ellipsis, Layers, Plus } from '@lucide/vue'
 import { prefersReducedMotion } from '../../motion'
 import { useApplication } from '../context'
@@ -13,6 +13,7 @@ const {
   workspace,
   library,
   busy,
+  now,
   modal,
   selectedDeck,
   navigate,
@@ -21,7 +22,6 @@ const {
   due,
   readyReading,
   readyExcerpts,
-  newCount,
   todayReviews,
   activity,
   maxActivity,
@@ -32,6 +32,14 @@ const {
   editCard,
   startReview,
 } = useApplication()
+
+const todaySubtitle = computed(() =>
+  new Intl.DateTimeFormat(locale.value, {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  }).format(now.value),
+)
 
 // Reuse the application's selected deck, so editing, shortcuts and returning from
 // review keep the same object. Library switches already reset this scoped state.
@@ -75,11 +83,7 @@ function addToFocused() {
 </script>
 
 <template>
-  <AppPage class="dashboard b-deck-overview" :title="t('学习概览')">
-    <template #description>
-      {{ t('{p0} 个卡组 · {p1} 张卡片', { p0: library.decks.length, p1: library.cards.length }) }}
-      · {{ t('{p0} 张到期卡片 · {p1} 张新卡片', { p0: due.length - newCount, p1: newCount }) }}
-    </template>
+  <AppPage class="dashboard b-deck-overview" :title="t('学习概览')" :description="todaySubtitle">
     <template v-if="library.decks.length && focusedState?.total !== 0" #actions>
       <UiButton variant="secondary" :disabled="busy" @click="addToFocused">
         <Plus :size="17" />{{ t('添加卡片') }}
@@ -92,11 +96,9 @@ function addToFocused() {
       class="b-focus-stage"
       :aria-label="t('当前卡组')"
     >
-      <div class="b-stack-layer b-stack-far" aria-hidden="true" />
       <div class="b-stack-layer b-stack-near" aria-hidden="true" />
       <article class="b-focus-card">
         <div class="b-focus-top">
-          <span class="b-focus-label"><Layers :size="18" />{{ t('当前卡组') }}</span>
           <UiButton
             variant="ghost"
             icon
@@ -105,7 +107,7 @@ function addToFocused() {
             :title="t('编辑当前卡组')"
             @click="editDeck(focusedDeck)"
           >
-            <Ellipsis :size="21" />
+            <Ellipsis :size="20" />
           </UiButton>
         </div>
         <h2>{{ focusedDeck.name }}</h2>
@@ -114,11 +116,11 @@ function addToFocused() {
         </p>
         <p class="b-focus-total">{{ t('{p0} 张卡片', { p0: deckCards(focusedDeck.id) }) }}</p>
         <dl class="b-focus-counts" :aria-label="t('今日可学')">
-          <div>
+          <div class="b-focus-count-due">
             <dd>{{ focusedState.learningReady + focusedState.reviewReady }}</dd>
             <dt>{{ t('待复习') }}</dt>
           </div>
-          <div>
+          <div class="b-focus-count-new">
             <dd>{{ focusedState.newReady }}</dd>
             <dt>{{ t('新卡') }}</dt>
           </div>
@@ -135,10 +137,10 @@ function addToFocused() {
             {{ t('稍后到期 {count} 张', { count: focusedState.future }) }}
           </p>
         </div>
-        <div class="b-focus-primary app-section-divider">
+        <div class="b-focus-primary">
           <UiButton
             variant="primary"
-            class="b-start-review min-h-12 justify-center gap-6 whitespace-nowrap"
+            class="b-start-review min-h-12 justify-center gap-4 rounded-full px-8 whitespace-nowrap"
             :disabled="busy"
             @click="focusedState.total ? reviewFocused() : addToFocused()"
           >
@@ -176,7 +178,7 @@ function addToFocused() {
           v-for="deck in library.decks"
           :key="deck.id"
           variant="ghost"
-          class="b-deck-tile items-stretch gap-0 rounded-[0.75rem] p-5 whitespace-normal"
+          class="b-deck-tile items-stretch gap-0 rounded-[var(--radius-md)] p-5 whitespace-normal"
           :class="{ selected: focusedDeck?.id === deck.id }"
           :aria-pressed="focusedDeck?.id === deck.id"
           :aria-label="t('选择卡组 {p0}', { p0: deck.name })"
@@ -220,78 +222,87 @@ function addToFocused() {
     </section>
 
     <PluginWidgetSlot placement="overview.after-decks" />
-    <section
-      v-if="library.sources.length"
-      class="daily-reading b-reading-band"
-      :aria-label="t('今日阅读')"
-    >
-      <BookOpen :size="23" aria-hidden="true" />
-      <div class="b-reading-copy">
-        <h2>
-          {{
-            readyReading.length
-              ? t('待阅读 {count} 篇', { count: readyReading.length })
-              : t('暂无待阅读材料')
-          }}
-        </h2>
-        <p>
-          {{
-            t('{originals} 篇原文 · {excerpts} 篇摘录', {
-              originals: readyReading.length - readyExcerpts,
-              excerpts: readyExcerpts,
-            })
-          }}
-        </p>
-      </div>
-      <div class="daily-reading-actions">
-        <UiButton
-          variant="secondary"
-          :disabled="busy || (!due.length && !readyReading.length)"
-          @click="modal = 'mixed'"
-          >{{ t('开始混合学习') }}</UiButton
+
+    <section class="b-today-section" :aria-label="t('今日')">
+      <h2 class="b-today-heading">{{ t('今日') }}</h2>
+      <div class="b-today-card">
+        <section
+          v-if="library.sources.length"
+          class="daily-reading b-reading-band"
+          :aria-label="t('今日阅读')"
         >
-        <UiButton
-          v-if="readyReading.length"
-          variant="secondary"
-          :disabled="busy"
-          @click="startReading"
-          >{{ t('开始今日阅读') }}<ArrowRight :size="17"
-        /></UiButton>
-        <UiButton variant="ghost" :disabled="busy" @click="navigate('sources')">{{
-          t('管理学习材料')
-        }}</UiButton>
+          <BookOpen :size="21" aria-hidden="true" />
+          <div class="b-reading-copy">
+            <h3>
+              {{
+                readyReading.length
+                  ? t('待阅读 {count} 篇', { count: readyReading.length })
+                  : t('暂无待阅读材料')
+              }}
+            </h3>
+            <p>
+              {{
+                t('{originals} 篇原文 · {excerpts} 篇摘录', {
+                  originals: readyReading.length - readyExcerpts,
+                  excerpts: readyExcerpts,
+                })
+              }}
+            </p>
+          </div>
+          <div class="daily-reading-actions">
+            <UiButton
+              variant="secondary"
+              :disabled="busy || (!due.length && !readyReading.length)"
+              @click="modal = 'mixed'"
+              >{{ t('开始混合学习') }}</UiButton
+            >
+            <UiButton
+              v-if="readyReading.length"
+              variant="secondary"
+              :disabled="busy"
+              @click="startReading"
+              >{{ t('开始今日阅读') }}<ArrowRight :size="17"
+            /></UiButton>
+            <UiButton variant="ghost" :disabled="busy" @click="navigate('sources')">{{
+              t('管理学习材料')
+            }}</UiButton>
+          </div>
+        </section>
+
+        <footer class="b-learning-footer">
+          <span class="b-today-reviews">{{
+            t('今日已复习 {count} 次', { count: todayReviews.length })
+          }}</span>
+          <UiCollapsible class="b-activity-details">
+            <UiButton variant="ghost" class="b-activity-toggle"
+              >{{ t('最近 7 天') }} ·
+              {{ t('{p0} 次', { p0: activity.reduce((sum, day) => sum + day.count, 0) })
+              }}<ChevronDown :size="16"
+            /></UiButton>
+            <template #content>
+              <div class="activity-chart b-activity-chart" :aria-label="t('最近七天复习次数')">
+                <div
+                  v-for="(day, i) in activity"
+                  :key="day.key"
+                  class="chart-column"
+                  :title="t('{p0}：{p1} 次', { p0: day.label, p1: day.count })"
+                >
+                  <div class="bar-track">
+                    <div
+                      :class="['chart-bar', { today: i === 6 }]"
+                      :style="{ height: `${Math.max(5, (day.count / maxActivity) * 100)}%` }"
+                    />
+                    <span class="sr-only">{{ t('{p0} 次', { p0: day.count }) }}</span>
+                  </div>
+                  <span>{{ i === 6 ? t('今天') : day.label }}</span>
+                </div>
+              </div>
+            </template>
+          </UiCollapsible>
+        </footer>
       </div>
     </section>
 
-    <footer class="b-learning-footer">
-      <span>{{ t('今日已复习 {count} 次', { count: todayReviews.length }) }}</span>
-      <UiCollapsible class="b-activity-details">
-        <UiButton variant="ghost" class="b-activity-toggle"
-          >{{ t('最近 7 天') }} ·
-          {{ t('{p0} 次', { p0: activity.reduce((sum, day) => sum + day.count, 0) })
-          }}<ChevronDown :size="16"
-        /></UiButton>
-        <template #content>
-          <div class="activity-chart b-activity-chart" :aria-label="t('最近七天复习次数')">
-            <div
-              v-for="(day, i) in activity"
-              :key="day.key"
-              class="chart-column"
-              :title="t('{p0}：{p1} 次', { p0: day.label, p1: day.count })"
-            >
-              <div class="bar-track">
-                <div
-                  :class="['chart-bar', { today: i === 6 }]"
-                  :style="{ height: `${Math.max(5, (day.count / maxActivity) * 100)}%` }"
-                />
-                <span class="sr-only">{{ t('{p0} 次', { p0: day.count }) }}</span>
-              </div>
-              <span>{{ i === 6 ? t('今天') : day.label }}</span>
-            </div>
-          </div>
-        </template>
-      </UiCollapsible>
-    </footer>
     <PluginWidgetSlot placement="overview.bottom" />
   </AppPage>
 </template>

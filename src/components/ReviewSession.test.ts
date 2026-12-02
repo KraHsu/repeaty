@@ -132,8 +132,8 @@ it('honors remapped review keys and removes active commands on unmount', async (
   await commands.saveShortcuts('review.good', ['G'])
   const test = await mountReview(false, false, commands)
   try {
-    expect(test.host.textContent).toContain('或按 K')
-    expect(test.host.textContent).not.toContain('或按空格键')
+    expect(test.host.querySelector('.b-reveal-kbd')?.textContent?.trim()).toBe('K')
+    expect(test.host.textContent).not.toContain('Space')
     await grade()
     expect(test.props.submit).not.toHaveBeenCalled()
     const press = async (key: string, isComposing = false) => {
@@ -187,20 +187,26 @@ it.each([false, true])(
       const operation = test.operation(),
         rated = test.props.library
       expect(test.props.submit).toHaveBeenCalledTimes(1)
-      expect(test.host.textContent).toContain('已复习 1 次')
+      expect(test.host.querySelector('.b-review-counter')?.textContent?.trim()).toBe('1 / 2')
+      expect(test.host.querySelector('.b-review-counter')?.getAttribute('aria-label')).toContain(
+        '已复习 1 次',
+      )
       await test.component.value!.undoLast()
       await flush()
-      expect(test.host.textContent).toContain('已复习 0 次')
+      expect(test.host.querySelector('.b-review-counter')?.textContent?.trim()).toBe('0 / 2')
+      expect(test.host.querySelector('.b-review-counter')?.getAttribute('aria-label')).toContain(
+        '已复习 0 次',
+      )
       test.props.library = replayOperation(test.props.library, operation)
       await flush()
       test.component.value!.reconcileRedo(operation)
       await flush()
       expect(test.props.library).toEqual(rated)
-      expect(test.host.textContent).toContain('已复习 1 次')
+      expect(test.host.querySelector('.b-review-counter')?.textContent?.trim()).toBe('1 / 2')
       expect(test.component.value!.current!.id).not.toBe(firstCard)
       test.component.value!.reconcileRedo(operation)
       await flush()
-      expect(test.host.textContent).toContain('已复习 1 次')
+      expect(test.host.querySelector('.b-review-counter')?.textContent?.trim()).toBe('1 / 2')
       expect(test.props.submit).toHaveBeenCalledTimes(1)
       await grade()
       expect(test.props.submit).toHaveBeenCalledTimes(2)
@@ -221,7 +227,10 @@ it('does not count persisted ratings from another session or grade them twice in
     await flush()
     test.component.value!.reconcileRedo(operation)
     await flush()
-    expect(test.host.textContent).toContain('已复习 0 次')
+    expect(test.host.querySelector('.b-review-counter')?.textContent?.trim()).toBe('0 / 2')
+    expect(test.host.querySelector('.b-review-counter')?.getAttribute('aria-label')).toContain(
+      '已复习 0 次',
+    )
     expect(test.component.value!.current!.id).not.toBe(firstCard)
     expect(test.props.submit).not.toHaveBeenCalled()
     test.props.library = undoReview(rated)
@@ -229,7 +238,7 @@ it('does not count persisted ratings from another session or grade them twice in
     test.component.value!.reconcileUndo(operation)
     await flush()
     expect(test.component.value!.current!.id).toBe(firstCard)
-    expect(test.host.textContent).toContain('已复习 0 次')
+    expect(test.host.querySelector('.b-review-counter')?.textContent?.trim()).toBe('0 / 2')
   } finally {
     test.close()
   }

@@ -95,7 +95,7 @@ function editingKey(event: KeyboardEvent) {
     :placeholder="t('关键词、tag:英语、is:due、lapses:>=3…')"
     maxlength="1000"
     :ui="{
-      base: 'min-h-11',
+      base: 'min-h-11 border-0 ring-0 bg-[var(--app-fill-subtle)] rounded-[var(--radius-sm)] focus-visible:ring-2 focus-visible:ring-[var(--ui-primary)]',
       content: 'z-[1200] max-w-[calc(100vw-1rem)]',
       item: 'min-h-11',
       itemLabel: 'font-mono text-sm',
