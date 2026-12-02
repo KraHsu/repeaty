@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { t } from '../i18n'
-import { remoteWorkspace } from '../edition'
 import { SettingGroup, SettingField, UiButton } from '../components/ui'
 import {
   mcpStatus,
@@ -56,7 +55,7 @@ async function toggle() {
   }
 }
 async function showConfiguration() {
-  if (working.value || configuring.value || remoteWorkspace.value) return
+  if (working.value || configuring.value) return
   error.value = ''
   configuring.value = true
   const chosen = client.value,
@@ -65,7 +64,6 @@ async function showConfiguration() {
     const value = await mcpClientConfiguration(chosen)
     if (
       alive &&
-      !remoteWorkspace.value &&
       client.value === chosen &&
       (chosen !== 'http' || (mcpStatus.value.enabled && mcpStatus.value.url === url))
     )
@@ -109,7 +107,7 @@ async function copy() {
       :label="t('允许 CLI / MCP 查询整库')"
       :description="t('读取当前库的材料、目录、笔记与学习记录；关闭连接或切库后失效。')"
       :model-value="!!automationGrant"
-      :disabled="!mcpStatus.enabled || remoteWorkspace"
+      :disabled="!mcpStatus.enabled"
       @update:model-value="setAutomationAccess(!!$event, false)"
     />
     <SettingField
@@ -122,7 +120,7 @@ async function copy() {
         )
       "
       :model-value="!!automationGrant?.write"
-      :disabled="!mcpStatus.enabled || !automationGrant || remoteWorkspace"
+      :disabled="!mcpStatus.enabled || !automationGrant"
       @update:model-value="setAutomationAccess(true, !!$event)"
     />
     <SettingField
@@ -130,7 +128,7 @@ async function copy() {
       type="select"
       :label="t('MCP 客户端')"
       :model-value="client"
-      :disabled="working || configuring || remoteWorkspace"
+      :disabled="working || configuring"
       :options="[
         { value: 'codex', label: 'Codex' },
         { value: 'claude-code', label: 'Claude Code' },
@@ -154,7 +152,7 @@ async function copy() {
         v-if="!configuration && (client !== 'http' || mcpStatus.enabled)"
         variant="ghost"
         type="button"
-        :disabled="working || configuring || remoteWorkspace"
+        :disabled="working || configuring"
         @click="showConfiguration"
       >
         {{ t('显示连接配置') }}

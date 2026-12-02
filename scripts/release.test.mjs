@@ -139,7 +139,7 @@ test('checks all frontend, Rust, Tauri and lockfile versions; enforces the stabl
     'package-lock.json',
     'src-tauri/tauri.conf.json',
     'docs/RELEASE_1_0.md',
-    ...['server', 'src-tauri', 'crates/workspace-store'].flatMap((directory) => [
+    ...['src-tauri', 'crates/workspace-store'].flatMap((directory) => [
       directory + '/Cargo.toml',
       directory + '/Cargo.lock',
     ]),
@@ -148,13 +148,13 @@ test('checks all frontend, Rust, Tauri and lockfile versions; enforces the stabl
     await mkdir(join(root, file, '..'), { recursive: true })
     await cp(file, join(root, file))
   }
-  const original = await readFile(join(root, 'server/Cargo.toml'), 'utf8')
+  const original = await readFile(join(root, 'src-tauri/Cargo.toml'), 'utf8')
   await writeFile(
-    join(root, 'server/Cargo.toml'),
+    join(root, 'src-tauri/Cargo.toml'),
     original.replace('version = "' + currentVersion + '"', 'version = "0.0.0-test.mismatch"'),
   )
-  await assert.rejects(checkVersions(root), /server\/Cargo.toml/)
-  await writeFile(join(root, 'server/Cargo.toml'), original)
+  await assert.rejects(checkVersions(root), /src-tauri\/Cargo.toml/)
+  await writeFile(join(root, 'src-tauri/Cargo.toml'), original)
   const desktopLock = await readFile(join(root, 'src-tauri/Cargo.lock'), 'utf8')
   await writeFile(
     join(root, 'src-tauri/Cargo.lock'),

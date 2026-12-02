@@ -18,9 +18,7 @@ import { t, locale, connectSystemLanguage } from './i18n'
 import { Database, Repeat2 } from '@lucide/vue'
 import NotificationCenter from './components/NotificationCenter.vue'
 import PluginViewBoundary from './components/PluginViewBoundary.vue'
-import { remoteWorkspace } from './edition'
 import {
-  ServerConnection,
   PlatformSettings,
   WorkspaceBrowser,
   WorkspaceNotice,
@@ -55,7 +53,6 @@ const {
   workspace,
   library,
   ready,
-  busy,
   loadError,
   refreshClock,
   tab,
@@ -181,9 +178,8 @@ watch(workspace.scope, () => {
         />
         <section v-else-if="loadError" class="empty-state">
           <Database :size="36" />
-          <h1>{{ t(remoteWorkspace ? '无法连接服务' : '本地存储暂不可用') }}</h1>
+          <h1>{{ t('本地存储暂不可用') }}</h1>
           <p role="alert">{{ t(loadError) }}</p>
-          <ServerConnection v-if="remoteWorkspace" :busy="busy" @connect="workspace.init()" />
         </section>
         <section v-else-if="!ready" class="empty-state" role="status">
           <Repeat2 :size="32" />

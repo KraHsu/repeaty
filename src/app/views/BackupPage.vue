@@ -5,7 +5,7 @@ import { UiProgress, UiButton } from '../../components/ui'
 import { version } from '../../../package.json'
 import { t, locale } from '../../i18n'
 import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Repeat2, ShieldCheck } from '@lucide/vue'
-import { remoteWorkspace, desktopEdition } from '../../edition'
+import { desktopEdition } from '../../edition'
 import { useApplication } from '../context'
 import { WorkspaceBackupTools } from '@repeaty-platform'
 const {
@@ -32,32 +32,20 @@ function bindUpload(instance: unknown) {
   <AppPage
     class="data-page"
     :title="t('数据与备份')"
-    :description="
-      t(remoteWorkspace ? '导出、恢复备份，管理服务中的数据。' : '导出、恢复备份，管理本地数据。')
-    "
+    :description="t('导出、恢复备份，管理本地数据。')"
   >
     <section class="storage-banner data-overview">
       <ShieldCheck :size="29" />
       <div>
         <h2>
-          {{
-            t(
-              remoteWorkspace
-                ? '保存在服务的 SQLite 数据库中'
-                : desktopEdition
-                  ? '保存在工作目录中'
-                  : '保存在当前浏览器',
-            )
-          }}
+          {{ t(desktopEdition ? '保存在工作目录中' : '保存在当前浏览器') }}
         </h2>
         <p>
           {{
             t(
-              remoteWorkspace
-                ? '卡组、卡片、复习记录和附件保存在部署的服务中。定期导出备份，或备份服务器上的 SQLite 数据库。'
-                : desktopEdition
-                  ? '本地学习库保存在此设备。更换设备或卸载前，请先导出备份。'
-                  : '数据仅保存在当前浏览器，不会自动同步。清除网站数据会删除卡片和复习记录。更换浏览器或网址前，请先导出备份。',
+              desktopEdition
+                ? '本地学习库保存在此设备。更换设备或卸载前，请先导出备份。'
+                : '数据仅保存在当前浏览器，不会自动同步。清除网站数据会删除卡片和复习记录。更换浏览器或网址前，请先导出备份。',
             )
           }}
         </p>
@@ -191,11 +179,9 @@ function bindUpload(instance: unknown) {
       <p class="form-note">
         {{
           t(
-            remoteWorkspace
-              ? '有数据变化时每 30 分钟保存快照；编辑、删除和恢复前也会保存。服务保留最近 10 份快照及其附件。'
-              : desktopEdition
-                ? '库内快照保留最近 10 份学习数据及其附件。它们与当前库在同一目录，请另外保存完整备份。'
-                : '有数据变化时，在打开应用及使用期间每 30 分钟保存快照；编辑、删除、批量操作和恢复前也会保存。保留最近 10 份及其图片和音频。清除网站数据也会删除快照。',
+            desktopEdition
+              ? '库内快照保留最近 10 份学习数据及其附件。它们与当前库在同一目录，请另外保存完整备份。'
+              : '有数据变化时，在打开应用及使用期间每 30 分钟保存快照；编辑、删除、批量操作和恢复前也会保存。保留最近 10 份及其图片和音频。清除网站数据也会删除快照。',
           )
         }}
       </p>
@@ -233,11 +219,9 @@ function bindUpload(instance: unknown) {
         <p>
           {{
             t(
-              remoteWorkspace
-                ? '使用 FSRS 安排复习，数据保存在服务中。'
-                : desktopEdition
-                  ? '使用 FSRS 安排复习，数据保存在工作目录中。'
-                  : '使用 FSRS 安排复习，数据保存在当前浏览器。',
+              desktopEdition
+                ? '使用 FSRS 安排复习，数据保存在工作目录中。'
+                : '使用 FSRS 安排复习，数据保存在当前浏览器。',
             )
           }}
         </p>

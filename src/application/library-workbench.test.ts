@@ -25,7 +25,6 @@ async function setup() {
   await repo.save(addSource(fixture(), source, asset), 0, { assets: [asset] })
   const service = createLibraryService(state, {
     createWorkspaceRepository: async () => repo,
-    remoteWorkspace: { value: false },
     desktopEdition: false,
     canReviewCard: () => true,
   })

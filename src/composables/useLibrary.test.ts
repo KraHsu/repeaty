@@ -566,7 +566,6 @@ it('keeps judge practice completed while undoing and replays evidence without lo
       }
       return createRepository(name, undefined, { compactHistory: true })
     },
-    remoteWorkspace: { value: false },
     desktopEdition: false,
     canReviewCard: () => true,
   })

@@ -2,7 +2,6 @@ import { ref, defineAsyncComponent, type Component } from 'vue'
 export const workspaceAvailable = ref(true)
 import { createRepository } from '../core/storage'
 import type { LearningReader } from '../core/learning-reader'
-export const AccountControls: Component | undefined = undefined
 export const PlatformSettings: Component | undefined = undefined
 export const createDeviceSync:
   | ((
@@ -33,7 +32,6 @@ export function connectWorkspaceLeaveGuard(
 ): () => void {
   return () => {}
 }
-export const ServerConnection: Component | undefined = undefined
 export async function createWorkspaceRepository(onBlocked: () => void) {
   return createRepository('repeaty', onBlocked, { compactHistory: true })
 }
