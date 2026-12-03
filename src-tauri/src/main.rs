@@ -244,11 +244,7 @@ fn main() {
                 plugins: Plugins::new(&directory)?,
             });
             app.manage(workspaces::Workspaces::new(&directory));
-            let sync = device_sync::SyncService::new(
-                &directory,
-                app.state::<workspaces::Workspaces>().sync_handler(),
-            )
-            .map_err(std::io::Error::other)?;
+            let sync = device_sync::SyncService::new(&directory).map_err(std::io::Error::other)?;
             app.state::<workspaces::Workspaces>()
                 .attach_sync(&sync)
                 .map_err(std::io::Error::other)?;

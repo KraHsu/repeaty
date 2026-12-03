@@ -12,9 +12,10 @@
 .workspace-card,
 .workspace-review {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--app-radius);
+  border: 0;
+  border-radius: var(--radius-md);
   background: var(--ui-bg);
+  box-shadow: var(--shadow-card);
 }
 .workspace-card {
   padding: 1.5rem;
@@ -163,23 +164,23 @@
   width: 100%;
   text-align: left;
   white-space: normal;
-  padding: 0.85rem 0.75rem;
-  margin: 0.15rem 0;
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
+  padding: 0.7rem 0.75rem;
+  margin: 0.125rem 0;
+  border: 0;
+  border-radius: var(--radius-sm);
   color: var(--ui-text);
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
 .workspace-file > svg {
   margin-top: 0.15rem;
   flex-shrink: 0;
   color: var(--ui-text-muted);
 }
+.workspace-file:not(.selected):hover {
+  background: var(--app-fill-subtle);
+}
 .workspace-file.selected {
   background: var(--app-selected);
-  border-color: var(--line);
 }
 .workspace-file-info {
   display: grid;

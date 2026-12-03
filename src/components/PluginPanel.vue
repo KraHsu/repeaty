@@ -524,7 +524,7 @@ async function refreshPlugins() {
               :aria-pressed="selectedPlugin === entry.id"
               @click="selectPlugin(entry.id, false, true)"
             >
-              <span class="plugin-directory-mark" aria-hidden="true"><Puzzle :size="22" /></span>
+              <span class="plugin-directory-mark" aria-hidden="true"><Puzzle :size="18" /></span>
               <span class="plugin-directory-copy"
                 ><span class="plugin-directory-name">
                   <strong>{{ t(entry.plugin?.label ?? entry.manifest?.name ?? entry.id) }}</strong>

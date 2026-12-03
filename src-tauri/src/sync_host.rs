@@ -19,125 +19,129 @@ pub async fn device_sync_request(
     main_window(&window)?;
     let check = token.clone();
     let host = service.inner().clone();
-    let status = run(&state, move |s| {
-        let mut status = s.sync_request(&check, "journal/status", Value::Null)?;
-        if let Some(group) = status["groupId"].as_str() {
+    let (journal, transport) = run_checked(&state, move |s| {
+        let journal = s
+            .sync_request(&check, "journal/status", Value::Null)
+            .map_err(|e| e.0.to_owned())?;
+        if let Some(group) = journal["groupId"].as_str() {
             host.activate(Scope {
                 token: check,
                 group_id: group.into(),
-            })
-            .map_err(|_| repeaty_workspace::error::Error("sync-unavailable"))?;
+            })?;
         } else {
             host.deactivate();
         }
-        status["transport"] = host
-            .status()
-            .map_err(|_| repeaty_workspace::error::Error("sync-unavailable"))?;
-        Ok(status)
+        let transport = host.status()?;
+        Ok((journal, transport))
     })
     .await?;
-    if method == "leave" {
-        let host = service.inner().clone();
-        return run(&state, move |s| {
-            let status = s.sync_request(&token, "journal/status", Value::Null)?;
-            if status["groupId"].is_null() {
-                return Ok(status);
-            }
-            let peers = host
-                .status()
-                .map_err(|_| repeaty_workspace::error::Error("sync-unavailable"))?;
-            for peer in peers["peers"].as_array().into_iter().flatten() {
-                if let Some(id) = peer["id"].as_str() {
-                    host.revoke(id)
-                        .map_err(|_| repeaty_workspace::error::Error("sync-unavailable"))?;
-                }
-            }
-            host.deactivate();
-            s.sync_request(&token, "leave", Value::Null)
-        })
-        .await;
-    }
-    if method == "start" || method == "join" || method == "prepareJoin" {
-        let invitation = if method != "start" {
-            Some(
-                serde_json::from_value::<Invitation>(payload["invitation"].clone())
-                    .map_err(|_| "sync-invalid-invitation")?,
-            )
-        } else {
-            None
-        };
-        let group = if method != "start" {
-            payload["invitation"]["groupId"].as_str()
-        } else {
-            payload["groupId"].as_str()
-        }
-        .ok_or("sync-invalid-group")?
-        .to_owned();
-        let owner = token.clone();
-        let host = service.inner().clone();
-        run(&state, move |s| {
-            s.sync_request(&owner, "start", json!({"groupId":group}))?;
-            host.activate(Scope {
-                token: owner,
-                group_id: group,
-            })
-            .map_err(|_| repeaty_workspace::error::Error("sync-unavailable"))?;
-            Ok(())
-        })
-        .await?;
-        if method != "join" {
-            return service.status();
-        }
-        let invitation = invitation.ok_or("sync-invalid-invitation")?;
-        return service
-            .inner()
-            .join_for(
-                Scope {
-                    token,
-                    group_id: invitation.group_id.clone(),
-                },
-                invitation,
-            )
-            .await;
-    }
+
     if method == "status" {
-        return Ok(json!({"transport":status["transport"],"journal":status}));
+        return Ok(json!({ "transport": transport, "journal": journal }));
     }
+
     match method.as_str() {
-        "listen" => {
+        "start" => {
+            let group_id = payload["groupId"]
+                .as_str()
+                .ok_or("sync-invalid-group")?
+                .to_owned();
+            let relay_url = payload.get("relayUrl").and_then(Value::as_str);
+            let access_token = payload.get("accessToken").and_then(Value::as_str);
+            let (validated_url, validated_token) =
+                SyncService::validate_start_inputs(&group_id, relay_url, access_token)?;
+            let host = service.inner().clone();
+            run_checked(&state, move |s| {
+                s.sync_request(&token, "start", json!({ "groupId": group_id }))
+                    .map_err(|e| e.0.to_owned())?;
+                host.start_group(Scope { token, group_id }, validated_url, validated_token)
+            })
+            .await
+        }
+        "configure" => {
+            let relay_url = payload["relayUrl"]
+                .as_str()
+                .ok_or("sync-invalid-relay-url")?
+                .to_owned();
+            let access_token = payload
+                .get("accessToken")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let clear_access_token = payload["clearAccessToken"].as_bool().unwrap_or(false);
+            SyncService::validate_configure_inputs(
+                &relay_url,
+                access_token.as_deref(),
+                clear_access_token,
+            )?;
+            let host = service.inner().clone();
+            run_checked(&state, move |s| {
+                let current = s
+                    .sync_request(&token, "journal/status", Value::Null)
+                    .map_err(|e| e.0.to_owned())?;
+                let group_id = current["groupId"]
+                    .as_str()
+                    .ok_or("sync-not-enabled")?
+                    .to_owned();
+                host.configure_group(
+                    Scope { token, group_id },
+                    &relay_url,
+                    access_token.as_deref(),
+                    clear_access_token,
+                )
+            })
+            .await
+        }
+        "check" => {
+            let relay_url = payload.get("relayUrl").and_then(Value::as_str);
+            let access_token = payload.get("accessToken").and_then(Value::as_str);
+            let clear_access_token = payload["clearAccessToken"].as_bool().unwrap_or(false);
             service
                 .inner()
-                .listen_for(
-                    Scope {
-                        token,
-                        group_id: status["groupId"].as_str().ok_or("sync-not-enabled")?.into(),
-                    },
-                    payload["address"].as_str().ok_or("sync-invalid-address")?,
-                )
+                .check_relay(relay_url, access_token, clear_access_token)
                 .await
         }
-        "invite" | "approve" | "reject" | "pause" | "resume" | "revoke" | "cancel" | "stop"
-        | "diagnostics" | "deactivate" => {
+        "join" => {
+            let invitation: Invitation = serde_json::from_value(payload["invitation"].clone())
+                .map_err(|_| "sync-invalid-invitation")?;
+            let group = SyncService::validate_invitation(invitation)?;
+            let group_id = group.group_id.clone();
+            let host = service.inner().clone();
+            run_checked(&state, move |s| {
+                s.sync_request(&token, "start", json!({ "groupId": group_id }))
+                    .map_err(|e| e.0.to_owned())?;
+                host.join_group(Scope { token, group_id }, group)
+            })
+            .await
+        }
+        "leave" => {
+            let host = service.inner().clone();
+            run_checked(&state, move |s| {
+                let current = s
+                    .sync_request(&token, "journal/status", Value::Null)
+                    .map_err(|e| e.0.to_owned())?;
+                if let Some(group_id) = current["groupId"].as_str() {
+                    host.leave_group(group_id)?;
+                    s.sync_request(&token, "leave", Value::Null)
+                        .map_err(|e| e.0.to_owned())
+                } else {
+                    host.deactivate();
+                    Ok(current)
+                }
+            })
+            .await
+        }
+        "invite" | "pause" | "resume" | "cancel" | "diagnostics" | "deactivate" => {
             let host = service.inner().clone();
             run_checked(&state, move |sessions| {
                 sessions
                     .sync_request(&token, "journal/status", Value::Null)
                     .map_err(|e| e.0.to_owned())?;
                 match method.as_str() {
-                    "invite" => {
-                        serde_json::to_value(host.invite()?).map_err(|_| "sync-error".into())
-                    }
-                    "approve" => {
-                        host.approve(payload["id"].as_str().ok_or("sync-invalid-peer")?, true)
-                    }
-                    "reject" => {
-                        host.approve(payload["id"].as_str().ok_or("sync-invalid-peer")?, false)
-                    }
+                    "invite" => serde_json::to_value(host.invite()?)
+                        .map_err(|_| "sync-operation-failed".into()),
                     "pause" => host.pause(true),
                     "resume" => host.pause(false),
-                    "revoke" => host.revoke(payload["id"].as_str().ok_or("sync-invalid-peer")?),
                     "cancel" => host.cancel(),
-                    "stop" => host.stop(),
                     "diagnostics" => host.diagnostics(),
                     "deactivate" => {
                         host.deactivate();
@@ -148,18 +152,21 @@ pub async fn device_sync_request(
             })
             .await
         }
-        "peer" => {
+        "relay/status"
+        | "relay/events/push"
+        | "relay/events/pull"
+        | "relay/objects/list"
+        | "relay/objects/init"
+        | "relay/objects/write"
+        | "relay/objects/read"
+        | "relay/objects/finish" => {
+            let group_id = journal["groupId"]
+                .as_str()
+                .ok_or("sync-not-enabled")?
+                .to_owned();
             service
                 .inner()
-                .peer_request_for(
-                    Scope {
-                        token,
-                        group_id: status["groupId"].as_str().ok_or("sync-not-enabled")?.into(),
-                    },
-                    payload["peerId"].as_str().ok_or("sync-invalid-peer")?,
-                    payload["method"].as_str().ok_or("sync-invalid-method")?,
-                    payload["payload"].clone(),
-                )
+                .relay_request(Scope { token, group_id }, &method, payload)
                 .await
         }
         "snapshot" | "journal/status" | "journal/list" | "journal/receive" | "objects/info"

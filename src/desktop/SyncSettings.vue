@@ -1,39 +1,45 @@
 <script setup lang="ts">
-import { computed, inject, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, shallowRef, watch } from 'vue'
 import { locale, t } from '../i18n'
 import { SettingField, SettingGroup, UiButton, UiCollapsible, UiNotice } from '../components/ui'
 import { ChevronDown } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
-import { isPrivateSyncAddress, syncUiKey, type SyncAction } from '../sync/ui'
+import { isValidRelayUrl, syncUiKey, type SyncAction } from '../sync/ui'
 
 const controller = inject(syncUiKey, undefined)
 const state = computed(() => controller?.state.value)
-const pendingAction = ref<SyncAction['type'] | null>(null)
-const pairingOpen = ref(!state.value?.groupId)
-const cancelling = ref(false)
-const localError = ref(''),
-  leaving = ref(false),
-  copied = ref(false),
-  revealed = ref(false),
-  address = ref(state.value?.address ?? ''),
-  addressError = ref(''),
-  invite = ref(''),
-  removing = ref<string | null>(null),
-  resolving = ref<string | null>(null)
+const pendingAction = shallowRef<SyncAction['type'] | null>(null)
+const setupOpen = shallowRef(!state.value?.groupId || !state.value?.relayUrl)
+const cancelling = shallowRef(false)
+const localError = shallowRef('')
+const leaving = shallowRef(false)
+const copied = shallowRef(false)
+const revealed = shallowRef(false)
+const relayUrl = shallowRef(state.value?.relayUrl ?? '')
+const relayUrlError = shallowRef('')
+const accessToken = shallowRef('')
+const clearAccessToken = shallowRef(false)
+const invite = shallowRef('')
+const resolving = shallowRef<string | null>(null)
+
 const busy = computed(
   () => !!pendingAction.value || cancelling.value || state.value?.phase === 'busy',
 )
 const unavailable = computed(() => !state.value?.available || busy.value)
-const connected = computed(
-  () => !!state.value?.groupId && !!state.value.enabled && !state.value.paused,
+const canSync = computed(
+  () =>
+    !!state.value?.groupId &&
+    !!state.value.enabled &&
+    !state.value.paused &&
+    !!state.value.relayUrl,
 )
 const scope = computed(
   () => `${state.value?.available}/${state.value?.deviceId ?? ''}/${state.value?.groupId ?? ''}`,
 )
-const peer = computed(() => state.value?.peers.find((entry) => entry.id === removing.value))
 const conflict = computed(() =>
   state.value?.conflicts.find((entry) => entry.id === resolving.value),
 )
+
 function scheduleSummary(value: unknown) {
   if (!conflict.value?.fields.includes('schedule') || !value || typeof value !== 'object')
     return null
@@ -51,6 +57,7 @@ function scheduleSummary(value: unknown) {
     lapses: schedule.lapses,
   }
 }
+
 const versions = computed(() =>
   [
     {
@@ -67,37 +74,44 @@ const versions = computed(() =>
     },
   ].map((entry) => ({ ...entry, schedule: scheduleSummary(entry.value) })),
 )
+
 const statusLabel = computed(() => {
   if (!state.value?.available) return '请先打开桌面工作目录。'
   if (state.value.phase === 'error') return '同步需要处理'
   if (busy.value) return '正在处理同步'
-  if (!state.value.enabled) return '同步尚未启动'
+  if (!state.value.enabled) return '尚未启用同步'
   if (state.value.paused) return '同步已暂停'
-  return state.value.groupId ? '等待同步' : '尚未配对'
+  if (!state.value.relayUrl) return '尚未配置中继地址'
+  return '等待同步'
 })
+
 let alive = true,
   generation = 0
+
 watch(scope, () => {
   generation++
   pendingAction.value = null
   cancelling.value = false
   localError.value = ''
-  addressError.value = ''
+  relayUrlError.value = ''
+  accessToken.value = ''
+  clearAccessToken.value = false
   invite.value = ''
   revealed.value = false
   copied.value = false
-  removing.value = null
   leaving.value = false
   resolving.value = null
-  address.value = state.value?.address ?? ''
-  pairingOpen.value = !state.value?.groupId
+  relayUrl.value = state.value?.relayUrl ?? ''
+  setupOpen.value = !state.value?.groupId || !state.value?.relayUrl
 })
+
 watch(
-  () => state.value?.address,
+  () => state.value?.relayUrl,
   (next, previous) => {
-    if (!address.value || address.value === previous) address.value = next ?? ''
+    if (!relayUrl.value || relayUrl.value === previous) relayUrl.value = next ?? ''
   },
 )
+
 watch(
   () => state.value?.invite,
   () => {
@@ -105,11 +119,14 @@ watch(
     copied.value = false
   },
 )
+
 onUnmounted(() => {
   alive = false
   generation++
   invite.value = ''
+  accessToken.value = ''
 })
+
 async function run(action: SyncAction): Promise<boolean> {
   if (!controller || !state.value?.available || (busy.value && action.type !== 'cancel'))
     return false
@@ -127,7 +144,7 @@ async function run(action: SyncAction): Promise<boolean> {
     await controller.run(action)
     return alive && current === generation && controller.state.value.phase !== 'error'
   } catch {
-    // Transport exceptions may contain invitation material. Only render the controller's safe state.
+    // Transport exceptions may contain tokens or invitation keys. Only render safe copy.
     if (alive && current === generation) localError.value = '同步操作未完成，请重试。'
     return false
   } finally {
@@ -137,26 +154,71 @@ async function run(action: SyncAction): Promise<boolean> {
     }
   }
 }
-async function listen() {
-  const value = address.value.trim()
-  addressError.value = isPrivateSyncAddress(value) ? '' : '请输入私有局域网或回环 IP 地址与端口。'
-  if (!addressError.value) await run({ type: 'listen', address: value })
+
+function updateRelayUrl(value: unknown) {
+  relayUrl.value = String(value)
+  relayUrlError.value = ''
 }
-function updateAddress(value: unknown) {
-  address.value = String(value)
-  addressError.value = ''
+
+function updateAccessToken(value: unknown) {
+  accessToken.value = String(value)
+  if (accessToken.value) clearAccessToken.value = false
 }
-async function join() {
-  if (!invite.value.trim()) return
-  const listener = address.value.trim()
-  addressError.value = isPrivateSyncAddress(listener)
+
+function updateClearAccessToken(value: unknown) {
+  clearAccessToken.value = Boolean(value)
+  if (clearAccessToken.value) accessToken.value = ''
+}
+
+async function configureRelay() {
+  const value = relayUrl.value.trim()
+  relayUrlError.value = isValidRelayUrl(value)
     ? ''
-    : '请输入私有局域网或回环 IP 地址与端口。'
-  if (addressError.value) return
-  if (listener !== state.value?.address && !(await run({ type: 'listen', address: listener })))
-    return
-  if (await run({ type: 'join', invite: invite.value.trim() })) invite.value = ''
+    : '请输入有效的 HTTPS 中继地址（本机调试仅允许 http://localhost、127.0.0.1 或 [::1]）。'
+  if (relayUrlError.value) return
+  const token = accessToken.value.trim()
+  const action: SyncAction = {
+    type: 'configure',
+    relayUrl: value,
+    ...(clearAccessToken.value ? { clearAccessToken: true } : token ? { accessToken: token } : {}),
+  }
+  if (await run(action)) {
+    accessToken.value = ''
+    clearAccessToken.value = false
+  }
 }
+
+async function checkRelay() {
+  const value = relayUrl.value.trim()
+  if (value) {
+    relayUrlError.value = isValidRelayUrl(value)
+      ? ''
+      : '请输入有效的 HTTPS 中继地址（本机调试仅允许 http://localhost、127.0.0.1 或 [::1]）。'
+    if (relayUrlError.value) return
+  } else if (!state.value?.relayUrl) {
+    relayUrlError.value = '请先填写并保存公网中继地址。'
+    return
+  }
+  const token = accessToken.value.trim()
+  const useStored =
+    Boolean(state.value?.groupId) && (!value || value === state.value?.relayUrl) && !token
+  if (useStored) {
+    await run({ type: 'check' })
+    return
+  }
+  await run({
+    type: 'check',
+    relayUrl: value || state.value?.relayUrl || '',
+    ...(token ? { accessToken: token } : {}),
+  })
+}
+
+async function join() {
+  const value = invite.value.trim()
+  if (!value) return
+  if (await run({ type: 'join', invite: value })) invite.value = ''
+}
+
 async function copyInvite() {
   const value = state.value?.invite
   if (!value || unavailable.value) return
@@ -169,16 +231,16 @@ async function copyInvite() {
     if (alive && current === generation) localError.value = '无法复制邀请，请显示后手动复制。'
   }
 }
-async function revoke() {
-  if (peer.value && (await run({ type: 'revoke', id: peer.value.id }))) removing.value = null
-}
+
 async function leave() {
   if (await run({ type: 'leave' })) leaving.value = false
 }
+
 async function resolve(choice: 'local' | 'remote') {
   if (conflict.value && (await run({ type: 'resolve', id: conflict.value.id, choice })))
     resolving.value = null
 }
+
 function display(value: unknown) {
   if (value === undefined) return t('此字段不存在')
   if (value === null) return t('此记录已删除')
@@ -189,6 +251,7 @@ function display(value: unknown) {
     return t('无法显示此版本，请重新检查。')
   }
 }
+
 const stores: Record<string, string> = {
   notes: '笔记',
   cards: '卡片',
@@ -211,6 +274,7 @@ const stores: Record<string, string> = {
   sourceCandidates: '候选材料',
   automationReceipts: '自动化记录',
 }
+
 const fields: Record<string, string> = {
   front: '问题',
   back: '答案',
@@ -237,6 +301,7 @@ const fields: Record<string, string> = {
   format: '内容格式',
   type: '内容类型',
 }
+
 function storeLabel(store: string) {
   if (store === 'values:settings') return t('插件设置')
   if (store.startsWith('values:')) return t('插件数据')
@@ -244,6 +309,7 @@ function storeLabel(store: string) {
     return `${t('已退役')} · ${t(stores[store.slice(8)] ?? '学习记录')}`
   return t(stores[store] ?? '学习记录')
 }
+
 function fieldLabel(field: string) {
   return t(fields[field] ?? '内容字段')
 }
@@ -255,10 +321,16 @@ function fieldLabel(field: string) {
       t(localError || state?.error || '')
     }}</UiNotice>
     <p v-if="state?.message" class="sync-message" role="status">{{ t(state.message) }}</p>
+
     <SettingGroup
-      :title="t('局域网同步')"
-      :description="t('在同一局域网内交换学习库更新。收到内容后，先检查再合入。')"
+      :title="t('公网中继同步')"
+      :description="t('通过公网中继异步交换加密的学习库更新。收到内容后，先检查再合入。')"
     >
+      <UiNotice tone="info">{{
+        t(
+          '当前尚未提供默认官方公网中继节点。请填写自建或可信的公网中继地址（HTTPS）；同步内容在上传前于本机端到端加密，中继节点无法读取明文。',
+        )
+      }}</UiNotice>
       <div class="sync-status-row">
         <p class="sync-status" role="status">{{ t(statusLabel) }}</p>
         <div class="sync-actions">
@@ -267,7 +339,7 @@ function fieldLabel(field: string) {
             variant="primary"
             :disabled="unavailable"
             @click="run({ type: 'start' })"
-            >{{ t('启动同步') }}</UiButton
+            >{{ t('创建同步组') }}</UiButton
           >
           <UiButton
             v-else-if="state.paused"
@@ -279,9 +351,9 @@ function fieldLabel(field: string) {
           <UiButton
             v-else
             :variant="state?.pending ? 'secondary' : 'primary'"
-            :disabled="unavailable || !connected || !state?.peers.length"
+            :disabled="unavailable || !canSync"
             @click="run({ type: 'exchange' })"
-            >{{ t('立即交换更新') }}</UiButton
+            >{{ t('立即同步') }}</UiButton
           >
           <UiButton
             v-if="state?.enabled && !state.paused"
@@ -305,13 +377,21 @@ function fieldLabel(field: string) {
         </div>
       </div>
       <dl v-if="state?.deviceId" class="sync-facts">
-        <div>
-          <dt>{{ t('本机设备') }}</dt>
-          <dd>{{ state.deviceId }}</dd>
+        <div class="sync-fact-row">
+          <dt class="sync-fact-label">{{ t('本机设备') }}</dt>
+          <dd class="sync-fact-value">{{ state.deviceId }}</dd>
         </div>
-        <div v-if="state.groupId">
-          <dt>{{ t('同步组') }}</dt>
-          <dd>{{ state.groupId }}</dd>
+        <div v-if="state.groupId" class="sync-fact-row">
+          <dt class="sync-fact-label">{{ t('同步组') }}</dt>
+          <dd class="sync-fact-value">{{ state.groupId }}</dd>
+        </div>
+        <div v-if="state.relayUrl" class="sync-fact-row">
+          <dt class="sync-fact-label">{{ t('中继地址') }}</dt>
+          <dd class="sync-fact-value">{{ state.relayUrl }}</dd>
+        </div>
+        <div v-if="state.groupId" class="sync-fact-row">
+          <dt class="sync-fact-label">{{ t('访问令牌') }}</dt>
+          <dd class="sync-fact-value">{{ state.hasAccessToken ? t('已配置') : t('未配置') }}</dd>
         </div>
       </dl>
       <UiButton
@@ -330,7 +410,7 @@ function fieldLabel(field: string) {
         {{ t('复习、阅读或编辑进行中时不能合入。先结束当前操作，学习内容才会更新。') }}
       </p>
       <ul v-if="state?.conflicts.length" class="sync-list" :aria-label="t('待处理冲突')">
-        <li v-for="entry in state.conflicts" :key="entry.id">
+        <li v-for="entry in state.conflicts" :key="entry.id" class="sync-list-item">
           <div class="sync-entry">
             <strong>{{ entry.label || entry.recordId.slice(0, 12) }}</strong
             ><span class="sync-help"
@@ -364,46 +444,81 @@ function fieldLabel(field: string) {
     </SettingGroup>
 
     <SettingGroup
-      :title="t('设备与配对')"
-      :description="t('只与自己信任的设备配对。请核对设备标识后批准加入。')"
+      :title="t('中继节点与同步组')"
+      :description="t('配置公网中继地址，或通过加密同步邀请将另一台设备加入同一同步组。')"
     >
-      <UiCollapsible v-model:open="pairingOpen" class="sync-pairing-disclosure">
+      <UiCollapsible v-model:open="setupOpen" class="sync-setup-disclosure">
         <template #default="{ open }">
           <UiButton variant="ghost" :aria-expanded="open">
-            {{ t('添加设备或更改连接')
+            {{ t('配置中继或添加设备')
             }}<ChevronDown :size="16" :class="{ 'sync-chevron-open': open }" aria-hidden="true" />
           </UiButton>
         </template>
         <template #content
-          ><div class="sync-pairing-fields">
-            <form class="sync-form" @submit.prevent="listen">
+          ><div class="sync-setup-fields">
+            <form class="sync-form" @submit.prevent="configureRelay">
               <SettingField
-                :label="t('本机监听地址')"
-                :model-value="address"
-                :error="addressError ? t(addressError) : undefined"
+                id="sync-relay-url"
+                :label="t('公网中继地址')"
+                :model-value="relayUrl"
+                :error="relayUrlError ? t(relayUrlError) : undefined"
                 :disabled="unavailable"
-                placeholder="192.168.1.8:43127"
+                placeholder="https://relay.example.com"
                 autocomplete="off"
                 :spellcheck="false"
                 :description="
-                  t('手动填写本机私有 IP 与端口，例如 192.168.1.8:43127。回环地址只用于本机连接。')
+                  t(
+                    '请填写 HTTPS 公网中继地址，例如 https://relay.example.com。本机调试仅允许 http://localhost、127.0.0.1 或 [::1]。',
+                  )
                 "
-                @update:model-value="updateAddress"
+                @update:model-value="updateRelayUrl"
               />
-              <UiButton type="submit" :disabled="unavailable || !address.trim()">{{
-                t('设置监听地址')
-              }}</UiButton>
-            </form>
-            <div class="sync-pairing">
+              <SettingField
+                id="sync-access-token"
+                type="password"
+                :label="t('访问令牌（可选）')"
+                :model-value="accessToken"
+                :disabled="unavailable || clearAccessToken"
+                :placeholder="state?.hasAccessToken ? t('已保存访问令牌，留空则保持不变') : ''"
+                autocomplete="off"
+                :spellcheck="false"
+                :description="
+                  t('如果中继节点启用了访问控制，请填写 Bearer 令牌。令牌仅保存在本机。')
+                "
+                @update:model-value="updateAccessToken"
+              />
+              <SettingField
+                v-if="state?.hasAccessToken"
+                id="sync-clear-token"
+                type="checkbox"
+                :label="t('清除已保存的访问令牌')"
+                :model-value="clearAccessToken"
+                :disabled="unavailable"
+                @update:model-value="updateClearAccessToken"
+              />
               <div class="sync-actions">
+                <UiButton type="submit" :disabled="unavailable || !relayUrl.trim()">{{
+                  t('保存中继配置')
+                }}</UiButton>
                 <UiButton
-                  :disabled="unavailable || !connected || !state?.address"
-                  @click="run({ type: 'invite' })"
-                  >{{ t('生成配对邀请') }}</UiButton
+                  variant="ghost"
+                  :disabled="unavailable || (!relayUrl.trim() && !state?.relayUrl)"
+                  @click="checkRelay"
+                  >{{ t('测试中继连接') }}</UiButton
                 >
               </div>
+            </form>
+
+            <div class="sync-pairing">
+              <div class="sync-actions">
+                <UiButton :disabled="unavailable || !canSync" @click="run({ type: 'invite' })">{{
+                  t('生成同步邀请')
+                }}</UiButton>
+              </div>
               <template v-if="state?.invite">
-                <p class="sync-help">{{ t('邀请含有配对密钥。请通过可信方式交给另一台设备。') }}</p>
+                <p class="sync-help">
+                  {{ t('同步邀请包含端到端加密密钥与中继地址。请仅通过可信方式交给自己的设备。') }}
+                </p>
                 <div class="sync-actions">
                   <UiButton
                     variant="ghost"
@@ -420,7 +535,7 @@ function fieldLabel(field: string) {
                 <SettingField
                   v-if="revealed"
                   type="textarea"
-                  :label="t('配对邀请')"
+                  :label="t('同步邀请')"
                   :model-value="state.invite"
                   readonly
                   monospace
@@ -430,61 +545,33 @@ function fieldLabel(field: string) {
                 />
               </template>
             </div>
+
             <form class="sync-form" @submit.prevent="join">
               <SettingField
+                id="sync-join-invite"
                 type="password"
-                :label="t('另一台设备的邀请')"
+                :label="t('另一台设备的同步邀请')"
                 :model-value="invite"
                 :disabled="unavailable"
                 autocomplete="off"
                 :spellcheck="false"
-                :description="t('粘贴邀请后申请加入，并在另一台设备上批准。')"
+                :description="t('粘贴同步邀请后加入同一同步组，无需对方同时在线。')"
                 @update:model-value="invite = String($event)"
               />
               <UiButton type="submit" :disabled="unavailable || !invite.trim()">{{
-                t('申请加入')
+                t('加入同步组')
               }}</UiButton>
             </form>
           </div></template
         >
       </UiCollapsible>
-      <ul v-if="state?.requests.length" class="sync-list" :aria-label="t('加入申请')">
-        <li v-for="request in state.requests" :key="request.id">
-          <div class="sync-entry">
-            <strong>{{ request.name }}</strong
-            ><span class="sync-id">{{ request.id }}</span>
-          </div>
-          <div class="sync-actions">
-            <UiButton :disabled="unavailable" @click="run({ type: 'approve', id: request.id })">{{
-              t('批准加入')
-            }}</UiButton
-            ><UiButton
-              variant="ghost"
-              :disabled="unavailable"
-              @click="run({ type: 'reject', id: request.id })"
-              >{{ t('拒绝') }}</UiButton
-            >
-          </div>
-        </li>
-      </ul>
-      <ul v-if="state?.peers.length" class="sync-list" :aria-label="t('已配对设备')">
-        <li v-for="device in state.peers" :key="device.id">
-          <div class="sync-entry">
-            <strong>{{ device.name }}</strong
-            ><span class="sync-id">{{ device.id }}</span
-            ><span class="sync-help">{{ device.address }}</span>
-          </div>
-          <UiButton variant="ghost" :disabled="unavailable" @click="removing = device.id">{{
-            t('移除设备')
-          }}</UiButton>
-        </li>
-      </ul>
-      <p v-else class="sync-help">{{ t('尚未连接其他设备。') }}</p>
     </SettingGroup>
 
     <SettingGroup
       :title="t('同步诊断')"
-      :description="t('查看连接状态、协议和传输计数。诊断不包含正文、邀请密钥或凭据。')"
+      :description="
+        t('查看协议版本、中继配置状态和错误分类。诊断不包含正文、中继地址、密钥或访问令牌。')
+      "
     >
       <UiButton :disabled="unavailable" @click="run({ type: 'diagnostics' })">{{
         t('查看同步诊断')
@@ -495,7 +582,7 @@ function fieldLabel(field: string) {
       <p>
         {{
           t(
-            '退出后停止同步并移除本机保存的配对授权。学习内容和插件数据保留，旧同步日志归档后不再交换。',
+            '退出后停止同步并移除本机保存的同步组密钥与中继配置。学习内容和插件数据保留，旧同步日志归档后不再交换。',
           )
         }}
       </p>
@@ -506,22 +593,7 @@ function fieldLabel(field: string) {
         }}</UiButton>
       </div>
     </AppModal>
-    <AppModal v-if="peer" :title="t('移除设备')" :busy="busy" @close="removing = null">
-      <p>
-        {{
-          t('移除“{name}”后，此设备不能继续同步。已下载的内容仍保留在对方设备上。', {
-            name: peer.name,
-          })
-        }}
-      </p>
-      <p class="sync-id">{{ peer.id }}</p>
-      <div class="sync-actions sync-modal-actions">
-        <UiButton :disabled="busy" @click="removing = null">{{ t('取消') }}</UiButton
-        ><UiButton variant="danger" :disabled="unavailable" @click="revoke">{{
-          t('确认移除')
-        }}</UiButton>
-      </div>
-    </AppModal>
+
     <AppModal
       v-if="conflict"
       :title="t('处理同步冲突')"
@@ -545,31 +617,31 @@ function fieldLabel(field: string) {
         t('两边的评分历史都会保留。这里只选择之后使用的复习安排。')
       }}</UiNotice>
       <div class="sync-versions">
-        <section v-for="version in versions" :key="version.choice">
-          <h3>{{ t(version.title) }}</h3>
+        <section v-for="version in versions" :key="version.choice" class="sync-version-card">
+          <h3 class="sync-version-title">{{ t(version.title) }}</h3>
           <template v-if="version.schedule">
             <dl class="sync-schedule">
-              <div>
-                <dt>{{ t('下次复习时间') }}</dt>
+              <div class="sync-schedule-row">
+                <dt class="sync-schedule-label">{{ t('下次复习时间') }}</dt>
                 <dd>{{ version.schedule.due }}</dd>
               </div>
-              <div>
-                <dt>{{ t('复习次数') }}</dt>
+              <div class="sync-schedule-row">
+                <dt class="sync-schedule-label">{{ t('复习次数') }}</dt>
                 <dd>{{ version.schedule.reps }}</dd>
               </div>
-              <div>
-                <dt>{{ t('遗忘次数') }}</dt>
+              <div class="sync-schedule-row">
+                <dt class="sync-schedule-label">{{ t('遗忘次数') }}</dt>
                 <dd>{{ version.schedule.lapses }}</dd>
               </div>
             </dl>
             <UiCollapsible
               ><UiButton variant="ghost">{{ t('查看完整复习安排') }}</UiButton>
               <template #content>
-                <pre>{{ display(version.value) }}</pre>
+                <pre class="sync-version-code">{{ display(version.value) }}</pre>
               </template>
             </UiCollapsible>
           </template>
-          <pre v-else>{{ display(version.value) }}</pre>
+          <pre v-else class="sync-version-code">{{ display(version.value) }}</pre>
           <UiButton :disabled="unavailable" @click="resolve(version.choice)">{{
             t(version.button)
           }}</UiButton>
@@ -582,21 +654,8 @@ function fieldLabel(field: string) {
 <style scoped>
 .sync-settings {
   display: grid;
-  gap: 2rem;
+  gap: 1.75rem;
   min-width: 0;
-}
-.sync-settings > :deep(.ui-setting-group) {
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  background: transparent;
-}
-.sync-settings > :deep(.ui-setting-group > [data-slot='header']),
-.sync-settings > :deep(.ui-setting-group > [data-slot='body']) {
-  padding-inline: 0;
-}
-.sync-settings > :deep(.ui-setting-group > [data-slot='header']) {
-  border-bottom: 0;
 }
 .sync-actions,
 .sync-status-row {
@@ -614,7 +673,7 @@ function fieldLabel(field: string) {
   font-weight: 600;
 }
 .sync-help,
-.sync-facts dt {
+.sync-fact-label {
   color: var(--ui-text-muted);
   font-size: var(--font-size-meta);
   line-height: 1.65;
@@ -627,12 +686,12 @@ function fieldLabel(field: string) {
   display: grid;
   gap: 0.75rem;
 }
-.sync-facts > div {
+.sync-fact-row {
   display: grid;
   grid-template-columns: 6rem minmax(0, 1fr);
   gap: 1rem;
 }
-.sync-facts dd,
+.sync-fact-value,
 .sync-id {
   font-family: var(--font-mono);
   font-size: var(--font-size-meta);
@@ -643,7 +702,7 @@ function fieldLabel(field: string) {
   display: grid;
   gap: 1rem;
 }
-.sync-pairing-fields {
+.sync-setup-fields {
   display: grid;
   gap: 1.5rem;
   padding-top: 1rem;
@@ -654,19 +713,27 @@ function fieldLabel(field: string) {
 .sync-form > :deep(button) {
   justify-self: start;
 }
+.sync-form :deep(.ui-setting-field),
+.sync-pairing :deep(.ui-setting-field) {
+  padding-inline: 0;
+}
+.sync-form :deep(.ui-setting-field:not(:last-child)::after),
+.sync-pairing :deep(.ui-setting-field:not(:last-child)::after) {
+  inset-inline-start: 0;
+}
 .sync-list {
   list-style: none;
   padding: 0;
   margin: 0;
 }
-.sync-list > li {
+.sync-list-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 1rem;
   padding-block: 1rem;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--app-soft-line);
 }
 .sync-entry {
   display: grid;
@@ -689,13 +756,13 @@ function fieldLabel(field: string) {
   gap: 1.5rem;
   margin-top: 1.5rem;
 }
-.sync-versions section {
+.sync-version-card {
   display: grid;
   align-content: start;
   gap: 1rem;
   min-width: 0;
 }
-.sync-versions h3 {
+.sync-version-title {
   font-size: var(--font-size-body);
   font-weight: 600;
 }
@@ -703,21 +770,21 @@ function fieldLabel(field: string) {
   display: grid;
   gap: 0.75rem;
 }
-.sync-schedule > div {
+.sync-schedule-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   justify-content: space-between;
 }
-.sync-schedule dt {
+.sync-schedule-label {
   color: var(--ui-text-muted);
 }
-.sync-versions pre {
+.sync-version-code {
   max-height: 24rem;
   overflow: auto;
   padding: 1rem;
-  border-radius: 0.5rem;
-  background: var(--sage);
+  border-radius: var(--radius-sm);
+  background: var(--app-fill-subtle);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
@@ -728,7 +795,7 @@ function fieldLabel(field: string) {
   .sync-versions {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sync-facts > div {
+  .sync-fact-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
   }

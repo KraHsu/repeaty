@@ -1816,6 +1816,8 @@ export const en = {
   连接: 'Connections',
   工具: 'Tools',
   学习: 'Study',
+  资料与管理: 'Library & Data',
+  今日: 'Today',
   通知: 'Notifications',
   控件示例: 'Control examples',
   '设置分类路径无效。': 'The settings category path is invalid.',

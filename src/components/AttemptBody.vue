@@ -78,9 +78,10 @@ onUnmounted(() => {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 1rem;
-  background: var(--paper, #f7f8f4);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  background: var(--paper);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
   font-family: var(--font-mono);
   font-size: var(--font-size-body);
   line-height: var(--line-height-code);

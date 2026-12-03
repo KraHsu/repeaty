@@ -8,14 +8,16 @@
 
 | 区域                       | 变量                                       | 默认字号 |
 | -------------------------- | ------------------------------------------ | -------- |
+| 徽标、辅助角标             | `--font-size-caption`                      | 12px     |
 | 说明、时间、状态、计数     | `--font-size-meta`                         | 14px     |
 | 导航、按钮、表单、普通正文 | `--font-size-control` / `--font-size-body` | 16px     |
+| 卡片小标题                 | `--font-size-headline`                     | 17px     |
 | 阅读正文、卡片问答         | `--font-size-reading`                      | 18px     |
-| 分组标题                   | `--font-size-section`                      | 20px     |
-| 页面标题                   | `--font-size-page`                         | 28px     |
-| 首页主要统计               | `--font-size-display`                      | 32px     |
+| 分组标题                   | `--font-size-section`                      | 22px     |
+| 页面标题                   | `--font-size-page`                         | 30px     |
+| 首页主要统计               | `--font-size-display`                      | 44px     |
 
-品牌单独使用30px；Markdown标题、公式和用户内嵌内容保留语义比例。行高为界面1.5、标题1.35、阅读1.75、代码1.6；字重使用400/500/600，品牌可用700。定义见 `src/styles/tokens.css`。新代码引用区域变量，不再增加零散字号；旧的 `--text-*` 别名保留。
+品牌单独使用28px；大数字统计使用 `--font-rounded`（`ui-rounded, 'SF Pro Rounded'`）与 `tabular-nums`，Windows 自动回退至 `'Segoe UI Variable Text'`。Markdown 标题、公式和用户内嵌内容保留语义比例。行高为界面1.5、标题1.3、阅读1.75、代码1.6；字重使用400/500/600，大标题与品牌可用700。中文界面不添加正字距。定义见 `src/styles/tokens.css`。新代码引用区域变量，不再增加零散字号；旧的 `--text-*` 别名保留。
 
 ## 分区与分割线
 
@@ -41,7 +43,7 @@
 | UiCheckbox / UiProgress / UiCollapsible | UCheckbox / UProgress / UCollapsible                                                               |
 | AppModal / 复习菜单 / 历史分页          | UModal + UCard / UDropdownMenu / UPagination                                                       |
 
-设置分类采用 Repeaty 自身实现的树形菜单，使用 UButton / UCollapsible 和 CSS 分支连线，保留分支外观、滑动选中背景、受控分类与键盘导航。原第三方改编已替换，历史来源与通知留存在 [版权记录](third-party/react-bits-branched-menu.LICENSE.md)。
+设置分类采用 Apple 风格的平铺侧栏列表（`BranchedMenu`），使用 UButton / UCollapsible 与无连线的柔和缩进，保留滑动选中背景、受控分类、展开折叠与完整键盘树导航语义。历史来源与通知留存在 [版权记录](third-party/react-bits-branched-menu.LICENSE.md)。
 
 ## 设置控件
 
@@ -284,3 +286,14 @@ SDK 1.7.0 新增 `registerPage()` 与 `registerWidget()`；纯页面或组件插
 本批10项插件单元及4项宿主目录单元通过，覆盖365天边界、闰日、UTC/北京时间/纽约夏令时、星期对齐、月份位置和五档色阶；主程序及插件类型、全仓格式、独立打包、两端前端构建和静态隔离检查通过。主Agent最终执行网页UTC两项、桌面北京时间一项浏览器用例，各连续3次全部通过：公开安装、实际评分与撤销、启停/卸载/重装和跨库记录保持，以及1652次评分的一年数据、七行53列、键盘/悬停/点击、390/500px内部滚动、200%字号、深浅色与中英显示。
 
 局部视觉自查一轮，实际查看深浅色、窄窗、200%字号与英文截图，调整宽窗方格尺度和窄窗详情占位；独立代码复核发现并修复鼠标悬停覆盖键盘详情、Escape后边界按键无法恢复详情两处问题，并加入浏览器断言。此轮未派独立视觉评审；没有新增产品操作流程。删去格内重复日期/次数和单独日期范围段落，只保留标题、统计范围、总数、日历、详情与图例。最终截图位于本地 `test-results/github-heatmap-web-final/`、`test-results/github-heatmap-desktop-final/`，便于查看的两张图为 `test-results/github-heatmap/preview-light.png` 和 `preview-dark.png`；截图中的年度评分来自隔离测试数据。未操作原生窗口或真实用户库，浏览器桌面夹具不作为原生窗口及安装包验收。
+
+## 现代扁平与 Apple 风格视觉升级
+
+在保留绿色 B「复习牌组」品牌识别、Nuxt UI 4 与外置插件 SDK 兼容、桌面自绘标题栏与 Win11 Snap 协议的前提下，对视觉体系与核心界面完成现代扁平升级：
+
+- **中性灰与 ≤2% 品牌绿温度**：浅色画布 `#f4f5f4`、侧栏 `#eef0ef`、内容分组表面 `#ffffff`、正文 `#1d201e`；深色画布 `#181a19`、侧栏 `#202321`、内容分组表面 `#262927`、正文 `#f2f4f3`。饱和品牌绿（浅色 `#34674d`、深色 `#5fbf86`）收敛用于主操作、图标与 13–15% 选中 tint；`.brand-mark` 跟随 `--ui-primary` / `--ui-text-inverted` 自动适配深浅模式。浅色、深色、高对比度与 `forced-colors` 均保持关键文字与控件 ≥4.5:1 对比度。
+- **统一圆角、层级阴影与动效 Token**：`src/styles/tokens.css` 统一定义 `--radius-xs/sm/md/lg/pill`（6/8/12/18/9999px）、中性黑阴影 `--shadow-card/popover/modal` 与 `--scrim`，以及 `--motion-fast`（120ms）、`--motion-base`（200ms）、`--motion-slow`（280ms）与 `--ease-standard` / `--ease-sheet`。全仓清理硬编码带绿阴影与冗余旧样式规则。
+- **去描边与指针密度**：焦点卡、卡组磁贴、阅读卡片、设置分组、备份与工作目录面板采用 L0/L1 填充对比与细微投影代替遍布的 1px 描边盒。通过 `@media (pointer: fine)` 提供 macOS 级桌面密度（侧栏与设置分类行 34–36px、表格单元格 12–14px、设置字段行 48px），触控指针保留 ≥44px 点击区与按压缩放反馈；精细指针去除按压 `scale(.98)`。
+- **壳层、导航与弹窗**：顶栏移除重复的 `Repeaty ›` 面包屑，撤销/重做改为纯图标按钮并保留 `aria-label`、`title` 与 `aria-keyshortcuts`。主侧栏采用 Source List 分组标题、64px 收起宽度、纯 tint + 强调色选中（移除重复左侧绿条）及右对齐中性胶囊角标。`AppModal` 恢复 200ms `opacity + scale(.97 -> 1)` 柔和入场、中性遮罩与 18px 圆角，原有按下/松开外部关闭、忙碌锁、组合输入保护与焦点归还保持不变。
+- **核心学习页**：学习概览副标题改为本地日期，焦点卡保留 1 层无描边柔和叠卡，大数字使用 `ui-rounded` + `tabular-nums`，按钮改为胶囊主按钮，阅读与今日复习合并为统一的「今日」分组卡片。复习页精简顶栏计数与细进度线，将次要操作收进 `…` 菜单（同时在完成页提供撤销上次评分），移除冗余「问题」眉标与评分提示句，评分栏升级为半透明吸底的 Apple 分段评分条。设置页采用灰底白卡 inset-grouped 布局与无连线平铺分类侧栏；插件目录采用 App Store 风格方圆角图标与胶囊操作按钮；卡片搜索框采用无描边填充工具栏样式，阅读分隔条默认显示 1px 细线并在悬停时高亮。
+- **统一减少动态效果出口**：新增 `src/motion.ts` 的 `prefersReducedMotion()`，同时检查系统 `prefers-reduced-motion: reduce` 与应用内 `data-reduce-motion` 属性；修复 `OverviewPage.vue` 中 WAAPI 动画忽略应用内减少动态效果设置的缺陷，CSS 侧统一通过 `--motion-scale: 0` 归零过渡与入场动画。

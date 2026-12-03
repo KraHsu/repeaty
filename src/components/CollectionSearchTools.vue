@@ -290,14 +290,15 @@ const syntax = [
   transform: rotate(180deg);
 }
 .search-tools-actions svg {
-  transition: transform 180ms ease;
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 .search-tools-panel {
   margin-top: 0.75rem;
   padding: 1.25rem 1.5rem 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--app-radius);
+  border: 0;
+  border-radius: var(--radius-md);
   background: var(--paper);
+  box-shadow: var(--shadow-card);
   min-width: 0;
 }
 .search-tools-heading {
@@ -415,10 +416,10 @@ const syntax = [
 }
 @media (prefers-reduced-motion: no-preference) {
   .search-tools-bar {
-    animation: search-tools-enter 220ms ease-out;
+    animation: search-tools-enter var(--motion-base) var(--ease-standard);
   }
   .search-tools-panel {
-    animation: search-tools-enter 180ms ease-out;
+    animation: search-tools-enter var(--motion-base) var(--ease-standard);
   }
 }
 @keyframes search-tools-enter {

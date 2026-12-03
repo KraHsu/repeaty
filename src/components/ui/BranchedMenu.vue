@@ -212,41 +212,37 @@ provide(branchedMenuKey, {
   </nav>
 </template>
 <style>
+/* Apple System Settings flat sidebar list with keyboard tree navigation and disclosure. */
 .branched-menu {
   position: relative;
   min-width: 0;
   max-width: 100%;
-  padding-inline-start: 0.875rem;
+  padding-inline-start: 0;
   font-family: var(--font-ui);
   font-size: var(--font-size-control);
   line-height: var(--line-height-ui);
-}
-.branched-menu::before {
-  content: '';
-  position: absolute;
-  inset-block: 0.5rem 0;
-  inset-inline-start: 0;
-  width: 2px;
-  background: linear-gradient(var(--line), transparent);
 }
 .branched-menu__selection {
   position: absolute;
   inset: 0 auto auto 0;
   pointer-events: none;
   background: var(--app-selected);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   opacity: 0;
   transition:
-    transform 220ms ease,
-    width 220ms ease,
-    height 220ms ease,
-    opacity 150ms ease;
+    transform var(--motion-base) var(--ease-standard),
+    width var(--motion-base) var(--ease-standard),
+    height var(--motion-base) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
 }
 .branched-menu__selection[data-on] {
   opacity: 1;
 }
 .branched-menu > [role='tree'] {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .branched-menu__section,
 .branched-menu__folder {
@@ -258,30 +254,28 @@ provide(branchedMenuKey, {
   align-items: center;
   min-width: 0;
   position: relative;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
-.branched-menu > [role='tree'] > .branched-menu__section > .branched-menu__row {
-  margin-inline-start: -0.5rem;
+.branched-menu__row:hover {
+  background: var(--app-fill-subtle);
 }
-.branched-menu
-  > [role='tree']
-  > .branched-menu__section
-  > .branched-menu__row
-  > .branched-menu__select {
-  padding-inline-start: 0.5rem;
+.branched-menu__row:has(button[data-active]):hover {
+  background: transparent;
 }
 .branched-menu button.branched-menu__select {
   flex: 1;
   min-width: 0;
   min-height: 2.75rem;
   margin: 0;
-  padding: 0;
+  padding: 0 0.625rem;
   border: 0;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   box-shadow: none;
   justify-content: start;
   text-align: start;
   background: transparent;
-  color: var(--muted);
+  color: var(--ui-text-toned);
   font: inherit;
 }
 .branched-menu button.branched-menu__select:hover,
@@ -300,10 +294,12 @@ provide(branchedMenuKey, {
 }
 .branched-menu button.branched-menu__toggle {
   width: 2rem;
+  min-height: 2.75rem;
   height: 2.75rem;
   flex: 0 0 2rem;
   padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   box-shadow: none;
   background: transparent;
   justify-content: center;
@@ -317,10 +313,10 @@ provide(branchedMenuKey, {
   overflow: hidden;
 }
 .branched-menu__body[data-state='open'] {
-  animation: repeaty-tree-open 240ms ease;
+  animation: repeaty-tree-open var(--motion-base) var(--ease-standard);
 }
 .branched-menu__body[data-state='closed'] {
-  animation: repeaty-tree-close 240ms ease;
+  animation: repeaty-tree-close var(--motion-base) var(--ease-standard);
 }
 @keyframes repeaty-tree-open {
   from {
@@ -340,40 +336,28 @@ provide(branchedMenuKey, {
 }
 .branched-menu__tree {
   position: relative;
-  padding-block: 0.375rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block: 2px;
 }
-.branched-menu__tree > .branched-menu__section::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0.875rem;
-  top: 0;
-  bottom: 0;
-  border-inline-start: 1px solid var(--line);
-}
-.branched-menu__tree > .branched-menu__section:last-child::before {
-  bottom: auto;
-  height: 1.375rem;
-}
-.branched-menu__tree > .branched-menu__section > .branched-menu__row {
-  padding-inline-start: 2.5rem;
+.branched-menu__tree > .branched-menu__section > .branched-menu__row > .branched-menu__select {
+  padding-inline-start: 1.5rem;
 }
 .branched-menu__tree > .branched-menu__section > .branched-menu__folder {
-  margin-inline-start: 2.5rem;
+  padding-inline-start: 0.875rem;
 }
-.branched-menu__branch {
-  position: absolute;
-  inset-inline-start: 0.875rem;
-  bottom: 50%;
-  width: 1.125rem;
-  height: 0.75rem;
-  border-inline-start: 1px solid var(--line);
-  border-block-end: 1px solid var(--line);
-  border-end-start-radius: 0.75rem;
-  pointer-events: none;
-  transition: border-color 180ms ease;
-}
-.branched-menu__section[data-path] > .branched-menu__row > .branched-menu__branch {
-  border-color: var(--ui-primary);
+@media (pointer: fine) {
+  .branched-menu {
+    font-size: 0.9375rem;
+  }
+  .branched-menu button.branched-menu__select {
+    min-height: 2.125rem;
+  }
+  .branched-menu button.branched-menu__toggle {
+    min-height: 2.125rem;
+    height: 2.125rem;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .branched-menu * {
@@ -385,9 +369,6 @@ provide(branchedMenuKey, {
   .branched-menu__selection {
     background: Highlight;
     opacity: 0.2;
-  }
-  .branched-menu__branch {
-    border-color: GrayText;
   }
 }
 </style>

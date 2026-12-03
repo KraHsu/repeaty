@@ -1,5 +1,6 @@
-//! Host-owned identity and peer grants. Nothing here is stored in a learning directory.
-use super::{Peer, Result, digest};
+//! Device-local sync identity and E2EE relay group credentials.
+//! Stored strictly in app_data_dir with owner-only permissions; never copied with a learning workspace.
+use super::{Result, crypto};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     fs::{File, OpenOptions},
@@ -9,13 +10,32 @@ use std::{
 #[cfg(windows)]
 mod windows_permissions;
 
+#[derive(Clone)]
 pub(super) struct Identity {
     pub id: String,
-    pub name: String,
-    pub cert: Vec<u8>,
-    pub key: Vec<u8>,
 }
+
+#[derive(Clone)]
+pub(crate) struct RelayGroup {
+    pub group_id: String,
+    pub relay_url: String,
+    pub group_key: [u8; 32],
+    pub access_token: String,
+}
+
+impl std::fmt::Debug for RelayGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayGroup")
+            .field("group_id", &self.group_id)
+            .field("relay_url", &self.relay_url)
+            .field("group_key", &"[REDACTED]")
+            .field("has_access_token", &!self.access_token.is_empty())
+            .finish()
+    }
+}
+
 pub(super) struct Store(Connection);
+
 fn disk<T>(_: T) -> String {
     "sync-storage-error".into()
 }
@@ -121,73 +141,97 @@ impl Store {
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(disk)?;
         // DELETE avoids a persistent WAL containing key material beside the protected database.
-        connection.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;
-            CREATE TABLE IF NOT EXISTS identity(slot INTEGER PRIMARY KEY CHECK(slot=1),name TEXT NOT NULL,cert BLOB NOT NULL,key BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS peers(group_id TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,address TEXT NOT NULL,cert BLOB NOT NULL,PRIMARY KEY(group_id,id));").map_err(disk)?;
+        connection
+            .execute_batch(
+                "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;
+                DROP TABLE IF EXISTS peers;
+                CREATE TABLE IF NOT EXISTS relay_identity(
+                    slot INTEGER PRIMARY KEY CHECK(slot=1),
+                    device_id TEXT NOT NULL,
+                    name TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS relay_groups(
+                    group_id TEXT PRIMARY KEY,
+                    relay_url TEXT NOT NULL,
+                    group_key BLOB NOT NULL,
+                    access_token TEXT NOT NULL DEFAULT ''
+                );",
+            )
+            .map_err(disk)?;
         let tx = connection.transaction().map_err(disk)?;
-        let stored: Option<(String, Vec<u8>, Vec<u8>)> = tx
-            .query_row("SELECT name,cert,key FROM identity WHERE slot=1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+        let stored: Option<String> = tx
+            .query_row(
+                "SELECT device_id FROM relay_identity WHERE slot=1",
+                [],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(disk)?;
-        let (name, cert, key) = match stored {
-            Some(stored) => stored,
+        let id = match stored {
+            Some(id) => id,
             None => {
-                let generated = rcgen::generate_simple_self_signed(vec!["repeaty-sync".into()])
-                    .map_err(|_| "sync-identity-error")?;
-                let cert = generated.cert.der().to_vec();
-                let key = generated.signing_key.serialize_der();
-                let name = format!("Repeaty {}", &digest(&cert)[..8]);
+                let id = crypto::generate_device_id()?;
+                let name = format!("Repeaty {}", &id[..8]);
                 tx.execute(
-                    "INSERT INTO identity VALUES(1,?1,?2,?3)",
-                    params![name, cert, key],
+                    "INSERT INTO relay_identity VALUES(1, ?1, ?2)",
+                    params![id, name],
                 )
                 .map_err(disk)?;
-                (name, cert, key)
+                id
             }
         };
         tx.commit().map_err(disk)?;
-        if cert.len() > 8192 || key.len() > 8192 {
+        if id.len() < 16 || id.len() > 128 {
             return Err("sync-identity-error".into());
         }
-        Ok((
-            Self(connection),
-            Identity {
-                id: digest(&cert),
-                name,
-                cert,
-                key,
-            },
-        ))
+        Ok((Self(connection), Identity { id }))
     }
-    pub fn peers(&self, group: &str) -> Result<Vec<Peer>> {
-        let mut stmt = self
+
+    pub fn group(&self, group_id: &str) -> Result<Option<RelayGroup>> {
+        let row: Option<(String, Vec<u8>, String)> = self
             .0
-            .prepare("SELECT id,name,address,cert FROM peers WHERE group_id=?1 ORDER BY id")
+            .query_row(
+                "SELECT relay_url, group_key, access_token FROM relay_groups WHERE group_id=?1",
+                [group_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
             .map_err(disk)?;
-        stmt.query_map([group], |r| {
-            Ok(Peer {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                address: r.get(2)?,
-                cert: r.get(3)?,
-            })
-        })
-        .map_err(disk)?
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(disk)
+        let Some((relay_url, key_bytes, access_token)) = row else {
+            return Ok(None);
+        };
+        let group_key: [u8; 32] = key_bytes.try_into().map_err(|_| "sync-identity-error")?;
+        Ok(Some(RelayGroup {
+            group_id: group_id.to_owned(),
+            relay_url,
+            group_key,
+            access_token,
+        }))
     }
-    pub fn save(&self, group: &str, peer: &Peer) -> Result<()> {
-        self.0.execute("INSERT INTO peers VALUES(?1,?2,?3,?4,?5) ON CONFLICT(group_id,id) DO UPDATE SET name=excluded.name,address=excluded.address,cert=excluded.cert", params![group,peer.id,peer.name,peer.address,peer.cert]).map_err(disk)?;
-        Ok(())
-    }
-    pub fn remove(&self, group: &str, id: &str) -> Result<()> {
+
+    pub fn save_group(&self, group: &RelayGroup) -> Result<()> {
         self.0
             .execute(
-                "DELETE FROM peers WHERE group_id=?1 AND id=?2",
-                params![group, id],
+                "INSERT INTO relay_groups(group_id, relay_url, group_key, access_token)
+                 VALUES(?1, ?2, ?3, ?4)
+                 ON CONFLICT(group_id) DO UPDATE SET
+                   relay_url=excluded.relay_url,
+                   group_key=excluded.group_key,
+                   access_token=excluded.access_token",
+                params![
+                    group.group_id,
+                    group.relay_url,
+                    group.group_key.as_slice(),
+                    group.access_token
+                ],
             )
+            .map_err(disk)?;
+        Ok(())
+    }
+
+    pub fn remove_group(&self, group_id: &str) -> Result<()> {
+        self.0
+            .execute("DELETE FROM relay_groups WHERE group_id=?1", [group_id])
             .map_err(disk)?;
         Ok(())
     }

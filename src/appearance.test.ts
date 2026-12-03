@@ -61,8 +61,17 @@ it('recovers from corrupt records and malformed nested palettes', () => {
 })
 it('selects legible button ink for dark and light accents', () => {
   expect(readableInk('#34674d')).toBe('#ffffff')
+  expect(readableInk('#5fbf86')).toBe('#14271f')
   expect(readableInk('#a2c7a3')).toBe('#14271f')
   expect(contrastRatio('#000000', '#ffffff')).toBe(21)
+  expect(contrastRatio(appearance.light.text, appearance.light.surface)).toBeGreaterThanOrEqual(4.5)
+  expect(contrastRatio(appearance.light.text, appearance.light.canvas)).toBeGreaterThanOrEqual(4.5)
+  expect(contrastRatio(appearance.light.accent, appearance.light.surface)).toBeGreaterThanOrEqual(
+    4.5,
+  )
+  expect(contrastRatio(appearance.dark.text, appearance.dark.surface)).toBeGreaterThanOrEqual(4.5)
+  expect(contrastRatio(appearance.dark.text, appearance.dark.canvas)).toBeGreaterThanOrEqual(4.5)
+  expect(contrastRatio(appearance.dark.accent, appearance.dark.surface)).toBeGreaterThanOrEqual(4.5)
   expect(appearanceVariables(appearance, false)['--ui-text-inverted']).toBe('#ffffff')
   expect(appearanceVariables(appearance, true)['--ui-text-inverted']).toBe('#14271f')
 })
