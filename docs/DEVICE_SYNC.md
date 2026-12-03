@@ -84,6 +84,12 @@
 
 单次预览最多处理 10 万条事务、10 万项记录变更和 64 MiB 事件内容；超出限制会明确停止预览并保留已接收日志。附件独立分块传输，沿用现有图片/音频和文档大小上限。
 
+## 自建官方公网中继（Docker）
+
+当前尚未运营默认官方托管公网中继节点。仓库已在 `crates/sync-relay/` 提供官方开源、零知识、支持 Docker 部署的自托管中继服务端（`repeaty-sync-relay`），完整实现下方的 Open Relay HTTP API v1（协议版本 2），内置 SQLite WAL + 磁盘原子分块存储、TOFU 组鉴权哈希校验、可选 Bearer 访问令牌、配额与限流保护。
+
+部署、环境变量、HTTPS 反向代理（Caddy / Nginx）以及 `/data` 备份恢复说明请参阅 [crates/sync-relay/README.md](../crates/sync-relay/README.md)。
+
 ---
 
 ## Open Relay HTTP API v1（协议版本 2）
