@@ -1,9 +1,13 @@
 /** Shared by every edition; Nuxt UI owns control, focus and interaction styling. */
 export const ui = {
   colors: { primary: 'sage', neutral: 'stone' },
-  button: { slots: { base: 'min-h-8 rounded-[var(--radius-sm)] text-sm cursor-pointer' } },
+  button: {
+    slots: {
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] text-sm cursor-pointer',
+    },
+  },
   input: {
-    slots: { root: 'w-full', base: 'min-h-8 rounded-[var(--radius-sm)]' },
+    slots: { root: 'w-full', base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)]' },
     variants: { size: { md: { base: 'text-sm' } } },
   },
   formField: {
@@ -28,6 +32,15 @@ export const ui = {
       trigger: 'rounded-[var(--radius-sm)]',
       indicator: 'rounded-[var(--radius-sm)]',
     },
+    variants: {
+      variant: {
+        pill: {
+          list: 'rounded-[8px]',
+          trigger: 'before:rounded-[var(--radius-sm)]',
+          indicator: 'rounded-[var(--radius-sm)]',
+        },
+      },
+    },
   },
   textarea: {
     slots: { root: 'w-full', base: 'rounded-[var(--radius-sm)] leading-relaxed' },
@@ -35,7 +48,7 @@ export const ui = {
   },
   select: {
     slots: {
-      base: 'min-h-8 w-full rounded-[var(--radius-sm)] cursor-pointer',
+      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] cursor-pointer',
       content: 'z-[1200] rounded-[var(--radius-md)]',
       item: 'before:rounded-[var(--radius-xs)]',
     },
@@ -43,7 +56,7 @@ export const ui = {
   },
   selectMenu: {
     slots: {
-      base: 'min-h-8 w-full rounded-[var(--radius-sm)]',
+      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)]',
       content: 'z-[1200] rounded-[var(--radius-md)]',
       item: 'before:rounded-[var(--radius-xs)]',
     },

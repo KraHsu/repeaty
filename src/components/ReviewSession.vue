@@ -730,7 +730,7 @@ onUnmounted(() => {
       <div v-if="!revealed" class="reveal-action">
         <UiButton
           variant="primary"
-          class="button primary b-reveal-button min-h-[2.375rem] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
+          class="button primary b-reveal-button min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
           :disabled="questionState.busy"
           @click="revealed = true"
         >

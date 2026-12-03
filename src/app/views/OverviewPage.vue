@@ -140,7 +140,7 @@ function addToFocused() {
         <div class="b-focus-primary">
           <UiButton
             variant="primary"
-            class="b-start-review min-h-[2.375rem] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
+            class="b-start-review min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
             :disabled="busy"
             @click="focusedState.total ? reviewFocused() : addToFocused()"
           >

@@ -21,9 +21,9 @@
 
 ## 分区与分割线
 
-页面分区共用 `src/styles/sections.css`：给后一区块添加 `app-section-divider`，由它持有顶部边线、线前外边距和线后内边距。两侧统一使用 `--app-section-gap`（`1.5rem`，默认 24px），随字体缩放；前一区块不要再添加尾部 margin 或 padding 来控制同一条线。分割线颜色沿用主题的 `--line`。
+页面分区共用 `src/styles/sections.css`：给后一区块添加 `app-section-divider`，由它持有顶部边线、线前外边距和线后内边距。两侧统一使用 `--app-section-gap`（`1.25rem`，默认 20px），随字体缩放；前一区块不要再添加尾部 margin 或 padding 来控制同一条线。分割线颜色沿用主题的 `--line`。
 
-单列内容容器使用 `app-section-stack`，普通内容通过 `--app-content-gap` 设置间隔（默认同为 24px），分区自身保留共享间距，避免 `gap` 再叠加一次。已有多列网格可用 `app-section-grid`：行间距承担线前留白，分区不再重复加 margin。并排布局的竖线仍按列结构处理。
+单列内容容器使用 `app-section-stack`，普通内容通过 `--app-content-gap` 设置间隔（默认同为 20px），分区自身保留共享间距，避免 `gap` 再叠加一次。已有多列网格可用 `app-section-grid`：行间距承担线前留白，分区不再重复加 margin。并排布局的竖线仍按列结构处理。
 
 工具栏和滚动面板边缘使用 `app-divider-before` / `app-divider-after`；紧凑列表、表格分别使用 `app-divider-list` / `app-divider-table`。它们复用同一主题边线，不增加页面分区外边距，行内留白仍保持上下对称。官方插件也使用这些公共类，不再各自定义横向边线。
 
@@ -64,7 +64,7 @@
 
 ## 插件设置的信息结构
 
-软件配置和插件配置共用 `SettingsContribution` / `SettingsField`，由 `SettingsContent` 使用相同的 `SettingField` 渲染。插件通过 `registerSettings()` 注册分组，声明类型、标签、值和 `onChange`；管理页不加载配置视图。分组标题20px、说明14px；字段名称16px、帮助14px。一个说明只放在所属分区或字段旁，不重复堆放段落。
+软件配置和插件配置共用 `SettingsContribution` / `SettingsField`，由 `SettingsContent` 使用相同的 `SettingField` 渲染。插件通过 `registerSettings()` 注册分组，声明类型、标签、值和 `onChange`；管理页不加载配置视图。分组标题13px、说明13px；字段名称14px、帮助13px。一个说明只放在所属分区或字段旁，不重复堆放段落。
 
 设置采用左侧分支分类、右侧内容。贡献的 `category` 是 `{ id, title }[]` 路径，软件和插件按相同路径合并；例如「连接」同时包含软件的 MCP 与插件的 LeetCode，「通用」可同时包含界面选项与插件字段。父分类展示自身和全部子类内容，没有单独的「插件设置」或插件管理分类。旧包未声明分类时归入「通用」，宿主常规分类使用统一名称。
 

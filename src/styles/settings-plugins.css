@@ -112,7 +112,15 @@
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
 }
-.settings-panel .ui-setting-field {
+.settings-panel .settings-configuration > [data-slot='body'] > .ui-setting-field,
+.settings-panel .settings-view > .ui-setting-group > [data-slot='body'] > .ui-setting-field,
+.settings-panel
+  .settings-view
+  > :not(.ui-setting-group)
+  > .ui-setting-group
+  > [data-slot='body']
+  > .ui-setting-field,
+.settings-panel .study-settings-form > .ui-setting-field {
   position: relative;
   min-height: 3rem;
   margin-block: 0;
@@ -120,7 +128,22 @@
   column-gap: 1rem;
   border-bottom: 0;
 }
-.settings-panel .ui-setting-field:not(:last-child)::after {
+.settings-panel
+  .settings-configuration
+  > [data-slot='body']
+  > .ui-setting-field:not(:last-child)::after,
+.settings-panel
+  .settings-view
+  > .ui-setting-group
+  > [data-slot='body']
+  > .ui-setting-field:not(:last-child)::after,
+.settings-panel
+  .settings-view
+  > :not(.ui-setting-group)
+  > .ui-setting-group
+  > [data-slot='body']
+  > .ui-setting-field:not(:last-child)::after,
+.settings-panel .study-settings-form > .ui-setting-field:not(:last-child)::after {
   content: '';
   position: absolute;
   inset-block-end: 0;
@@ -151,12 +174,17 @@
 }
 
 @media (pointer: fine) {
-  .settings-panel .ui-setting-field {
+  .settings-panel .settings-configuration > [data-slot='body'] > .ui-setting-field,
+  .settings-panel .settings-view > .ui-setting-group > [data-slot='body'] > .ui-setting-field,
+  .settings-panel
+    .settings-view
+    > :not(.ui-setting-group)
+    > .ui-setting-group
+    > [data-slot='body']
+    > .ui-setting-field,
+  .settings-panel .study-settings-form > .ui-setting-field {
     min-height: 2.5rem;
     padding: 0.5625rem 1rem;
-  }
-  .settings-panel .ui-setting-field:not(:last-child)::after {
-    inset-inline-start: 1rem;
   }
 }
 

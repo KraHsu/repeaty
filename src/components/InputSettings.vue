@@ -489,10 +489,13 @@ function removeGesture(shape: string) {
   justify-self: start;
 }
 .gesture-appearance {
-  margin-top: 20px;
+  margin-top: 0.5rem;
+}
+.gesture-appearance > :not(summary) {
+  margin-top: 0.75rem;
 }
 .gesture-appearance summary {
-  padding: 12px 0;
+  padding: 0.5rem 0;
   cursor: pointer;
 }
 .shortcut-editor-actions {
