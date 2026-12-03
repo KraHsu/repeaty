@@ -235,9 +235,14 @@
   background: var(--ui-bg-muted);
 }
 .workspace-versions > .ui-button {
-  min-height: 1.75rem;
+  min-height: var(--ui-control-height);
   font-size: var(--font-size-meta);
   border-radius: var(--radius-sm);
+}
+@media (pointer: fine) {
+  .workspace-versions > .ui-button {
+    min-height: 1.75rem;
+  }
 }
 .workspace-versions > .selected {
   background: var(--ui-bg);

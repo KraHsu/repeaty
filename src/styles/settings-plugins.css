@@ -335,11 +335,16 @@
 }
 .plugin-directory-actions .plugin-install-button {
   margin-left: auto;
-  min-height: 1.75rem;
+  min-height: var(--ui-control-height);
   padding: 0.1875rem 0.75rem;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-meta);
   font-weight: var(--font-weight-medium);
+}
+@media (pointer: fine) {
+  .plugin-directory-actions .plugin-install-button {
+    min-height: 1.75rem;
+  }
 }
 .plugin-install-state,
 .plugin-version-state,

@@ -431,11 +431,16 @@ function removeGesture(shape: string) {
 }
 .input-binding {
   min-width: 96px;
-  min-height: 1.75rem;
+  min-height: var(--ui-control-height);
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+}
+@media (pointer: fine) {
+  .input-binding {
+    min-height: 1.75rem;
+  }
 }
 .input-conflict {
   color: var(--ui-error);
