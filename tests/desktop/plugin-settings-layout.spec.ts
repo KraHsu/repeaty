@@ -151,10 +151,10 @@ for (const language of ['zh-CN', 'en'] as const) {
     })
     await expect(china.getByRole('heading', { level: 3 })).toHaveText(labels.china)
     await expect(international.getByRole('heading', { level: 3 })).toHaveText(labels.international)
-    await expect(leetcode.getByRole('heading', { level: 2 })).toHaveCSS('font-size', '18px')
-    await expect(leetcode.locator('.ui-setting-group__description')).toHaveCSS('font-size', '14px')
+    await expect(leetcode.getByRole('heading', { level: 2 })).toHaveCSS('font-size', '13px')
+    await expect(leetcode.locator('.ui-setting-group__description')).toHaveCSS('font-size', '13px')
     for (const site of [china, international]) {
-      await expect(site.getByRole('heading', { level: 3 })).toHaveCSS('font-size', '16px')
+      await expect(site.getByRole('heading', { level: 3 })).toHaveCSS('font-size', '15px')
       await expect(site.getByRole('status')).toContainText(labels.unconfigured)
       await expect(site.getByLabel('LEETCODE_SESSION', { exact: true })).toHaveAttribute(
         'type',
@@ -185,7 +185,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       await fits(page, [leetcode])
       await expect(
         leetcode.getByRole('button', { name: /^(插件说明|Plugin documentation)$/ }),
-      ).toHaveCSS('font-size', '32px')
+      ).toHaveCSS('font-size', '28px')
       await page.screenshot({
         path: info.outputPath('plugin-settings-font-200.png'),
         style: captureStyle,

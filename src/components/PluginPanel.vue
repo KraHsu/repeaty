@@ -566,7 +566,7 @@ async function refreshPlugins() {
               <UiButton
                 v-if="entry.official && canInstallOfficial(entry.official)"
                 variant="primary"
-                class="plugin-install-button"
+                class="plugin-install-button min-h-7 px-3 text-xs font-medium"
                 :disabled="locked"
                 :busy="installingId === entry.id"
                 @click="installOfficial(entry.official)"

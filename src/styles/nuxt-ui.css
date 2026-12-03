@@ -19,13 +19,13 @@
   --font-sans: var(--font-ui);
   --font-mono:
     'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
-  --text-xs: 0.875rem;
-  --text-sm: 1rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.875rem;
-  --text-3xl: 2.75rem;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.0625rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 2.125rem;
 }
 
 :root {
@@ -44,7 +44,7 @@
   --ui-bg-inverted: #1d201e;
   --ui-text: #1d201e;
   --ui-text-muted: #616362;
-  --ui-text-dimmed: #6a6c6b;
+  --ui-text-dimmed: #626564;
   --ui-text-toned: #3c403e;
   --ui-text-highlighted: #161917;
   --ui-text-inverted: #ffffff;
@@ -52,7 +52,7 @@
   --ui-border-muted: #eaedeb;
   --ui-border-accented: #c3c8c5;
   --ui-border-inverted: #1d201e;
-  --ui-radius: var(--radius-sm, 0.5rem);
+  --ui-radius: var(--radius-sm, 6px);
 }
 
 :root.dark {

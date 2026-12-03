@@ -9,15 +9,15 @@
   --font-mono:
     'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
   --font-size-caption: 0.75rem;
-  --font-size-meta: 0.875rem;
-  --font-size-body: 1rem;
-  --font-size-control: 1rem;
-  --font-size-headline: 1.0625rem;
-  --font-size-reading: 1.125rem;
-  --font-size-section: 1.375rem;
-  --font-size-page: 1.875rem;
-  --font-size-display: 2.75rem;
-  --font-size-brand: 1.75rem;
+  --font-size-meta: 0.8125rem;
+  --font-size-control: 0.875rem;
+  --font-size-body: 0.9375rem;
+  --font-size-headline: 1rem;
+  --font-size-reading: 1.0625rem;
+  --font-size-section: 1.0625rem;
+  --font-size-page: 1.5rem;
+  --font-size-display: 2.125rem;
+  --font-size-brand: 1.25rem;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
@@ -28,20 +28,20 @@
   --line-height-code: 1.6;
   /* Compatibility aliases for existing plugin styles. New UI uses role names. */
   --text-xs: var(--font-size-meta);
-  --text-sm: var(--font-size-body);
+  --text-sm: var(--font-size-control);
   --text-base: var(--font-size-body);
-  /* Unified Apple HIG corner radius scale. */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
+  /* Unified macOS Precision corner radius scale (concentric 4 / 6 / 10 / 12px). */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
   --radius-pill: 9999px;
   --app-radius: var(--radius-md);
-  --app-section-gap: 1.5rem;
-  /* Neutral black elevation system (L1 card, L2 popover/floating, L3 modal/sheet). */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --app-section-gap: 1.25rem;
+  /* Machined macOS hairline elevation system (L1 card, L2 popover/floating, L3 modal/sheet). */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.045), 0 0 0 1px rgba(0, 0, 0, 0.065);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.1);
   --scrim: rgba(0, 0, 0, 0.25);
   /* Unified motion scale (reduced-motion zeroes --motion-scale). */
   --motion-scale: 1;
@@ -97,9 +97,9 @@
 }
 
 :root.dark {
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
-  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.56), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.085);
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.11);
   --scrim: rgba(0, 0, 0, 0.5);
   --scrollbar-track: #181a19;
   --scrollbar-thumb: #4a4f4c;

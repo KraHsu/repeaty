@@ -242,7 +242,7 @@ provide(branchedMenuKey, {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .branched-menu__section,
 .branched-menu__folder {
@@ -268,7 +268,7 @@ provide(branchedMenuKey, {
   min-width: 0;
   min-height: 2.75rem;
   margin: 0;
-  padding: 0 0.625rem;
+  padding: 0 0.5rem;
   border: 0;
   border-radius: var(--radius-sm);
   box-shadow: none;
@@ -338,25 +338,27 @@ provide(branchedMenuKey, {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-block: 2px;
+  gap: 1px;
+  padding-block: 1px;
 }
 .branched-menu__tree > .branched-menu__section > .branched-menu__row > .branched-menu__select {
-  padding-inline-start: 1.5rem;
+  padding-inline-start: 1.375rem;
 }
 .branched-menu__tree > .branched-menu__section > .branched-menu__folder {
-  padding-inline-start: 0.875rem;
+  padding-inline-start: 0.75rem;
 }
 @media (pointer: fine) {
   .branched-menu {
-    font-size: 0.9375rem;
+    font-size: var(--font-size-meta);
   }
   .branched-menu button.branched-menu__select {
-    min-height: 2.125rem;
+    min-height: 1.875rem;
   }
   .branched-menu button.branched-menu__toggle {
-    min-height: 2.125rem;
-    height: 2.125rem;
+    width: 1.75rem;
+    flex: 0 0 1.75rem;
+    min-height: 1.875rem;
+    height: 1.875rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

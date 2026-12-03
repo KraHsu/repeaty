@@ -212,9 +212,9 @@ watch(
 }
 .settings-layout {
   display: grid;
-  grid-template-columns: minmax(10rem, 12rem) minmax(0, 1fr);
+  grid-template-columns: minmax(10.5rem, 12.5rem) minmax(0, 1fr);
   align-items: start;
-  gap: 2.75rem;
+  gap: 1.75rem;
 }
 .settings-categories {
   position: sticky;
@@ -222,6 +222,8 @@ watch(
   max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 2rem);
   overflow: auto;
   min-width: 0;
+  padding-inline-end: 0.75rem;
+  border-inline-end: 1px solid var(--app-soft-line);
 }
 .settings-panel {
   min-width: 0;

@@ -2,10 +2,57 @@
    surface, typography, focus, disabled, validation and semantic color states. */
 @layer base {
   :root {
-    --ui-control-height: 2.75rem;
+    --ui-control-height: 2rem;
     --ui-control-radius: var(--ui-radius);
     --ui-control-focus: var(--ui-primary);
     --ui-control-error: var(--ui-error);
+  }
+
+  @media (pointer: coarse) {
+    :root {
+      --ui-control-height: 2.75rem;
+    }
+  }
+}
+
+/* Machined macOS push-button & form control surface polish (preserves Nuxt UI focus/hover rings). */
+@layer components {
+  .ui-button[data-variant='primary']:not(:disabled):not([aria-disabled='true']) {
+    box-shadow:
+      var(--tw-inset-ring-shadow, 0 0 #0000),
+      var(--tw-ring-shadow, 0 0 #0000),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+      0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .ui-button[data-variant='secondary']:not(.desktop-window-button),
+  input[data-slot='base']:not(.card-search input),
+  button[role='combobox'][data-slot='base'] {
+    box-shadow:
+      var(--tw-inset-ring-shadow, inset 0 0 0 1px rgba(0, 0, 0, 0.09)),
+      var(--tw-ring-shadow, 0 0 #0000),
+      0 1px 1px rgba(0, 0, 0, 0.03);
+  }
+
+  :root.dark .ui-button[data-variant='secondary']:not(.desktop-window-button),
+  :root.dark input[data-slot='base']:not(.card-search input),
+  :root.dark button[role='combobox'][data-slot='base'] {
+    box-shadow:
+      var(--tw-inset-ring-shadow, inset 0 0 0 1px rgba(255, 255, 255, 0.1)),
+      var(--tw-ring-shadow, 0 0 #0000),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  @media (pointer: coarse) {
+    .ui-button:not(.desktop-window-button),
+    input[data-slot='base'],
+    button[role='combobox'][data-slot='base'] {
+      min-height: 2.75rem;
+    }
+
+    .ui-button--icon:not(.desktop-window-button) {
+      min-width: 2.75rem;
+    }
   }
 }
 

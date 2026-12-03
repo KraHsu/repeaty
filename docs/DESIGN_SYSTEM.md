@@ -6,18 +6,18 @@
 
 系统无衬线字体包含中文回退；代码使用等宽字体。不加载远程字体。所有字号使用 `rem`，跟随默认字号及页面缩放。
 
-| 区域                       | 变量                                       | 默认字号 |
-| -------------------------- | ------------------------------------------ | -------- |
-| 徽标、辅助角标             | `--font-size-caption`                      | 12px     |
-| 说明、时间、状态、计数     | `--font-size-meta`                         | 14px     |
-| 导航、按钮、表单、普通正文 | `--font-size-control` / `--font-size-body` | 16px     |
-| 卡片小标题                 | `--font-size-headline`                     | 17px     |
-| 阅读正文、卡片问答         | `--font-size-reading`                      | 18px     |
-| 分组标题                   | `--font-size-section`                      | 22px     |
-| 页面标题                   | `--font-size-page`                         | 30px     |
-| 首页主要统计               | `--font-size-display`                      | 44px     |
+| 区域                       | 变量                                          | 默认字号 |
+| -------------------------- | --------------------------------------------- | -------- |
+| 徽标、辅助角标             | `--font-size-caption`                         | 12px     |
+| 说明、时间、状态、计数     | `--font-size-meta`                            | 13px     |
+| 导航、按钮、表单控件       | `--font-size-control`                         | 14px     |
+| 普通界面正文               | `--font-size-body`                            | 15px     |
+| 卡片小标题                 | `--font-size-headline`                        | 16px     |
+| 阅读正文、卡片问答、分组题 | `--font-size-reading` / `--font-size-section` | 17px     |
+| 页面标题                   | `--font-size-page`                            | 24px     |
+| 首页主要统计               | `--font-size-display`                         | 34px     |
 
-品牌单独使用28px；大数字统计使用 `--font-rounded`（`ui-rounded, 'SF Pro Rounded'`）与 `tabular-nums`，Windows 自动回退至 `'Segoe UI Variable Text'`。Markdown 标题、公式和用户内嵌内容保留语义比例。行高为界面1.5、标题1.3、阅读1.75、代码1.6；字重使用400/500/600，大标题与品牌可用700。中文界面不添加正字距。定义见 `src/styles/tokens.css`。新代码引用区域变量，不再增加零散字号；旧的 `--text-*` 别名保留。
+品牌单独使用20px；大数字统计使用 `--font-rounded`（`ui-rounded, 'SF Pro Rounded'`）与 `tabular-nums`，Windows 自动回退至 `'Segoe UI Variable Text'`。Markdown 标题、公式和用户内嵌内容保留语义比例。行高为界面1.5、标题1.3、阅读1.75、代码1.6；字重使用400/500/600，大标题与品牌可用700。中文界面不添加正字距。定义见 `src/styles/tokens.css`。新代码引用区域变量，不再增加零散字号；旧的 `--text-*` 别名保留。
 
 ## 分区与分割线
 
@@ -47,7 +47,7 @@
 
 ## 设置控件
 
-分组有标题、可选说明及右侧操作。每行左侧为名称与说明、右侧为控件；窄分组自动上下排列，开关始终靠右。控件44px高、8px圆角，共用背景、边线、焦点及错误状态。
+分组有标题、可选说明及右侧操作。每行左侧为名称与说明、右侧为控件；窄分组自动上下排列，开关始终靠右。桌面精细指针下控件为32px高、6px圆角，触控指针（`pointer: coarse`）保持44px最小点击区；共用背景、边线、焦点及错误状态。
 
 | `SettingField.type`              | 场景               | 默认提交               |
 | -------------------------------- | ------------------ | ---------------------- |
@@ -292,8 +292,8 @@ SDK 1.7.0 新增 `registerPage()` 与 `registerWidget()`；纯页面或组件插
 在保留绿色 B「复习牌组」品牌识别、Nuxt UI 4 与外置插件 SDK 兼容、桌面自绘标题栏与 Win11 Snap 协议的前提下，对视觉体系与核心界面完成现代扁平升级：
 
 - **中性灰与 ≤2% 品牌绿温度**：浅色画布 `#f4f5f4`、侧栏 `#eef0ef`、内容分组表面 `#ffffff`、正文 `#1d201e`；深色画布 `#181a19`、侧栏 `#202321`、内容分组表面 `#262927`、正文 `#f2f4f3`。饱和品牌绿（浅色 `#34674d`、深色 `#5fbf86`）收敛用于主操作、图标与 13–15% 选中 tint；`.brand-mark` 跟随 `--ui-primary` / `--ui-text-inverted` 自动适配深浅模式。浅色、深色、高对比度与 `forced-colors` 均保持关键文字与控件 ≥4.5:1 对比度。
-- **统一圆角、层级阴影与动效 Token**：`src/styles/tokens.css` 统一定义 `--radius-xs/sm/md/lg/pill`（6/8/12/18/9999px）、中性黑阴影 `--shadow-card/popover/modal` 与 `--scrim`，以及 `--motion-fast`（120ms）、`--motion-base`（200ms）、`--motion-slow`（280ms）与 `--ease-standard` / `--ease-sheet`。全仓清理硬编码带绿阴影与冗余旧样式规则。
-- **去描边与指针密度**：焦点卡、卡组磁贴、阅读卡片、设置分组、备份与工作目录面板采用 L0/L1 填充对比与细微投影代替遍布的 1px 描边盒。通过 `@media (pointer: fine)` 提供 macOS 级桌面密度（侧栏与设置分类行 34–36px、表格单元格 12–14px、设置字段行 48px），触控指针保留 ≥44px 点击区与按压缩放反馈；精细指针去除按压 `scale(.98)`。
-- **壳层、导航与弹窗**：顶栏移除重复的 `Repeaty ›` 面包屑，撤销/重做改为纯图标按钮并保留 `aria-label`、`title` 与 `aria-keyshortcuts`。主侧栏采用 Source List 分组标题、64px 收起宽度、纯 tint + 强调色选中（移除重复左侧绿条）及右对齐中性胶囊角标。`AppModal` 恢复 200ms `opacity + scale(.97 -> 1)` 柔和入场、中性遮罩与 18px 圆角，原有按下/松开外部关闭、忙碌锁、组合输入保护与焦点归还保持不变。
-- **核心学习页**：学习概览副标题改为本地日期，焦点卡保留 1 层无描边柔和叠卡，大数字使用 `ui-rounded` + `tabular-nums`，按钮改为胶囊主按钮，阅读与今日复习合并为统一的「今日」分组卡片。复习页精简顶栏计数与细进度线，将次要操作收进 `…` 菜单（同时在完成页提供撤销上次评分），移除冗余「问题」眉标与评分提示句，评分栏升级为半透明吸底的 Apple 分段评分条。设置页采用灰底白卡 inset-grouped 布局与无连线平铺分类侧栏；插件目录采用 App Store 风格方圆角图标与胶囊操作按钮；卡片搜索框采用无描边填充工具栏样式，阅读分隔条默认显示 1px 细线并在悬停时高亮。
+- **统一圆角、层级阴影与动效 Token**：`src/styles/tokens.css` 与 `config/ui.ts` 统一收敛到 macOS 精密同心圆角阶梯 `--radius-xs/sm/md/lg/pill`（4/6/10/12/9999px，`--ui-radius: 6px`，胶囊仅限微小计数/状态圆点，主操作按钮采用 8px 圆角）、精密 1px 半透明发丝环阴影 `--shadow-card/popover/modal`（浅色 `rgba(0,0,0,0.065–0.10)` / 深色 `rgba(255,255,255,0.085–0.11)`）与 `--scrim`，以及 `--motion-fast`（120ms）、`--motion-base`（200ms）、`--motion-slow`（280ms）与 `--ease-standard` / `--ease-sheet`。主按钮叠加顶部 0.5px 内高光，次按钮与表单控件保留精致发丝环。
+- **精密桌面控件与指针密度**：`config/ui.ts` 与 `src/styles/controls.css` 在桌面精细指针下采用 macOS 控件尺度（标准按钮/输入/选择 32px 高、6px 圆角；首页主按钮 38px 高、8px 圆角；侧栏 56px 收起宽度、32px 行高、16px 图标；设置分类 30px 行高、13px 文字；设置分组白卡 10px 圆角、40px 字段行高、16px 内嵌发丝分割线；插件列表 48px 行高、8px 方圆角图标、6px 安装按钮），触控指针（`@media (pointer: coarse)`）保持 ≥44px 点击区与按压缩放反馈；精细指针去除按压 `scale(.98)`。
+- **壳层、导航与弹窗**：顶栏收紧至 40px 高度，移除重复的 `Repeaty ›` 面包屑，撤销/重做改为纯图标按钮并保留 `aria-label`、`title` 与 `aria-keyshortcuts`。主侧栏采用 Source List 分组标题、56px 收起宽度、纯 tint + 强调色选中（移除重复左侧绿条）及右对齐中性胶囊角标。`AppModal` 使用 200ms `opacity + scale(.97 -> 1)` 柔和入场、中性遮罩与 12px 圆角，原有按下/松开外部关闭、忙碌锁、组合输入保护与焦点归还保持不变。
+- **核心学习页**：学习概览副标题改为本地日期，焦点卡保留 1 层无描边柔和叠卡（12px 圆角、`translateY(6px) scaleX(0.975)`），大数字使用 34px `ui-rounded` + `tabular-nums`，按钮改为 8px 圆角 38px 高度主按钮，阅读与今日复习合并为统一的 10px 圆角「今日」分组卡片。复习页精简顶栏计数与细进度线，将次要操作收进 `…` 菜单（同时在完成页提供撤销上次评分），卡片 12px 圆角，评分栏升级为半透明吸底的 Apple 分段评分条（8px 外框、6px 分段与段间发丝分隔线）。设置页采用灰底 10px 白卡 inset-grouped 布局与带细竖线分隔的平铺分类侧栏；插件目录采用 8px 方圆角图标与 6px 紧凑操作按钮；卡片搜索框采用无描边填充工具栏样式，阅读分隔条默认显示 1px 细线并在悬停时高亮。
 - **统一减少动态效果出口**：新增 `src/motion.ts` 的 `prefersReducedMotion()`，同时检查系统 `prefers-reduced-motion: reduce` 与应用内 `data-reduce-motion` 属性；修复 `OverviewPage.vue` 中 WAAPI 动画忽略应用内减少动态效果设置的缺陷，CSS 侧统一通过 `--motion-scale: 0` 归零过渡与入场动画。

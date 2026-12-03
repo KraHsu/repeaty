@@ -65,8 +65,8 @@ test('card previews use stacked sections and consistent icon actions while toolb
     )
     expect(layout.actions).toHaveLength(3)
     for (const action of layout.actions) {
-      expect(action.width).toBe(44 * scale)
-      expect(action.height).toBe(44 * scale)
+      expect(action.width).toBe(32 * scale)
+      expect(action.height).toBe(32 * scale)
       expect(action.y).toBe(layout.actions[0]!.y)
       expect(action.text).toBe('')
       expect(action.label).toBeTruthy()

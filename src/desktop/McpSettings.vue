@@ -196,19 +196,19 @@ async function copy() {
 
 <style scoped>
 .mcp-settings {
-  margin-top: 1.5rem;
+  margin-top: 0;
 }
 .mcp-state {
-  font-size: var(--font-size-meta);
+  font-size: var(--font-size-caption);
   color: var(--muted);
-  padding: 0.25rem 0.6rem;
-  border-radius: 6px;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-xs);
   background: var(--sage);
 }
 .mcp-config-target {
   overflow-wrap: anywhere;
 }
 .form-field {
-  margin-top: 1.25rem;
+  margin-top: 0.875rem;
 }
 </style>

@@ -219,7 +219,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
       .locator('h4')
       .first()
       .evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
-  ).toBeGreaterThanOrEqual(16)
+  ).toBeGreaterThanOrEqual(15)
   await list.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('source-excerpts-zh.png'), fullPage: true })
   await setInterfaceLanguage(page, 'en')

@@ -255,14 +255,14 @@ onBeforeUnmount(() => {
         :aria-expanded="!collapsed"
         aria-controls="primary-navigation"
         @click="$emit('toggle')"
-        ><PanelLeft :size="20"
+        ><PanelLeft :size="17"
       /></UiButton>
       <a
         href="#"
         class="brand"
         :aria-label="t('Repeaty 首页')"
         @click.prevent="navigate('overview')"
-        ><span class="brand-mark"><Repeat2 :size="24" :stroke-width="2.4" /></span
+        ><span class="brand-mark"><Repeat2 :size="18" :stroke-width="2.4" /></span
         ><span class="brand-name">repeaty<span class="brand-dot">.</span></span></a
       >
     </div>
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
               aria-hidden="true"
               ><PluginNavigationIcon :component="item.icon"
             /></span>
-            <component :is="itemIcon(item)" v-else :size="19" aria-hidden="true" />
+            <component :is="itemIcon(item)" v-else :size="16" aria-hidden="true" />
             <span class="nav-label">{{ t(item.label) }}</span>
             <span
               v-if="item.id === 'workspace' && workspacePendingCount"

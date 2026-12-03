@@ -130,7 +130,14 @@ const modalContent = computed(() => ({
   >
     <template #content>
       <div ref="panel" class="app-modal-panel" :class="{ 'app-modal-panel-wide': wide }">
-        <UCard class="modal-content" :ui="{ body: 'app-modal-body' }">
+        <UCard
+          class="modal-content"
+          :ui="{
+            header: 'px-5 py-3.5',
+            body: 'app-modal-body px-5 py-4',
+            footer: 'px-5 py-3.5',
+          }"
+        >
           <template #header>
             <header class="modal-header">
               <h2 :id="titleId">{{ title }}</h2>

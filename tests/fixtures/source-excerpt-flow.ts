@@ -78,7 +78,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
     await dialog
       .getByLabel('摘录标题')
       .evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
-  ).toBeGreaterThanOrEqual(16)
+  ).toBeGreaterThanOrEqual(14)
   await page.screenshot({ path: info.outputPath('excerpt-save-zh.png'), fullPage: true })
   // Submit by keyboard; saving an excerpt needs no card group.
   await dialog.getByLabel('摘录标题').press('Enter')

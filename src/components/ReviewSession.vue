@@ -730,7 +730,7 @@ onUnmounted(() => {
       <div v-if="!revealed" class="reveal-action">
         <UiButton
           variant="primary"
-          class="button primary b-reveal-button min-h-12 justify-center gap-3 rounded-full px-8"
+          class="button primary b-reveal-button min-h-[2.375rem] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
           :disabled="questionState.busy"
           @click="revealed = true"
         >
@@ -768,7 +768,7 @@ onUnmounted(() => {
             v-for="item in grades"
             :key="item.value"
             :class="[
-              'grade-button p-3.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
+              'grade-button px-3 py-2.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
               item.class,
             ]"
             :disabled="

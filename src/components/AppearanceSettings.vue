@@ -291,29 +291,30 @@ function importPalette() {
 <style scoped>
 .appearance-settings {
   display: grid;
-  gap: 1.5rem;
+  gap: 1.25rem;
   min-width: 0;
 }
 .appearance-reading-preview {
-  padding: 1.25rem;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--app-radius);
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
   font-size: var(--font-size-reading);
   max-width: min(100%, var(--reading-width));
   overflow-wrap: anywhere;
 }
 .appearance-reading-preview h3 {
-  font-size: 1.15em;
+  font-size: 1.1em;
   margin: 0 0 var(--reading-paragraph-spacing);
 }
 .appearance-palette-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-  gap: 0.75rem 1.5rem;
+  gap: 0.5rem 1.25rem;
 }
 .appearance-color-row {
   display: flex;
-  gap: 0.75rem;
+  gap: 0.625rem;
   align-items: center;
   min-width: 0;
 }
@@ -322,10 +323,11 @@ function importPalette() {
   min-width: 0;
 }
 .appearance-swatch {
-  width: 1.75rem;
-  height: 1.75rem;
-  border: 1px solid var(--ui-border);
-  border-radius: 50%;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  border-radius: var(--radius-sm);
   flex-shrink: 0;
 }
 .appearance-favorite-save,
@@ -333,7 +335,7 @@ function importPalette() {
   display: flex;
   align-items: end;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.625rem;
 }
 .appearance-favorite-save > :first-child {
   flex: 1;

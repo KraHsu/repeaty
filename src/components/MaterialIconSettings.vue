@@ -159,9 +159,10 @@ function update(key: keyof MaterialIcon, value: SettingValue) {
 .material-icon-preview {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--app-radius);
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: 8px;
+  background: var(--app-surface-subtle);
 }
 </style>

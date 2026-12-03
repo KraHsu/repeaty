@@ -140,7 +140,7 @@ function addToFocused() {
         <div class="b-focus-primary">
           <UiButton
             variant="primary"
-            class="b-start-review min-h-12 justify-center gap-4 rounded-full px-8 whitespace-nowrap"
+            class="b-start-review min-h-[2.375rem] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
             :disabled="busy"
             @click="focusedState.total ? reviewFocused() : addToFocused()"
           >
@@ -150,7 +150,7 @@ function addToFocused() {
                 : focusedState.total
                   ? t('查看复习安排')
                   : t('添加卡片')
-            }}<ArrowRight :size="19" />
+            }}<ArrowRight :size="16" />
           </UiButton>
         </div>
         <UiButton
@@ -178,7 +178,7 @@ function addToFocused() {
           v-for="deck in library.decks"
           :key="deck.id"
           variant="ghost"
-          class="b-deck-tile items-stretch gap-0 rounded-[var(--radius-md)] p-5 whitespace-normal"
+          class="b-deck-tile items-stretch gap-0 rounded-[var(--radius-md)] p-4 whitespace-normal"
           :class="{ selected: focusedDeck?.id === deck.id }"
           :aria-pressed="focusedDeck?.id === deck.id"
           :aria-label="t('选择卡组 {p0}', { p0: deck.name })"

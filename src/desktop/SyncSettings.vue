@@ -654,7 +654,7 @@ function fieldLabel(field: string) {
 <style scoped>
 .sync-settings {
   display: grid;
-  gap: 1.75rem;
+  gap: 1.25rem;
   min-width: 0;
 }
 .sync-actions,
@@ -662,7 +662,7 @@ function fieldLabel(field: string) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.625rem;
 }
 .sync-status-row {
   justify-content: space-between;
@@ -704,8 +704,8 @@ function fieldLabel(field: string) {
 }
 .sync-setup-fields {
   display: grid;
-  gap: 1.5rem;
-  padding-top: 1rem;
+  gap: 1rem;
+  padding-top: 0.75rem;
 }
 .sync-chevron-open {
   transform: rotate(180deg);
@@ -731,8 +731,8 @@ function fieldLabel(field: string) {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 1rem;
-  padding-block: 1rem;
+  gap: 0.75rem;
+  padding-block: 0.625rem;
   border-bottom: 1px solid var(--app-soft-line);
 }
 .sync-entry {

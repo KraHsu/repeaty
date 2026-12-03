@@ -168,7 +168,7 @@ export async function pageHeaderFlow(
         expect(metrics.gap).toBe(8 * scale)
         expect(metrics.buttonCount).toBeGreaterThan(0)
         expect(metrics.buttonsContained).toBe(true)
-        expect(metrics.minButtonHeight).toBeGreaterThanOrEqual(44 * scale)
+        expect(metrics.minButtonHeight).toBeGreaterThanOrEqual(32 * scale)
       } else {
         // Pages without global actions use the full header width, without a phantom grid column.
         expect(metrics.copyRightInset).toBeLessThanOrEqual(1)

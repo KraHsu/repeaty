@@ -211,7 +211,7 @@ export function appearanceVariables(
     '--ui-text-toned': `color-mix(in srgb, ${palette.text} 86%, ${palette.surface})`,
     '--ui-text-dimmed': value.strongContrast
       ? palette.text
-      : `color-mix(in srgb, ${palette.text} 66%, ${palette.surface})`,
+      : `color-mix(in srgb, ${palette.text} 69%, ${palette.surface})`,
     '--ui-text-inverted': readableInk(palette.accent),
     '--ui-bg': palette.surface,
     '--ui-bg-muted': palette.canvas,

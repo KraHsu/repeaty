@@ -41,8 +41,9 @@ useEventListener(window, 'beforeunload', beforeUnload)
   gap: 0.75rem;
   padding: 0.85rem 1.25rem;
   margin: 1rem 2.5rem 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
   background: var(--app-surface-subtle);
   font-size: var(--font-size-meta);
 }

@@ -77,7 +77,7 @@ export async function readingIntervalFlow(
     await dialog
       .locator('.source-interval-summary')
       .evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
-  ).toBeGreaterThanOrEqual(16)
+  ).toBeGreaterThanOrEqual(15)
   await page.screenshot({
     path: info.outputPath('reading-interval-zh.png'),
     fullPage: true,
