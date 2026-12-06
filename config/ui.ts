@@ -1,13 +1,16 @@
 /** Shared by every edition; Nuxt UI owns control, focus and interaction styling. */
 export const ui = {
-  colors: { primary: 'sage', neutral: 'stone' },
+  colors: { primary: 'sage', neutral: 'zinc' },
   button: {
     slots: {
-      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] text-sm cursor-pointer',
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] text-sm cursor-pointer transition-colors duration-200 ease-out',
     },
   },
   input: {
-    slots: { root: 'w-full', base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)]' },
+    slots: {
+      root: 'w-full',
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+    },
     variants: { size: { md: { base: 'text-sm' } } },
   },
   formField: {
@@ -18,24 +21,34 @@ export const ui = {
       error: 'text-xs',
     },
   },
-  alert: { slots: { root: 'rounded-[8px] px-3.5 py-2.5', description: 'text-xs' } },
-  card: { slots: { root: 'rounded-[var(--radius-md)]' } },
+  alert: {
+    slots: {
+      root: 'rounded-[var(--radius-md)] border border-[var(--ui-border)] px-3.5 py-2.5',
+      description: 'text-xs',
+    },
+  },
+  card: { slots: { root: 'rounded-[var(--radius-lg)]' } },
   badge: { slots: { base: 'rounded-[var(--radius-xs)]' } },
-  checkbox: { slots: { base: 'rounded-[var(--radius-xs)]' } },
+  checkbox: {
+    slots: { base: 'rounded-[var(--radius-xs)] transition-colors duration-200 ease-out' },
+  },
   switch: {
     defaultVariants: { size: 'sm' },
-    slots: { thumb: 'shadow-xs' },
+    slots: {
+      base: 'rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      thumb: 'rounded-[var(--radius-xs)] shadow-none',
+    },
   },
   tabs: {
     slots: {
-      list: 'rounded-[8px] p-[3px]',
-      trigger: 'rounded-[var(--radius-sm)]',
+      list: 'rounded-[var(--radius-md)] p-[3px]',
+      trigger: 'rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
       indicator: 'rounded-[var(--radius-sm)]',
     },
     variants: {
       variant: {
         pill: {
-          list: 'rounded-[8px]',
+          list: 'rounded-[var(--radius-md)]',
           trigger: 'before:rounded-[var(--radius-sm)]',
           indicator: 'rounded-[var(--radius-sm)]',
         },
@@ -43,31 +56,47 @@ export const ui = {
     },
   },
   textarea: {
-    slots: { root: 'w-full', base: 'rounded-[var(--radius-sm)] leading-relaxed' },
+    slots: {
+      root: 'w-full',
+      base: 'rounded-[var(--radius-sm)] leading-relaxed transition-colors duration-200 ease-out',
+    },
     variants: { size: { md: { base: 'text-sm' } } },
   },
   select: {
     slots: {
-      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] cursor-pointer',
-      content: 'z-[1200] rounded-[var(--radius-md)]',
-      item: 'before:rounded-[var(--radius-xs)]',
+      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-200 ease-out',
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+      item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
   },
   selectMenu: {
     slots: {
-      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)]',
-      content: 'z-[1200] rounded-[var(--radius-md)]',
-      item: 'before:rounded-[var(--radius-xs)]',
+      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+      item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
   },
   dropdownMenu: {
     slots: {
-      content: 'z-[1200] rounded-[var(--radius-md)]',
-      item: 'before:rounded-[var(--radius-sm)]',
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+      item: 'before:rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
     },
   },
-  tooltip: { slots: { content: 'z-[1300] rounded-[var(--radius-sm)]' } },
-  popover: { slots: { content: 'z-[1200] rounded-[var(--radius-md)]' } },
+  tooltip: {
+    slots: {
+      content:
+        'z-[1300] rounded-[var(--radius-sm)] border border-[var(--ui-border-accented)] shadow-none',
+    },
+  },
+  popover: {
+    slots: {
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+    },
+  },
 } as const

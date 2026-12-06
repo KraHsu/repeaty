@@ -22,20 +22,20 @@ export const paletteSchema = z.object({
 export const defaultPalettes = {
   light: {
     accent: '#34674d',
-    text: '#1d201e',
-    canvas: '#f4f5f4',
+    text: '#1c1c1e',
+    canvas: '#f2f2f5',
     surface: '#ffffff',
-    sidebar: '#eef0ef',
+    sidebar: '#ececef',
     selection: '#cde0d4',
     highlight: '#f7eac0',
     cloze: '#34674d',
   },
   dark: {
     accent: '#5fbf86',
-    text: '#f2f4f3',
-    canvas: '#181a19',
-    surface: '#262927',
-    sidebar: '#202321',
+    text: '#f2f2f2',
+    canvas: '#2c2c2e',
+    surface: '#3a3a3c',
+    sidebar: '#1c1c1e',
     selection: '#355241',
     highlight: '#5e4e27',
     cloze: '#5fbf86',
@@ -194,6 +194,10 @@ export function appearanceVariables(
   dark: boolean,
 ): Record<string, string> {
   const palette = dark ? value.dark : value.light
+  const defaultBorder = !value.strongContrast && value.dividerStrength === 14
+  const borderBase = dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(28, 28, 30, 0.1)'
+  const borderMuted = dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(28, 28, 30, 0.08)'
+  const borderAccented = dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(28, 28, 30, 0.12)'
   const vars: Record<string, string> = {
     '--reading-font': value.readingFont ? `${value.readingFont}, var(--font-ui)` : 'var(--font-ui)',
     '--font-size-reading': `${value.readingSize / 16}rem`,
@@ -203,41 +207,71 @@ export function appearanceVariables(
     '--navigation-scale': String(value.navigationScale / 100),
     '--list-scale': String(value.listScale / 100),
     '--ui-primary': palette.accent,
-    '--ui-text': palette.text,
-    '--ui-text-highlighted': palette.text,
+    '--ui-text':
+      dark && palette.text === defaultPalettes.dark.text
+        ? 'rgba(255, 255, 255, 0.95)'
+        : palette.text,
+    '--ui-text-highlighted':
+      dark && palette.text === defaultPalettes.dark.text
+        ? 'rgba(255, 255, 255, 0.95)'
+        : palette.text,
     '--ui-text-muted': value.strongContrast
       ? palette.text
-      : `color-mix(in srgb, ${palette.text} 70%, ${palette.surface})`,
-    '--ui-text-toned': `color-mix(in srgb, ${palette.text} 86%, ${palette.surface})`,
+      : dark
+        ? `color-mix(in srgb, ${palette.text} 70%, transparent)`
+        : `color-mix(in srgb, ${palette.text} 70%, ${palette.surface})`,
+    '--ui-text-toned': dark
+      ? `color-mix(in srgb, ${palette.text} 82%, transparent)`
+      : `color-mix(in srgb, ${palette.text} 82%, ${palette.surface})`,
     '--ui-text-dimmed': value.strongContrast
       ? palette.text
-      : `color-mix(in srgb, ${palette.text} 69%, ${palette.surface})`,
+      : dark
+        ? `color-mix(in srgb, ${palette.text} 42%, transparent)`
+        : `color-mix(in srgb, ${palette.text} 48%, ${palette.surface})`,
     '--ui-text-inverted': readableInk(palette.accent),
     '--ui-bg': palette.surface,
     '--ui-bg-muted': palette.canvas,
     '--ui-bg-elevated': palette.sidebar,
-    '--ui-bg-accented': `color-mix(in srgb, ${palette.accent} 13%, ${palette.surface})`,
+    '--ui-bg-accented': dark
+      ? 'rgba(255, 255, 255, 0.1)'
+      : `color-mix(in srgb, ${palette.text} 8%, ${palette.surface})`,
     '--app-canvas': palette.canvas,
+    '--app-panel-mid': palette.canvas,
     '--app-rail': palette.sidebar,
-    '--app-surface-subtle': `color-mix(in srgb, ${palette.canvas} 45%, ${palette.surface})`,
-    '--app-fill-subtle': `color-mix(in srgb, ${palette.text} ${dark ? 7 : 5}%, transparent)`,
-    '--app-fill-hover': `color-mix(in srgb, ${palette.text} ${dark ? 11 : 8}%, transparent)`,
-    '--app-accent-tint': `color-mix(in srgb, ${palette.accent} ${dark ? 15 : 13}%, transparent)`,
-    '--app-nav-ink': palette.accent,
-    '--app-nav-active': `color-mix(in srgb, ${palette.accent} 14%, ${palette.sidebar})`,
-    '--app-nav-hover': `color-mix(in srgb, ${palette.text} 6%, ${palette.sidebar})`,
-    '--app-selected': `color-mix(in srgb, ${palette.accent} 13%, ${palette.surface})`,
+    '--app-rail-vibrancy': `color-mix(in srgb, ${palette.sidebar} ${dark ? 80 : 82}%, transparent)`,
+    '--app-surface-subtle': dark
+      ? palette.surface
+      : `color-mix(in srgb, ${palette.canvas} 45%, ${palette.surface})`,
+    '--app-fill-subtle': dark
+      ? 'rgba(255, 255, 255, 0.05)'
+      : `color-mix(in srgb, ${palette.text} 5%, transparent)`,
+    '--app-fill-hover': dark
+      ? 'rgba(255, 255, 255, 0.08)'
+      : `color-mix(in srgb, ${palette.text} 8%, transparent)`,
+    '--app-accent-tint': `color-mix(in srgb, ${palette.accent} ${dark ? 14 : 12}%, transparent)`,
+    '--app-nav-ink': dark ? 'rgba(255, 255, 255, 0.95)' : 'rgba(28, 28, 30, 0.95)',
+    '--app-nav-active': dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(28, 28, 30, 0.1)',
+    '--app-nav-hover': dark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(28, 28, 30, 0.06)',
+    '--app-focus-border': dark ? 'rgba(255, 255, 255, 0.25)' : 'rgba(28, 28, 30, 0.25)',
+    '--app-selected': dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(28, 28, 30, 0.09)',
     '--app-soft-line': 'var(--ui-border-muted)',
     '--app-table-heading': 'transparent',
-    '--app-stack-near': `color-mix(in srgb, ${palette.text} ${dark ? 7 : 4.5}%, ${palette.surface})`,
-    '--app-stack-far': `color-mix(in srgb, ${palette.text} ${dark ? 10 : 7}%, ${palette.surface})`,
-    '--app-code-bg': palette.canvas,
-    '--scrollbar-track': palette.canvas,
-    '--scrollbar-thumb': `color-mix(in srgb, ${palette.text} 24%, ${palette.canvas})`,
-    '--scrollbar-thumb-hover': `color-mix(in srgb, ${palette.text} 38%, ${palette.canvas})`,
-    '--scrollbar-thumb-active': `color-mix(in srgb, ${palette.text} 52%, ${palette.canvas})`,
-    '--ui-border': `color-mix(in srgb, ${palette.text} ${value.strongContrast ? 65 : value.dividerStrength}%, ${palette.surface})`,
-    '--ui-border-muted': `color-mix(in srgb, ${palette.text} ${value.strongContrast ? 55 : Math.max(6, Math.round(value.dividerStrength * 0.6))}%, ${palette.surface})`,
+    '--app-stack-near': palette.canvas,
+    '--app-stack-far': palette.sidebar,
+    '--app-code-bg': palette.sidebar,
+    '--scrollbar-track': palette.sidebar,
+    '--scrollbar-thumb': `color-mix(in srgb, ${palette.text} ${dark ? 18 : 22}%, transparent)`,
+    '--scrollbar-thumb-hover': `color-mix(in srgb, ${palette.text} ${dark ? 28 : 36}%, transparent)`,
+    '--scrollbar-thumb-active': `color-mix(in srgb, ${palette.text} ${dark ? 40 : 50}%, transparent)`,
+    '--ui-border': defaultBorder
+      ? borderBase
+      : `color-mix(in srgb, ${palette.text} ${value.strongContrast ? 65 : value.dividerStrength}%, ${palette.surface})`,
+    '--ui-border-muted': defaultBorder
+      ? borderMuted
+      : `color-mix(in srgb, ${palette.text} ${value.strongContrast ? 55 : Math.max(6, Math.round(value.dividerStrength * 0.6))}%, ${palette.surface})`,
+    '--ui-border-accented': defaultBorder
+      ? borderAccented
+      : `color-mix(in srgb, ${palette.text} ${value.strongContrast ? 75 : Math.min(24, Math.round(value.dividerStrength * 1.15))}%, ${palette.surface})`,
     '--app-selection': palette.selection,
     '--reading-highlight': palette.highlight,
     '--reading-cloze': palette.cloze,

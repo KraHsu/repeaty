@@ -43,6 +43,7 @@
   h1,
   h2,
   h3 {
+    font-family: var(--font-heading);
     font-weight: var(--font-weight-semibold);
     line-height: var(--line-height-heading);
   }
@@ -80,7 +81,7 @@
         background: var(--scrollbar-thumb);
         background-clip: padding-box;
         border: 2px solid transparent;
-        border-radius: 999px;
+        border-radius: var(--radius-lg);
         min-height: 32px;
       }
       ::-webkit-scrollbar-thumb:hover {
@@ -314,7 +315,7 @@
     height: 7px;
     padding: 0;
     font-size: 0;
-    border-radius: 50%;
+    border-radius: var(--radius-xs);
     background: var(--green);
   }
   .sidebar-collapsed .brand-name,
@@ -524,7 +525,7 @@
     align-items: center;
     gap: 18px;
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     padding: 28px 24px;
@@ -736,7 +737,7 @@
     display: flex;
     align-items: center;
     gap: 20px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     background: var(--paper);
     padding: 24px 26px;
     border-radius: var(--radius-md);
@@ -762,7 +763,7 @@
   }
   .backup-card {
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     padding: 24px;
@@ -902,7 +903,7 @@
   .flashcard {
     position: relative;
     padding: 28px 36px 28px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     box-shadow: var(--shadow-card);
     background: var(--paper);
     border-radius: var(--radius-lg);
@@ -1018,7 +1019,8 @@
     width: 74px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--ui-border);
     background: var(--sage);
     color: var(--green);
     margin-bottom: 7px;
@@ -1500,7 +1502,7 @@
     list-style: none;
     padding: 0;
     margin-top: 16px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     background: var(--paper);
@@ -1776,7 +1778,7 @@
   }
   .transfer-status {
     padding: 16px 18px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -2186,7 +2188,7 @@
     gap: 1.25rem;
     margin-bottom: 1.5rem;
     padding: 1.25rem 1.5rem;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
