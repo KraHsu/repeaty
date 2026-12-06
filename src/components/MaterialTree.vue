@@ -542,7 +542,7 @@ async function drop(row?: Row) {
   min-width: 9rem;
   padding: 0.4rem;
   background: var(--paper);
-  border: 0;
+  border: 1px solid var(--ui-border-accented);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
   display: grid;

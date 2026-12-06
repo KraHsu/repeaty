@@ -296,4 +296,14 @@ SDK 1.7.0 新增 `registerPage()` 与 `registerWidget()`；纯页面或组件插
 - **精密桌面控件与指针密度**：`config/ui.ts` 与 `src/styles/controls.css` 在桌面精细指针下采用 macOS 控件尺度（标准按钮/输入/选择 32px 高、6px 圆角；首页主按钮 38px 高、8px 圆角；侧栏 56px 收起宽度、32px 行高、16px 图标；设置分类 30px 行高、13px 文字；设置分组白卡 10px 圆角、40px 字段行高、16px 内嵌发丝分割线；插件列表 48px 行高、8px 方圆角图标、6px 安装按钮），触控指针（`@media (pointer: coarse)`）保持 ≥44px 点击区与按压缩放反馈；精细指针去除按压 `scale(.98)`。
 - **壳层、导航与弹窗**：顶栏收紧至 40px 高度，移除重复的 `Repeaty ›` 面包屑，撤销/重做改为纯图标按钮并保留 `aria-label`、`title` 与 `aria-keyshortcuts`。主侧栏采用 Source List 分组标题、56px 收起宽度、纯 tint + 强调色选中（移除重复左侧绿条）及右对齐中性胶囊角标。`AppModal` 使用 200ms `opacity + scale(.97 -> 1)` 柔和入场、中性遮罩与 12px 圆角，原有按下/松开外部关闭、忙碌锁、组合输入保护与焦点归还保持不变。
 - **核心学习页**：学习概览副标题改为本地日期，焦点卡保留 1 层无描边柔和叠卡（12px 圆角、`translateY(6px) scaleX(0.975)`），大数字使用 34px `ui-rounded` + `tabular-nums`，按钮改为 8px 圆角 38px 高度主按钮，阅读与今日复习合并为统一的 10px 圆角「今日」分组卡片。复习页精简顶栏计数与细进度线，将次要操作收进 `…` 菜单（同时在完成页提供撤销上次评分），卡片 12px 圆角，评分栏升级为半透明吸底的 Apple 分段评分条（8px 外框、6px 分段与段间发丝分隔线）。设置页采用灰底 10px 白卡 inset-grouped 布局与带细竖线分隔的平铺分类侧栏；插件目录采用 8px 方圆角图标与 6px 紧凑操作按钮；卡片搜索框采用无描边填充工具栏样式，阅读分隔条默认显示 1px 细线并在悬停时高亮。
-- **统一减少动态效果出口**：新增 `src/motion.ts` 的 `prefersReducedMotion()`，同时检查系统 `prefers-reduced-motion: reduce` 与应用内 `data-reduce-motion` 属性；修复 `OverviewPage.vue` 中 WAAPI 动画忽略应用内减少动态效果设置的缺陷，CSS 侧统一通过 `--motion-scale: 0` 归零过渡与入场动画。
+- **统一减少动态效果出口**：新增 `src/motion.ts` 的 `prefersReducedMotion()`，同时检查系统 `prefers-reduced-motion: reduce` 与应用内 `data-reduce-motion` 属性；CSS 侧统一通过 `--motion-scale: 0` 归零过渡。
+
+## macOS Vibrancy 视觉收敛
+
+在保留绿色品牌主色、Nuxt UI 4 与外置插件 SDK 兼容、桌面自绘标题栏与 Win11 Snap 协议的前提下，收敛为克制的 macOS Vibrancy 设计规范：
+
+- **三层灰度纵深体系**：深色模式严格采用 `#1c1c1e`（最深层：半透明 `80%` + `backdrop-filter: blur(24px)` 侧栏与标题栏、代码块）、`#2c2c2e`（中层：主画布及设置分类、插件目录、材料列表、工作目录文件列表等中栏面板）、`#3a3a3c`（表面层：卡片、复习面板、阅读器、弹窗与设置分组）；浅色模式采用对应三层中性灰 `#ececef` / `#f2f2f5` / `#ffffff`。文字在深色下使用 `white/95`（主文）、`white/70`（次要）、`white/40`（弱化说明）。
+- **无渐变、微弱投影与全 1px 细边框**：全仓零渐变、零发光、阴影严格 ≤ `2px`（`0 1px 2px`），所有面板、卡片、弹窗、输入框与次按钮均以 `1px` 细边框分隔（深色 `white/8`–`white/12`，聚焦态 `white/25` 或主色聚焦环）。
+- **克制圆角上限**：圆角梯度统一为 `4 / 6 / 8 / 12px`（最大 `rounded-xl`，全仓不使用 `rounded-3xl` 或 `rounded-full`）。
+- **出版级排版层级**：标题采用衬线体（`Georgia, "Times New Roman", serif` 含中文衬线回退），正文与控件采用系统无衬线体（`-apple-system, BlinkMacSystemFont, sans-serif`），代码与路径采用等宽体（`SF Mono, Menlo, monospace`）。
+- **静态克制的交互反馈**：移除所有装饰性入场关键帧、悬浮抬升与缩放位移；交互过渡统一为仅颜色变化的 `200ms ease-out`（悬停 `white/5`–`white/8`，激活导航 `white/10` + `white/95`）。

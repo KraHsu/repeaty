@@ -295,7 +295,7 @@ const syntax = [
 .search-tools-panel {
   margin-top: 0.75rem;
   padding: 1.25rem 1.5rem 1.5rem;
-  border: 0;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   background: var(--paper);
   box-shadow: var(--shadow-card);
@@ -413,22 +413,6 @@ const syntax = [
 }
 .search-syntax-list dd {
   color: var(--muted);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .search-tools-bar {
-    animation: search-tools-enter var(--motion-base) var(--ease-standard);
-  }
-  .search-tools-panel {
-    animation: search-tools-enter var(--motion-base) var(--ease-standard);
-  }
-}
-@keyframes search-tools-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 @container (max-width: 40rem) {
   .search-study-form {

@@ -42,13 +42,14 @@ async function typography(page: Page) {
     'font-size',
     '13px',
   )
-  const family = await page
+  const headingFamily = await page
+    .getByRole('heading', { name: '设置', exact: true })
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(headingFamily).toMatch(/Georgia|serif/i)
+  const controlFamily = await page
     .getByRole('combobox', { name: '界面语言', exact: true })
     .evaluate((el) => getComputedStyle(el).fontFamily)
-  await expect(page.getByRole('heading', { name: '设置', exact: true })).toHaveCSS(
-    'font-family',
-    family,
-  )
+  expect(controlFamily).toMatch(/sans-serif|-apple-system|BlinkMacSystemFont/i)
 }
 
 test('settings shares typography roles, visible hover feedback and a responsive layout', async ({

@@ -211,36 +211,10 @@ dialog:modal {
   flex-direction: column;
   max-height: inherit;
   overflow: hidden;
-  border: 0;
+  border: 1px solid var(--ui-border-accented);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   --tw-ring-shadow: 0 0 #0000;
-}
-@keyframes app-modal-enter {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@keyframes app-modal-overlay-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .app-modal-overlay {
-    animation: app-modal-overlay-enter var(--motion-base) var(--ease-standard) both;
-  }
-  .app-modal-panel {
-    animation: app-modal-enter var(--motion-base) var(--ease-standard) both;
-  }
 }
 .app-modal-panel .modal-content > [data-slot='header'],
 .app-modal-panel .modal-content > [data-slot='footer'] {

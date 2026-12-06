@@ -11,7 +11,7 @@
     font-variant-numeric: tabular-nums;
   }
   .cards-page .card-table-wrap {
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -98,12 +98,12 @@
       padding: 0.625rem 0.625rem;
     }
     .cards-page .card-table tbody tr .row-actions {
-      opacity: 0.72;
-      transition: opacity var(--motion-fast) var(--ease-standard);
+      color: var(--ui-text-muted);
+      transition: color var(--motion-base) ease-out;
     }
     .cards-page .card-table tbody tr:hover .row-actions,
     .cards-page .card-table tbody tr:focus-within .row-actions {
-      opacity: 1;
+      color: var(--ui-text);
     }
   }
 
@@ -114,7 +114,7 @@
     padding: 1.125rem 1.25rem;
     color: var(--ui-text);
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
   }
@@ -179,7 +179,7 @@
   .data-page .backup-card {
     min-width: 0;
     padding: 1.25rem;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -223,7 +223,7 @@
     margin-bottom: 0.625rem;
   }
   .data-page .snapshot-list {
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     overflow: hidden;

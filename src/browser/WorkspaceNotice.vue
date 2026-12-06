@@ -41,10 +41,10 @@ useEventListener(window, 'beforeunload', beforeUnload)
   gap: 0.75rem;
   padding: 0.85rem 1.25rem;
   margin: 1rem 2.5rem 0;
-  border: 0;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
-  background: var(--app-surface-subtle);
+  background: var(--paper);
   font-size: var(--font-size-meta);
 }
 .workspace-trial-notice > svg {

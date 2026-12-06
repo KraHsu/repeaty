@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { UiButton, UiCollapsible } from '../../components/ui'
 import AppPage from '../../components/AppPage.vue'
 import PluginWidgetSlot from '../../components/PluginWidgetSlot.vue'
 import { locale, t } from '../../i18n'
 import { ArrowRight, BookOpen, Check, ChevronDown, Ellipsis, Layers, Plus } from '@lucide/vue'
-import { prefersReducedMotion } from '../../motion'
 import { useApplication } from '../context'
 import '../../styles/review-deck.css'
 
@@ -48,9 +47,6 @@ const focusedDeck = computed(
     library.value.decks.find((deck) => deck.id === selectedDeck.value) ?? library.value.decks[0],
 )
 const focusedState = computed(() => focusedDeck.value && deckStates.value.get(focusedDeck.value.id))
-const focusStage = ref<HTMLElement>()
-let selectionAnimation: Animation | undefined
-onBeforeUnmount(() => selectionAnimation?.cancel())
 watch(
   focusedDeck,
   (deck) => {
@@ -60,16 +56,6 @@ watch(
 )
 function focusDeck(id: string) {
   selectedDeck.value = id
-  selectionAnimation?.cancel()
-  if (!prefersReducedMotion()) {
-    selectionAnimation = focusStage.value?.animate(
-      [
-        { opacity: 0.65, transform: 'translateY(6px)' },
-        { opacity: 1, transform: 'translateY(0)' },
-      ],
-      { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
-    )
-  }
 }
 function reviewFocused() {
   if (!focusedDeck.value) return
@@ -90,12 +76,7 @@ function addToFocused() {
       </UiButton>
     </template>
 
-    <section
-      v-if="focusedDeck && focusedState"
-      ref="focusStage"
-      class="b-focus-stage"
-      :aria-label="t('当前卡组')"
-    >
+    <section v-if="focusedDeck && focusedState" class="b-focus-stage" :aria-label="t('当前卡组')">
       <div class="b-stack-layer b-stack-near" aria-hidden="true" />
       <article class="b-focus-card">
         <div class="b-focus-top">

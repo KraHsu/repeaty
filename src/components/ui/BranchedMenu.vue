@@ -229,11 +229,7 @@ provide(branchedMenuKey, {
   background: var(--app-selected);
   border-radius: var(--radius-sm);
   opacity: 0;
-  transition:
-    transform var(--motion-base) var(--ease-standard),
-    width var(--motion-base) var(--ease-standard),
-    height var(--motion-base) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-base) ease-out;
 }
 .branched-menu__selection[data-on] {
   opacity: 1;
@@ -255,7 +251,7 @@ provide(branchedMenuKey, {
   min-width: 0;
   position: relative;
   border-radius: var(--radius-sm);
-  transition: background-color var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-base) ease-out;
 }
 .branched-menu__row:hover {
   background: var(--app-fill-subtle);
@@ -275,15 +271,16 @@ provide(branchedMenuKey, {
   justify-content: start;
   text-align: start;
   background: transparent;
-  color: var(--ui-text-toned);
+  color: var(--ui-text-muted);
   font: inherit;
+  transition: color var(--motion-base) ease-out;
 }
 .branched-menu button.branched-menu__select:hover,
 .branched-menu__section[data-open] > .branched-menu__row > button {
   color: var(--ui-text);
 }
 .branched-menu button[data-active] {
-  color: var(--ui-primary);
+  color: var(--app-nav-ink);
   font-weight: var(--font-weight-semibold);
 }
 .branched-menu__label {
@@ -311,28 +308,6 @@ provide(branchedMenuKey, {
 }
 .branched-menu__body {
   overflow: hidden;
-}
-.branched-menu__body[data-state='open'] {
-  animation: repeaty-tree-open var(--motion-base) var(--ease-standard);
-}
-.branched-menu__body[data-state='closed'] {
-  animation: repeaty-tree-close var(--motion-base) var(--ease-standard);
-}
-@keyframes repeaty-tree-open {
-  from {
-    height: 0;
-  }
-  to {
-    height: var(--reka-collapsible-content-height);
-  }
-}
-@keyframes repeaty-tree-close {
-  from {
-    height: var(--reka-collapsible-content-height);
-  }
-  to {
-    height: 0;
-  }
 }
 .branched-menu__tree {
   position: relative;

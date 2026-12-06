@@ -325,7 +325,7 @@ p {
 .workspace-progress {
   padding: 1.25rem;
   margin-top: 1.25rem;
-  border: 0;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
   background: var(--paper);
   box-shadow: var(--shadow-card);

@@ -628,7 +628,7 @@ onUnmounted(() => {
       v-if="!mixedCardId"
       class="b-review-progress"
       :ui="{
-        base: 'h-[3px] rounded-full bg-[var(--app-fill-subtle)]',
+        base: 'h-[3px] rounded-[4px] bg-[var(--app-fill-subtle)]',
         indicator:
           'bg-[var(--green)] transition-transform duration-150 ease-out motion-reduce:transition-none',
       }"

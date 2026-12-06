@@ -426,7 +426,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   background: var(--paper);
-  border: 0;
+  border: 1px solid var(--ui-border-accented);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   overflow: hidden;

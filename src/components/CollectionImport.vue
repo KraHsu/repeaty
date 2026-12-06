@@ -626,7 +626,6 @@ defineExpose({ show })
 }
 .collection-text {
   gap: 1rem;
-  animation: collection-appear 160ms ease;
 }
 .collection-field-row {
   display: grid;
@@ -699,16 +698,6 @@ defineExpose({ show })
 .collection-progress {
   margin: 0;
   color: var(--muted);
-}
-@keyframes collection-appear {
-  from {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 @media (max-width: 560px) {
   .collection-footer {

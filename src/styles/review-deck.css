@@ -25,18 +25,9 @@
     flex-shrink: 0;
     isolation: isolate;
   }
-  /* Retain 1 subtle fill-only stack layer (no outline) to preserve B's deck identity. */
+  /* Flat Vibrancy focus stage (no decorative tilted/scaled background stack layers). */
   .b-stack-layer {
-    position: absolute;
-    inset: 0;
-    border: 0;
-    border-radius: var(--radius-lg);
-    pointer-events: none;
-    z-index: -1;
-  }
-  .b-stack-near {
-    transform: translateY(6px) scaleX(0.975);
-    background: var(--app-stack-near);
+    display: none;
   }
   .b-focus-card {
     display: flex;
@@ -44,7 +35,7 @@
     flex-direction: column;
     text-align: center;
     padding: 1.5rem 2rem;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-lg);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -176,20 +167,25 @@
     min-width: 0;
     min-height: 6.5rem;
     padding: 0.875rem 1rem;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
     color: var(--ui-text);
     text-align: left;
     white-space: normal;
+    transition:
+      background-color var(--motion-base) ease-out,
+      border-color var(--motion-base) ease-out;
   }
   .b-deck-grid .b-deck-tile:hover {
-    background: var(--app-surface-subtle);
+    background: color-mix(in srgb, var(--ui-text) 5%, var(--paper));
+    border-color: var(--ui-border-accented);
   }
   .b-deck-grid .b-deck-tile.selected {
-    background: var(--app-selected);
-    box-shadow: inset 0 0 0 2px var(--ui-primary);
+    background: var(--app-nav-active);
+    border-color: var(--ui-primary);
+    box-shadow: none;
   }
   .b-deck-title-row {
     display: flex;
@@ -245,6 +241,7 @@
   }
   .b-today-card {
     background: var(--paper);
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     overflow: hidden;
@@ -411,7 +408,7 @@
     min-height: 14rem;
     padding: 1.75rem 2rem;
     align-items: stretch;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-lg);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -491,7 +488,8 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
     padding: 3px;
-    border-radius: 8px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
   }
@@ -514,11 +512,11 @@
     width: 1px;
     background: var(--app-soft-line);
     pointer-events: none;
-    transition: opacity var(--motion-fast) var(--ease-standard);
+    transition: background-color var(--motion-base) ease-out;
   }
   .b-review-space .grade-button:hover::before,
   .b-review-space .grade-button:hover + .grade-button::before {
-    opacity: 0;
+    background: transparent;
   }
   .b-review-space .grade-button.again {
     --rating-foreground: var(--app-rating-again-fg);
@@ -552,7 +550,7 @@
   .grade-dot {
     width: 0.4375rem;
     height: 0.4375rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-xs);
     background: currentColor;
     flex-shrink: 0;
   }
@@ -585,7 +583,7 @@
     padding: 3rem 2rem;
     margin-top: 1.5rem;
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-card);
   }

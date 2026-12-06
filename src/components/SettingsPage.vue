@@ -222,8 +222,10 @@ watch(
   max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 2rem);
   overflow: auto;
   min-width: 0;
-  padding-inline-end: 0.75rem;
-  border-inline-end: 1px solid var(--app-soft-line);
+  padding: 0.375rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
 }
 .settings-panel {
   min-width: 0;
