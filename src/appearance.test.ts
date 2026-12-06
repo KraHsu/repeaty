@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, expect, it } from 'vitest'
 import { effectScope } from 'vue'
 import {
@@ -137,4 +139,17 @@ it('applies the macOS Vibrancy three-depth gray system and white-opacity hairlin
   expect(vars['--app-nav-active']).toBe('rgba(255, 255, 255, 0.1)')
   expect(vars['--app-nav-ink']).toBe('rgba(255, 255, 255, 0.95)')
   expect(vars['--app-focus-border']).toBe('rgba(255, 255, 255, 0.25)')
+})
+it('bundles IBM Plex Latin WOFF2 faces with local IBM Plex Sans SC fallback and OFL notice', () => {
+  const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8')
+  const fonts = readFileSync(resolve(process.cwd(), 'src/styles/fonts.css'), 'utf8')
+  const license = readFileSync(resolve(process.cwd(), 'public/licenses/ibm-plex.txt'), 'utf8')
+  expect(tokens).toMatch(/--font-heading:\s*'IBM Plex Serif'/)
+  expect(tokens).toMatch(/--font-ui:\s*'IBM Plex Sans',\s*'IBM Plex Sans SC'/)
+  expect(tokens).toMatch(/--font-mono:\s*'IBM Plex Mono'/)
+  expect(fonts).toContain("font-family: 'IBM Plex Sans'")
+  expect(fonts).toContain("font-family: 'IBM Plex Serif'")
+  expect(fonts).toContain("font-family: 'IBM Plex Mono'")
+  expect(fonts).not.toMatch(/https?:\/\//)
+  expect(license).toContain('SIL OPEN FONT LICENSE Version 1.1')
 })

@@ -45,11 +45,13 @@ async function typography(page: Page) {
   const headingFamily = await page
     .getByRole('heading', { name: '设置', exact: true })
     .evaluate((el) => getComputedStyle(el).fontFamily)
-  expect(headingFamily).toMatch(/Georgia|serif/i)
+  expect(headingFamily).toMatch(/IBM Plex Serif/i)
+  expect(headingFamily).toMatch(/serif/i)
   const controlFamily = await page
     .getByRole('combobox', { name: '界面语言', exact: true })
     .evaluate((el) => getComputedStyle(el).fontFamily)
-  expect(controlFamily).toMatch(/sans-serif|-apple-system|BlinkMacSystemFont/i)
+  expect(controlFamily).toMatch(/IBM Plex Sans/i)
+  expect(controlFamily).toMatch(/sans-serif/i)
 }
 
 test('settings shares typography roles, visible hover feedback and a responsive layout', async ({

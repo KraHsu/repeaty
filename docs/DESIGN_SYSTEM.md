@@ -4,7 +4,7 @@
 
 ## 字体层级
 
-系统无衬线字体包含中文回退；代码使用等宽字体。不加载远程字体。所有字号使用 `rem`，跟随默认字号及页面缩放。
+软件本地打包 IBM Plex 英文三件套（`IBM Plex Serif` 标题、`IBM Plex Sans` 正文、`IBM Plex Mono` 代码，`latin` 与 `latin-ext` WOFF2 子集，见 `src/styles/fonts.css` 与 [IBM Plex 版权记录](third-party/ibm-plex.md)），不加载远程字体。中文不打包进应用体积：正文优先调用本机已安装的 `IBM Plex Sans SC`，未安装时回退至各系统原生无衬线（`PingFang SC`、`Microsoft YaHei UI`、`Noto Sans CJK SC`）；标题中文回退至系统宋体（`Songti SC`、`Noto Serif CJK SC`）。所有字号使用 `rem`，跟随默认字号及页面缩放。
 
 | 区域                       | 变量                                          | 默认字号 |
 | -------------------------- | --------------------------------------------- | -------- |
@@ -17,7 +17,7 @@
 | 页面标题                   | `--font-size-page`                            | 24px     |
 | 首页主要统计               | `--font-size-display`                         | 34px     |
 
-品牌单独使用20px；大数字统计使用 `--font-rounded`（`ui-rounded, 'SF Pro Rounded'`）与 `tabular-nums`，Windows 自动回退至 `'Segoe UI Variable Text'`。Markdown 标题、公式和用户内嵌内容保留语义比例。行高为界面1.5、标题1.3、阅读1.75、代码1.6；字重使用400/500/600，大标题与品牌可用700。中文界面不添加正字距。定义见 `src/styles/tokens.css`。新代码引用区域变量，不再增加零散字号；旧的 `--text-*` 别名保留。
+品牌单独使用 20px；大数字统计沿用 `--font-heading`（`IBM Plex Serif`）与 `tabular-nums`。Markdown 标题、公式和用户内嵌内容保留语义比例。行高为界面 1.5、标题 1.3、阅读 1.75、代码 1.6；字重使用 400/500/600，大标题与品牌可用 700。中文界面不添加正字距。定义见 `src/styles/tokens.css`。新代码引用区域变量，不再增加零散字号；旧的 `--text-*` 别名保留。
 
 ## 分区与分割线
 
@@ -305,5 +305,5 @@ SDK 1.7.0 新增 `registerPage()` 与 `registerWidget()`；纯页面或组件插
 - **三层灰度纵深体系**：深色模式严格采用 `#1c1c1e`（最深层：半透明 `80%` + `backdrop-filter: blur(24px)` 侧栏与标题栏、代码块）、`#2c2c2e`（中层：主画布及设置分类、插件目录、材料列表、工作目录文件列表等中栏面板）、`#3a3a3c`（表面层：卡片、复习面板、阅读器、弹窗与设置分组）；浅色模式采用对应三层中性灰 `#ececef` / `#f2f2f5` / `#ffffff`。文字在深色下使用 `white/95`（主文）、`white/70`（次要）、`white/40`（弱化说明）。
 - **无渐变、微弱投影与全 1px 细边框**：全仓零渐变、零发光、阴影严格 ≤ `2px`（`0 1px 2px`），所有面板、卡片、弹窗、输入框与次按钮均以 `1px` 细边框分隔（深色 `white/8`–`white/12`，聚焦态 `white/25` 或主色聚焦环）。
 - **克制圆角上限**：圆角梯度统一为 `4 / 6 / 8 / 12px`（最大 `rounded-xl`，全仓不使用 `rounded-3xl` 或 `rounded-full`）。
-- **出版级排版层级**：标题采用衬线体（`Georgia, "Times New Roman", serif` 含中文衬线回退），正文与控件采用系统无衬线体（`-apple-system, BlinkMacSystemFont, sans-serif`），代码与路径采用等宽体（`SF Mono, Menlo, monospace`）。
+- **出版级排版层级**：标题采用本地打包的衬线体 `IBM Plex Serif`（含 `Georgia` / `Songti SC` / `Noto Serif CJK SC` 回退），正文与控件采用本地打包的无衬线体 `IBM Plex Sans`（中文优先调用本机已安装的 `IBM Plex Sans SC`，未安装时回退至各平台系统字体），代码与路径采用本地打包的等宽体 `IBM Plex Mono`（含 `SF Mono` / `Menlo` / `Consolas` 回退）。
 - **静态克制的交互反馈**：移除所有装饰性入场关键帧、悬浮抬升与缩放位移；交互过渡统一为仅颜色变化的 `200ms ease-out`（悬停 `white/5`–`white/8`，激活导航 `white/10` + `white/95`）。

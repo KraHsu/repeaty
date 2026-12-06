@@ -3,12 +3,15 @@
    Follows macOS Vibrancy three-depth gray, 1px hairline border, max 12px radius,
    serif heading + sans-serif body + monospace code, and colors-only 200ms ease-out transitions. */
 :root {
-  --font-heading: Georgia, 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', serif;
+  --font-heading:
+    'IBM Plex Serif', Georgia, 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', serif;
   --font-ui:
-    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
-    'Noto Sans CJK SC', sans-serif;
+    'IBM Plex Sans', 'IBM Plex Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
   --font-rounded: var(--font-heading);
-  --font-mono: 'SF Mono', Menlo, ui-monospace, Consolas, 'Liberation Mono', monospace;
+  --font-mono:
+    'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
+    'IBM Plex Sans SC', monospace;
   --font-size-caption: 0.75rem;
   --font-size-meta: 0.8125rem;
   --font-size-control: 0.875rem;
