@@ -1,7 +1,7 @@
 import { readonly } from 'vue'
 import { storeToRefs, type Pinia } from 'pinia'
 import { useNotificationStore } from './stores/notifications'
-export type { Notification } from './stores/notifications'
+export type { Notification, NotificationAction, NotifyOptions } from './stores/notifications'
 export function useNotifications(pinia?: Pinia) {
   const store = useNotificationStore(pinia)
   return {

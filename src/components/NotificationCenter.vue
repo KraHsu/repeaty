@@ -1,112 +1,76 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { useEventListener, useMutationObserver, useResizeObserver } from '@vueuse/core'
+import { computed } from 'vue'
 import { useNotifications } from '../notifications'
+import { useOptionalLogs } from '../logs'
 import { popupEnabled } from '../preferences'
 import NotificationToast from './NotificationToast.vue'
-const { notifications } = useNotifications()
+import NotificationModal from './NotificationModal.vue'
 
-const floating = computed(() => notifications.value.filter((entry) => popupEnabled(entry.level)))
+const { notifications, dismissNotification } = useNotifications()
+const logs = useOptionalLogs()
+
+const activeModal = computed(() =>
+  notifications.value.find((entry) => entry.mode === 'modal' && popupEnabled(entry.level)),
+)
+const floating = computed(() =>
+  notifications.value.filter((entry) => entry.mode === 'toast' && popupEnabled(entry.level)),
+)
 const inline = computed(() => notifications.value.filter((entry) => !popupEnabled(entry.level)))
-const top = ref(16)
-const center = shallowRef<{ $el: HTMLElement } | null>(null)
-const surface = shallowRef<HTMLElement | null>(null)
-const boundaries = shallowRef<HTMLElement[]>([])
+
 function dismissing(element: Element) {
   // A fading toast has already been dismissed; it must not remain an interactive
   // or announced duplicate while the visual exit finishes.
   element.setAttribute('inert', '')
   element.setAttribute('aria-hidden', 'true')
 }
-function position() {
-  if (!notifications.value.length) return
-  const frame = Math.max(
-    0,
-    boundaries.value
-      .find((element) => element.matches('.desktop-titlebar'))
-      ?.getBoundingClientRect().bottom ?? 0,
-  )
-  let nextTop = frame + 16
-  for (const element of boundaries.value) {
-    if (element.matches('.desktop-titlebar')) continue
-    const rect = element.getBoundingClientRect()
-    // A partly scrolled-out heading still owns its visible actions. Moving a
-    // toast over them between pointer down and up would steal the click.
-    if (
-      rect.width > 0 &&
-      rect.height > 0 &&
-      rect.bottom > frame &&
-      rect.top < window.innerHeight &&
-      rect.right > 0 &&
-      rect.left < window.innerWidth &&
-      getComputedStyle(element).visibility !== 'hidden'
-    )
-      nextTop = Math.max(nextTop, rect.bottom + 12)
-  }
-  top.value = nextTop
+
+function inspectLog(logId: number, dismissModalId?: number) {
+  if (dismissModalId !== undefined) dismissNotification(dismissModalId)
+  logs?.openLogPanel({ entryId: logId })
 }
-function refreshBoundaries() {
-  if (!notifications.value.length) return
-  const current = [
-    ...(surface.value?.querySelectorAll<HTMLElement>(
-      '.desktop-titlebar, .topbar, .app-page-header',
-    ) ?? []),
-  ]
-  if (
-    current.length !== boundaries.value.length ||
-    current.some((element, index) => element !== boundaries.value[index])
-  )
-    boundaries.value = current
-  position()
-}
-watch(notifications, refreshBoundaries, { flush: 'post' })
-onMounted(() => {
-  surface.value = center.value?.$el.closest<HTMLElement>('.app-layout') ?? document.body
-  refreshBoundaries()
-})
-useMutationObserver(
-  surface,
-  (records) => {
-    if (
-      records.some(
-        ({ target }) =>
-          target instanceof Element &&
-          !target.closest('.notification-center, .inline-notifications'),
-      )
-    )
-      refreshBoundaries()
-  },
-  { childList: true, subtree: true },
-)
-useResizeObserver(boundaries, position)
-useEventListener(window, 'resize', position)
-useEventListener(window, 'scroll', position, { passive: true, capture: true })
 </script>
+
 <template>
+  <NotificationModal
+    v-if="activeModal"
+    :entry="activeModal"
+    @dismiss="dismissNotification(activeModal.id)"
+    @inspect-log="inspectLog($event, activeModal.id)"
+  />
   <TransitionGroup
-    ref="center"
     tag="div"
     name="notification-toast"
     class="notification-center"
-    :style="{ top: `${top}px` }"
     @before-leave="dismissing"
   >
-    <NotificationToast v-for="entry in floating" :key="entry.id" :entry="entry" />
+    <NotificationToast
+      v-for="entry in floating"
+      :key="entry.id"
+      :entry="entry"
+      @inspect-log="inspectLog"
+    />
   </TransitionGroup>
   <div v-if="inline.length" class="inline-notifications">
-    <NotificationToast v-for="entry in inline" :key="entry.id" :entry="entry" inline />
+    <NotificationToast
+      v-for="entry in inline"
+      :key="entry.id"
+      :entry="entry"
+      inline
+      @inspect-log="inspectLog"
+    />
   </div>
 </template>
+
 <style>
 .notification-center {
   position: fixed;
   /* Application dialogs own their surface; background toasts must not cover
      modal headings or remain visually actionable above an inert background. */
   z-index: 900;
-  top: 16px;
   right: 24px;
+  bottom: calc(16px + var(--log-panel-offset, 0px));
   width: min(440px, calc(100vw - 48px));
-  max-height: 50dvh;
+  max-height: min(50dvh, calc(100dvh - var(--log-panel-offset, 0px) - 32px));
   overflow: auto;
   display: grid;
   gap: 0.65rem;
@@ -162,6 +126,7 @@ useEventListener(window, 'scroll', position, { passive: true, capture: true })
 @media (max-width: 720px) {
   .notification-center {
     right: 16px;
+    bottom: calc(12px + var(--log-panel-offset, 0px));
     width: calc(100vw - 32px);
   }
   .inline-notifications {
