@@ -6,6 +6,7 @@ import { inputDefaults } from '../input/defaults'
 import type { InputController } from '../input/controller'
 import type { Operation } from '../core/operations'
 import { useNotifications } from '../notifications'
+import { useOptionalLogs } from '../logs'
 import type { BatchEdit } from '../core/batch'
 import type { AnkiImportPlan, AnkiSelection } from '../core/anki/changes'
 import type { CardAction } from '../core/scheduler'
@@ -73,6 +74,7 @@ export function useStudyActions({
   canGoForward?: ReturnType<typeof useAppNavigation>['canGoForward']
 }) {
   const { dismissNotificationContext } = useNotifications()
+  const logs = useOptionalLogs()
 
   const mixedRatio = ref(studySettings(library.value).cardsPerReading)
   watch(
@@ -247,6 +249,11 @@ export function useStudyActions({
       void undoLastAction()
       return
     }
+    if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'j') {
+      event.preventDefault()
+      logs?.toggleLogPanel()
+      return
+    }
     if (primary || event.altKey) return
     const key = event.key.toLowerCase()
     if (key === 'a' && !event.shiftKey) {
@@ -332,6 +339,11 @@ export function useStudyActions({
       'app.shortcuts': {
         execute: () => {
           modal.value = 'shortcuts'
+        },
+      },
+      'app.logs': {
+        execute: () => {
+          logs?.toggleLogPanel()
         },
       },
     }

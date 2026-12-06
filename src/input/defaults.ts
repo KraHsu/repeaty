@@ -22,6 +22,12 @@ export const inputDefaults: readonly InputDefinition[] = [
   { id: 'app.cards', title: '浏览卡片', context: 'global', defaultShortcuts: ['B'] },
   { id: 'app.review', title: '开始复习', context: 'global', defaultShortcuts: ['R'] },
   { id: 'app.shortcuts', title: '快捷键', context: 'global', defaultShortcuts: ['Shift+?'] },
+  {
+    id: 'app.logs',
+    title: '打开 / 关闭输出日志',
+    context: 'global',
+    defaultShortcuts: ['Mod+J'],
+  },
   { id: 'review.edit', title: '编辑当前卡片', context: 'review', defaultShortcuts: ['E'] },
   {
     id: 'review.delete',

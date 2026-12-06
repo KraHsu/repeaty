@@ -13,6 +13,12 @@
     border-right: 1px solid var(--ui-border-muted);
     gap: 10px;
   }
+  .app-layout.sidebar-resizing > .log-panel {
+    transition: none;
+  }
+  .app-layout.log-panel-open > .main-content {
+    padding-bottom: var(--log-panel-offset, 0px);
+  }
   .sidebar-tools {
     display: flex;
     flex-direction: column;
@@ -213,6 +219,30 @@
     gap: 4px;
     flex-wrap: wrap;
     margin-left: auto;
+  }
+  .topbar-log-action {
+    position: relative;
+  }
+  .topbar-log-action.is-active {
+    background: var(--app-nav-active);
+    color: var(--app-nav-ink);
+  }
+  .topbar-log-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--ui-error);
+    color: var(--ui-text-inverted);
+    font-size: 0.65rem;
+    font-weight: var(--font-weight-semibold);
+    line-height: 15px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
   }
   .page {
     max-width: 1440px;
