@@ -1,5 +1,16 @@
 import type { InjectionKey, Ref } from 'vue'
 
+export interface SyncDiagnostics {
+  protocol: number
+  mode: 'public-relay'
+  enabled: boolean
+  paused: boolean
+  relayConfigured: boolean
+  hasAccessToken: boolean
+  issues: string[]
+  rawJson: string
+}
+
 export interface SyncUiState {
   available: boolean
   phase: 'idle' | 'busy' | 'error'
@@ -21,6 +32,7 @@ export interface SyncUiState {
     remote: unknown
   }>
   preview: { changes: number; events: number } | null
+  diagnostics?: SyncDiagnostics | null
   message: string | null
   error: string | null
   blockedReason: string | null

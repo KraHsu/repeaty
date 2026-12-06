@@ -84,7 +84,16 @@ export function useBackupActions({
       notice.value =
         error instanceof DOMException && error.name === 'AbortError'
           ? { text: '已取消备份操作', error: false }
-          : { text: error as Error, error: true }
+          : {
+              text: error instanceof Error ? error : '备份操作失败',
+              error: true,
+              options: {
+                title: '备份操作失败',
+                channel: 'workspace',
+                raw: error,
+                presentation: 'auto',
+              },
+            }
     } finally {
       // Only the export that still owns the state may clear it; an earlier superseded run
       // must not remove the progress of the one actually writing.
@@ -129,7 +138,16 @@ export function useBackupActions({
       notice.value =
         error instanceof DOMException && error.name === 'AbortError'
           ? { text: '已取消备份操作', error: false }
-          : { text: error as Error, error: true }
+          : {
+              text: error instanceof Error ? error : '备份操作失败',
+              error: true,
+              options: {
+                title: '备份操作失败',
+                channel: 'workspace',
+                raw: error,
+                presentation: 'auto',
+              },
+            }
     } finally {
       transfer.value = undefined
       transferController = undefined

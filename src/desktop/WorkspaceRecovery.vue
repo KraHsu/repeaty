@@ -4,6 +4,7 @@ import { ArchiveRestore, Archive, FolderOpen, Search, Settings2, RefreshCw } fro
 import AppModal from '../components/AppModal.vue'
 import { UiButton, UiInput, UiCheckbox, SettingField } from '../components/ui'
 import { locale, t } from '../i18n'
+import { useOptionalLogs } from '../logs'
 import { currentWorkspace, nativeError, recentWorkspace, workspaceStatus } from './workspaces'
 import { displayFilesystemPath } from './display-path'
 import {
@@ -17,6 +18,7 @@ import {
 import WorkspaceAttachments from './WorkspaceAttachments.vue'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+const logs = useOptionalLogs()
 let client: ReturnType<typeof createWorkspaceBackups> | undefined
 let alive = true
 let initialEpoch: string | undefined
@@ -249,7 +251,15 @@ const savePolicy = () =>
 const maintain = (vacuum = false) =>
   act(async () => {
     const value = await client!.maintenance(vacuum)
-    if (alive) diagnostics.value = value
+    if (alive) {
+      diagnostics.value = value
+      logs?.appendLog({
+        level: value.integrity === 'ok' ? 'info' : 'warning',
+        channel: 'workspace',
+        summary: '数据库检查与空间整理',
+        raw: value,
+      })
+    }
   })
 </script>
 <template>
@@ -420,8 +430,9 @@ const maintain = (vacuum = false) =>
           >
         </div>
         <p v-if="diagnostics" role="status">
-          {{ diagnostics.integrity }} · {{ t('数据库') }} {{ bytes(diagnostics.databaseBytes) }} ·
-          {{ t('可回收') }} {{ bytes(diagnostics.reclaimableBytes) }}
+          {{ t(diagnostics.integrity === 'ok' ? '完整' : '需要检查') }} · {{ t('数据库') }}
+          {{ bytes(diagnostics.databaseBytes) }} · {{ t('可回收') }}
+          {{ bytes(diagnostics.reclaimableBytes) }}
         </p>
       </details>
     </template>
