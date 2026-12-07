@@ -2,16 +2,21 @@ import { expect, type Page } from '@playwright/test'
 
 /** Source-offset scenarios explicitly select raw text; Markdown otherwise opens in preview. */
 export async function showSourceText(page: Page) {
+  const text = page.locator('.source-text')
+  const preview = page.locator('.source-markdown-preview')
+  const toggle = page
+    .locator('.source-reader')
+    .getByRole('button', { name: /^(查看 Markdown 原文|View Markdown source)$/ })
   await expect(page.locator('.source-text, .source-markdown-preview')).toHaveAttribute(
     'aria-busy',
     'false',
   )
-  if (await page.locator('.source-markdown-preview').isVisible())
-    await page
-      .locator('.source-reader')
-      .getByRole('button', { name: /^(查看 Markdown 原文|View Markdown source)$/ })
-      .click()
-  await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
+  if ((await preview.isVisible()) && (await toggle.isVisible())) {
+    await toggle.click({ timeout: 5_000 }).catch(async (error) => {
+      if (!(await text.isVisible())) throw error
+    })
+  }
+  await expect(text).toHaveAttribute('aria-busy', 'false')
 }
 
 export async function showSourceFilters(page: Page) {
