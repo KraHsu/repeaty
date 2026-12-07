@@ -24,6 +24,8 @@ export async function confirmPluginAction(page: Page) {
 }
 
 export async function openSettings(page: Page, category = 'general') {
+  // Wait for initial workspace boot before mounting SettingsPage (keyed by workspace.scope).
+  await expect(page.locator('.empty-state[role="status"]')).toHaveCount(0)
   await page
     .locator('.main-nav')
     .getByRole('button', { name: /^(设置|Settings)$/ })

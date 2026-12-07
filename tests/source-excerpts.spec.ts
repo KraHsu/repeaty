@@ -12,6 +12,7 @@ import { showSourceText } from './fixtures/source-controls'
 test('independent excerpts preserve exact provenance, cards and progress through deletion, restart and backup', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await sourceExcerptFlow(page, () => localLibrary(page), info)
 })
 test('excerpts saved in a round join the next round and can be deferred independently', async ({

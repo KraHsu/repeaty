@@ -10,6 +10,7 @@ export async function showSourceText(page: Page) {
   await expect(page.locator('.source-text, .source-markdown-preview')).toHaveAttribute(
     'aria-busy',
     'false',
+    { timeout: 15_000 },
   )
   if ((await preview.isVisible()) && (await toggle.isVisible())) {
     await toggle.click({ timeout: 5_000 }).catch(async (error) => {

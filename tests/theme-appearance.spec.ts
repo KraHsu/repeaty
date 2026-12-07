@@ -126,6 +126,7 @@ for (const theme of ['light', 'dark'] as const) {
     // A contrary system preference must not leak into the explicit application choice.
     await page.emulateMedia({ colorScheme: theme === 'light' ? 'dark' : 'light' })
     await page.goto('./')
+    await expect(page.locator('.b-focus-card')).toBeVisible()
     await chooseTheme(page, theme)
     await expectTheme(page, theme)
     const heading = page.locator('.settings-panel-heading h2')
