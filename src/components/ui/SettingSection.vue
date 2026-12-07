@@ -14,7 +14,7 @@ const attrs = useAttrs()
     variant="soft"
     class="ui-setting-section"
     :aria-labelledby="attrs['aria-label'] ? undefined : titleId"
-    :ui="{ body: 'space-y-4' }"
+    :ui="{ body: 'space-y-3' }"
   >
     <template #header
       ><div class="flex min-w-0 flex-wrap items-start justify-between gap-4">

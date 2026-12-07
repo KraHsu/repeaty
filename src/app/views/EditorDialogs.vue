@@ -141,7 +141,7 @@ const {
       >
         <template #label="{ item }">
           <span class="inline-flex items-center gap-2">
-            <span :class="['inline-block size-3 rounded-full', item.value]" aria-hidden="true" />
+            <span :class="['inline-block size-3 rounded-[4px]', item.value]" aria-hidden="true" />
             {{ item.label }}
           </span>
         </template>

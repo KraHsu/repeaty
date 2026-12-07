@@ -281,6 +281,17 @@ async function save() {
 </template>
 <style scoped>
 .study-settings-form {
-  --app-content-gap: 1rem;
+  --app-content-gap: 0px;
+  margin: 0;
+  padding: 0;
+}
+.study-settings-form > .ui-notice,
+.study-settings-form > .form-note {
+  margin: 0.75rem 1rem 0;
+}
+.study-settings-form > .form-actions {
+  margin-block-start: 0;
+  padding: 0.75rem 1rem;
+  border-block-start: 1px solid var(--app-soft-line);
 }
 </style>

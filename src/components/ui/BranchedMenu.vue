@@ -229,11 +229,7 @@ provide(branchedMenuKey, {
   background: var(--app-selected);
   border-radius: var(--radius-sm);
   opacity: 0;
-  transition:
-    transform var(--motion-base) var(--ease-standard),
-    width var(--motion-base) var(--ease-standard),
-    height var(--motion-base) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-base) ease-out;
 }
 .branched-menu__selection[data-on] {
   opacity: 1;
@@ -242,7 +238,7 @@ provide(branchedMenuKey, {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .branched-menu__section,
 .branched-menu__folder {
@@ -255,7 +251,7 @@ provide(branchedMenuKey, {
   min-width: 0;
   position: relative;
   border-radius: var(--radius-sm);
-  transition: background-color var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-base) ease-out;
 }
 .branched-menu__row:hover {
   background: var(--app-fill-subtle);
@@ -268,22 +264,23 @@ provide(branchedMenuKey, {
   min-width: 0;
   min-height: 2.75rem;
   margin: 0;
-  padding: 0 0.625rem;
+  padding: 0 0.5rem;
   border: 0;
   border-radius: var(--radius-sm);
   box-shadow: none;
   justify-content: start;
   text-align: start;
   background: transparent;
-  color: var(--ui-text-toned);
+  color: var(--ui-text-muted);
   font: inherit;
+  transition: color var(--motion-base) ease-out;
 }
 .branched-menu button.branched-menu__select:hover,
 .branched-menu__section[data-open] > .branched-menu__row > button {
   color: var(--ui-text);
 }
 .branched-menu button[data-active] {
-  color: var(--ui-primary);
+  color: var(--app-nav-ink);
   font-weight: var(--font-weight-semibold);
 }
 .branched-menu__label {
@@ -312,51 +309,31 @@ provide(branchedMenuKey, {
 .branched-menu__body {
   overflow: hidden;
 }
-.branched-menu__body[data-state='open'] {
-  animation: repeaty-tree-open var(--motion-base) var(--ease-standard);
-}
-.branched-menu__body[data-state='closed'] {
-  animation: repeaty-tree-close var(--motion-base) var(--ease-standard);
-}
-@keyframes repeaty-tree-open {
-  from {
-    height: 0;
-  }
-  to {
-    height: var(--reka-collapsible-content-height);
-  }
-}
-@keyframes repeaty-tree-close {
-  from {
-    height: var(--reka-collapsible-content-height);
-  }
-  to {
-    height: 0;
-  }
-}
 .branched-menu__tree {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-block: 2px;
+  gap: 1px;
+  padding-block: 1px;
 }
 .branched-menu__tree > .branched-menu__section > .branched-menu__row > .branched-menu__select {
-  padding-inline-start: 1.5rem;
+  padding-inline-start: 1.375rem;
 }
 .branched-menu__tree > .branched-menu__section > .branched-menu__folder {
-  padding-inline-start: 0.875rem;
+  padding-inline-start: 0.75rem;
 }
 @media (pointer: fine) {
   .branched-menu {
-    font-size: 0.9375rem;
+    font-size: var(--font-size-meta);
   }
   .branched-menu button.branched-menu__select {
-    min-height: 2.125rem;
+    min-height: 1.875rem;
   }
   .branched-menu button.branched-menu__toggle {
-    min-height: 2.125rem;
-    height: 2.125rem;
+    width: 1.75rem;
+    flex: 0 0 1.75rem;
+    min-height: 1.875rem;
+    height: 1.875rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

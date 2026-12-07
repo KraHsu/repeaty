@@ -162,9 +162,9 @@ function move(index: number, offset: number) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.65rem 0;
-  border-bottom: 1px solid var(--ui-border);
+  gap: 0.75rem;
+  padding: 0.4375rem 0;
+  border-bottom: 1px solid var(--app-soft-line);
 }
 .menu-order-buttons {
   display: flex;

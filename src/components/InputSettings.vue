@@ -396,7 +396,7 @@ function removeGesture(shape: string) {
 <style scoped>
 .input-settings {
   display: grid;
-  gap: 24px;
+  gap: 1.25rem;
   min-width: 0;
 }
 .input-settings-filter,
@@ -405,7 +405,7 @@ function removeGesture(shape: string) {
 .shortcut-editor-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 0.625rem;
   flex-wrap: wrap;
 }
 .input-settings-filter > :first-child {
@@ -413,49 +413,59 @@ function removeGesture(shape: string) {
   min-width: 180px;
 }
 .input-command-list {
-  margin-top: 16px;
+  margin-top: 0.5rem;
 }
 .input-command-row {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--app-soft-line);
 }
 .input-command-title {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   flex: 1;
   min-width: 160px;
 }
 .input-command-title small {
   color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
 }
 .input-binding {
-  min-width: 112px;
+  min-width: 96px;
+  min-height: var(--ui-control-height);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+}
+@media (pointer: fine) {
+  .input-binding {
+    min-height: 1.75rem;
+  }
 }
 .input-conflict {
   color: var(--ui-error);
 }
 .gesture-binding-row {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--app-soft-line);
 }
 .gesture-binding-row > span {
   flex: 1;
   min-width: 120px;
 }
 .gesture-shape {
-  min-width: 72px;
-  font-size: 1.25rem;
-  letter-spacing: 3px;
+  min-width: 68px;
+  font-size: 1.0625rem;
+  letter-spacing: 2px;
 }
 .gesture-recorder {
   position: relative;
   display: grid;
   place-items: center;
-  height: 144px;
-  margin: 16px 0;
+  height: 132px;
+  margin: 0.75rem 0;
   border: 1px dashed var(--ui-border-accented);
-  border-radius: var(--ui-radius);
+  border-radius: 8px;
   background: var(--ui-bg-muted);
   user-select: none;
   touch-action: pan-y;
@@ -484,10 +494,13 @@ function removeGesture(shape: string) {
   justify-self: start;
 }
 .gesture-appearance {
-  margin-top: 20px;
+  margin-top: 0.5rem;
+}
+.gesture-appearance > :not(summary) {
+  margin-top: 0.75rem;
 }
 .gesture-appearance summary {
-  padding: 12px 0;
+  padding: 0.5rem 0;
   cursor: pointer;
 }
 .shortcut-editor-actions {

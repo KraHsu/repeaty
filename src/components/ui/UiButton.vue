@@ -45,7 +45,7 @@ const appearance = computed(() =>
     class="ui-button"
     :class="{
       'flex-col items-stretch text-left': variant === 'rating',
-      'min-w-11 justify-center': icon,
+      'ui-button--icon min-w-[var(--ui-control-height)] justify-center': icon,
     }"
     :data-variant="variant"
     :data-tone="tone"

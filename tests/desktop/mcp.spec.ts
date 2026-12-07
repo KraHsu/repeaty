@@ -186,7 +186,7 @@ test('client configurations can be copied before enabling MCP and reused after r
       ])
     expect(
       await field.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)),
-    ).toBeGreaterThanOrEqual(16)
+    ).toBeGreaterThanOrEqual(14)
     await mcp.getByRole('button', { name: '复制配置' }).click()
     await expect(mcp.getByRole('button', { name: '已复制' })).toBeVisible()
     // Windows clipboard text uses CRLF; textarea values use LF on every platform.

@@ -130,7 +130,8 @@ test('the focused deck controls browsing, review and daily limits without changi
   // The review shortcut follows the same initial focus as the primary button.
   await page.keyboard.press('r')
   await expect(page.locator('.card-question')).toContainText('看到问题后，翻面之前先做什么？')
-  await expect(page.locator('.review-header')).toContainText('当前待学 27 张')
+  await expect(page.locator('.b-review-counter')).toHaveText('0 / 27')
+  await expect(page.locator('.b-review-counter')).toHaveAttribute('aria-label', /当前待学 27 张/)
   await page.getByRole('button', { name: '结束复习', exact: true }).click()
   await page.getByRole('button', { name: '选择卡组 专注卡组', exact: true }).click()
   await expect(page.locator('.b-focus-card h2')).toHaveText('专注卡组')

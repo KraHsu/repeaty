@@ -89,10 +89,10 @@ test('an independently built plugin uses shared accessible controls, saves prefe
     'data-slot',
     'base',
   )
-  await expect(hostLanguage).toHaveCSS('font-size', '16px')
+  await expect(hostLanguage).toHaveCSS('font-size', '14px')
   await expect(demo.getByRole('textbox', { name: 'Workspace name', exact: true })).toHaveCSS(
     'font-size',
-    '16px',
+    '14px',
   )
   await page.screenshot({ path: info.outputPath('settings-application-and-plugin.png') })
   await expect(demo.locator('.ui-setting-group')).toHaveCount(2)
@@ -191,8 +191,8 @@ test('an independently built plugin uses shared accessible controls, saves prefe
   await expect(clearDraft).toHaveAttribute('data-variant', 'ghost')
   const iconBox = await clearDraft.boundingBox()
   expect(iconBox).not.toBeNull()
-  expect(iconBox!.width).toBeGreaterThanOrEqual(44)
-  expect(iconBox!.height).toBeGreaterThanOrEqual(44)
+  expect(iconBox!.width).toBeGreaterThanOrEqual(32)
+  expect(iconBox!.height).toBeGreaterThanOrEqual(32)
   await clearDraft.click()
   await expect(nativeDraft).toHaveValue('')
   await expect(nativeDraft).toBeFocused()

@@ -12,10 +12,11 @@
 .workspace-card,
 .workspace-review {
   min-width: 0;
-  border: 0;
-  border-radius: var(--radius-md);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   background: var(--ui-bg);
   box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 .workspace-card {
   padding: 1.5rem;
@@ -49,9 +50,9 @@
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 0.75rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius-md);
   color: var(--green);
   background: var(--app-selected);
 }
@@ -110,21 +111,21 @@
   font-size: var(--font-size-meta);
 }
 .workspace-summary.has-pending {
-  padding: 0.15rem 0.55rem;
-  border-radius: 0.4rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-xs);
   background: var(--app-selected);
   font-weight: var(--font-weight-medium);
 }
 .workspace-watch-status > span {
   width: 0.4rem;
   height: 0.4rem;
-  border-radius: 50%;
+  border-radius: var(--radius-xs);
   background: var(--green);
 }
 .workspace-inspector {
   display: grid;
   grid-template-columns: minmax(15rem, 26%) minmax(0, 1fr);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ui-border-muted);
 }
 .workspace-files,
 .workspace-document {
@@ -132,7 +133,8 @@
 }
 .workspace-files {
   padding: 1.25rem 0.75rem;
-  border-right: 1px solid var(--line);
+  background: var(--app-panel-mid);
+  border-right: 1px solid var(--ui-border-muted);
 }
 .workspace-file-search {
   display: flex;
@@ -217,8 +219,8 @@
 .workspace-document-status {
   flex-shrink: 0;
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  padding: 0.2rem 0.5rem;
+  border-radius: var(--radius-xs);
+  padding: 0.15rem 0.45rem;
 }
 .workspace-document-toolbar {
   gap: 0.75rem;
@@ -229,20 +231,26 @@
 .workspace-versions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.2rem;
-  padding: 0.2rem;
-  border-radius: 0.55rem;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
   background: var(--ui-bg-muted);
 }
 .workspace-versions > .ui-button {
-  min-height: 2.15rem;
+  min-height: var(--ui-control-height);
   font-size: var(--font-size-meta);
-  border-radius: 0.4rem;
+  border-radius: var(--radius-sm);
+}
+@media (pointer: fine) {
+  .workspace-versions > .ui-button {
+    min-height: 1.75rem;
+  }
 }
 .workspace-versions > .selected {
   background: var(--ui-bg);
-  color: var(--green);
-  box-shadow: 0 0 0 1px var(--line);
+  color: var(--app-nav-ink);
+  border: 1px solid var(--ui-border);
+  box-shadow: none;
 }
 .workspace-document-body {
   padding: 1.25rem 1.5rem 1.5rem;
@@ -253,8 +261,10 @@
 .workspace-reason {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
-  border-left: 3px solid var(--ui-warning);
-  background: var(--ui-bg-muted);
+  border: 1px solid var(--ui-border);
+  border-left: 1px solid var(--ui-warning);
+  border-radius: var(--radius-sm);
+  background: var(--app-panel-mid);
   color: var(--ui-text);
   font-size: var(--font-size-meta);
   line-height: var(--line-height-ui);
@@ -420,7 +430,7 @@
 .workspace-field select {
   width: 100%;
   font: inherit;
-  min-height: 44px;
+  min-height: var(--ui-control-height);
 }
 .workspace-plan {
   line-height: var(--line-height-ui);

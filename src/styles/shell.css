@@ -1,43 +1,41 @@
-/* Apple HIG Source List shell and unified page rhythm. Controls remain shared Nuxt UI components. */
+/* macOS Vibrancy three-depth shell: deepest translucent sidebar (#1c1c1e/80 + backdrop-blur-xl)
+   | mid canvas (#2c2c2e) | lightest content surfaces (#3a3a3c). Colors-only 200ms ease-out transitions. */
 @layer components {
   .app-layout {
-    --sidebar-width: 64px;
+    --sidebar-width: 56px;
     background: var(--app-canvas);
   }
   .app-layout > .sidebar {
-    padding: 12px 8px 12px;
-    background: var(--app-rail);
+    padding: 10px 8px 10px;
+    background: var(--app-rail-vibrancy);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
     border-right: 1px solid var(--ui-border-muted);
-    gap: 12px;
-  }
-  .app-layout:not(.sidebar-resizing) > .sidebar {
-    transition: width var(--motion-slow) var(--ease-sheet);
-  }
-  .app-layout:not(.sidebar-resizing) > .main-content {
-    transition: margin-left var(--motion-slow) var(--ease-sheet);
-  }
-  .app-layout:not(.sidebar-resizing) > .sidebar-resizer {
-    transition: left var(--motion-slow) var(--ease-sheet);
+    gap: 10px;
   }
   .sidebar-tools {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     flex-shrink: 0;
   }
   .sidebar .sidebar-toggle {
     align-self: flex-start;
-    margin-left: 2px;
-    width: 44px;
-    min-width: 44px;
-    height: 36px;
-    min-height: 36px;
+    margin-left: 0;
+    width: 40px;
+    min-width: 40px;
+    height: 44px;
+    min-height: 44px;
     padding: 6px;
     border-radius: var(--radius-sm);
+    transition:
+      background-color var(--motion-base) ease-out,
+      color var(--motion-base) ease-out;
   }
   .sidebar .brand {
     margin: 0;
-    min-height: 36px;
+    min-height: 32px;
+    font-family: var(--font-heading);
     font-size: var(--font-size-brand);
     padding: 0 4px;
   }
@@ -60,14 +58,14 @@
     position: relative;
     isolation: isolate;
     margin: 0;
-    gap: 4px;
+    gap: 2px;
     flex: 1;
   }
   .sidebar-group-heading {
     font-size: var(--font-size-caption);
     font-weight: var(--font-weight-semibold);
-    color: var(--ui-text-muted);
-    padding: 12px 10px 4px;
+    color: var(--ui-text-dimmed);
+    padding: 10px 8px 3px;
     line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
@@ -87,13 +85,22 @@
     flex-shrink: 0;
     justify-content: flex-start;
     padding: 8px 10px;
-    gap: 10px;
+    gap: 8px;
     border-radius: var(--radius-sm);
     font-size: var(--font-size-control);
     font-weight: var(--font-weight-regular);
+    color: var(--ui-text-muted);
+    transition:
+      background-color var(--motion-base) ease-out,
+      color var(--motion-base) ease-out;
+  }
+  .sidebar .main-nav .nav-link:hover:not(.active) {
+    background: var(--app-nav-hover);
+    color: var(--ui-text);
   }
   .sidebar .main-nav .nav-link.active {
     font-weight: var(--font-weight-medium);
+    color: var(--app-nav-ink);
   }
   .sidebar .main-nav .nav-link > svg {
     flex-shrink: 0;
@@ -129,10 +136,7 @@
     background: var(--app-nav-active);
     pointer-events: none;
     opacity: 0;
-    transition:
-      transform var(--motion-base) var(--ease-standard),
-      height var(--motion-base) var(--ease-standard),
-      opacity var(--motion-fast) var(--ease-standard);
+    transition: background-color var(--motion-base) ease-out;
   }
   .sidebar-nav-selection[data-on] {
     opacity: 1;
@@ -146,6 +150,7 @@
   .sidebar .sidebar-bottom {
     margin: 0;
     padding: 8px 8px 0;
+    border-top: 1px solid var(--ui-border-muted);
   }
   .sidebar .version-links {
     margin: 0;
@@ -185,8 +190,8 @@
   }
   .topbar {
     height: auto;
-    min-height: 44px;
-    padding: 6px 40px 0;
+    min-height: 40px;
+    padding: 4px 36px 0;
     border-bottom: 0;
   }
   .topbar-context {
@@ -211,14 +216,15 @@
   }
   .page {
     max-width: 1440px;
-    padding: 16px 40px 40px;
+    padding: 14px 36px 36px;
   }
   .page-heading {
-    margin-bottom: 24px;
+    margin-bottom: 18px;
   }
   .page-heading h1 {
-    letter-spacing: -0.02em;
-    font-weight: var(--font-weight-brand);
+    font-family: var(--font-heading);
+    letter-spacing: -0.015em;
+    font-weight: var(--font-weight-semibold);
   }
   .page-heading p {
     color: var(--muted);
@@ -226,20 +232,20 @@
   }
   @media (pointer: fine) {
     .sidebar .main-nav .nav-link {
-      min-height: 36px;
-      padding: 6px 10px;
+      min-height: 32px;
+      padding: 5px 8px;
       gap: 8px;
-      font-size: 0.9375rem;
+      font-size: var(--font-size-control);
     }
     .sidebar .sidebar-toggle {
-      min-height: 36px;
-      height: 36px;
+      min-height: 32px;
+      height: 32px;
     }
     .topbar-action.ui-button {
-      min-height: 34px;
-      min-width: 34px;
-      height: 34px;
-      width: 34px;
+      min-height: 30px;
+      min-width: 30px;
+      height: 30px;
+      width: 30px;
       padding: 0;
       border-radius: var(--radius-sm);
     }
@@ -258,6 +264,8 @@
       gap: 10px;
       position: static;
       width: 100%;
+      border-right: 0;
+      border-bottom: 1px solid var(--ui-border-muted);
     }
     .app-layout:not(.desktop-window) .sidebar-tools {
       flex-direction: row;
@@ -283,7 +291,7 @@
     .app-layout:not(.desktop-window) .sidebar-nav-selection {
       width: var(--selection-width);
       border-radius: var(--radius-sm);
-      transition-property: transform, height, opacity, width;
+      transition: background-color var(--motion-base) ease-out;
     }
     .app-layout:not(.desktop-window) .sidebar .main-nav .nav-utility-start {
       margin-top: 0;
@@ -319,21 +327,5 @@
 @media (prefers-reduced-motion: reduce) {
   .sidebar-nav-selection {
     transition: none !important;
-  }
-}
-
-/* One entry animation per page. Nested plugin containers and live content updates do not replay it. */
-@keyframes app-page-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .main-content > .app-page,
-  .main-content > .plugin-page-host {
-    animation: app-page-enter var(--motion-base) var(--ease-standard) both;
   }
 }

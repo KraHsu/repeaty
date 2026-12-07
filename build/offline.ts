@@ -27,6 +27,7 @@ export function offlinePlugin(): Plugin {
           'manifest.en.webmanifest',
           'example.csv',
           'example.en.csv',
+          'licenses/ibm-plex.txt',
           'licenses/nuxt-ui.txt',
           'licenses/repeaty.txt',
           'skills/repeaty-cards/SKILL.md',

@@ -23,7 +23,7 @@ defineProps<{ title: string; description?: string }>()
   display: block;
   width: 100%;
   min-width: 0;
-  margin: 0 0 2rem;
+  margin: 0 0 1.5rem;
   container-type: inline-size;
 }
 .app-page-header__layout {

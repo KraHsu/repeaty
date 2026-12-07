@@ -403,9 +403,9 @@ function downloadReport() {
 .anki-preview {
   display: grid;
   gap: 0.85rem;
-  padding: 1.1rem;
+  padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 .anki-preview strong,
 .anki-report li {
@@ -417,10 +417,10 @@ function downloadReport() {
   gap: 0.65rem;
 }
 .anki-card-impact {
-  padding: 1rem;
+  padding: 0.875rem 1rem;
   background: color-mix(in srgb, var(--ui-warning) 12%, var(--ui-bg));
   border: 1px solid color-mix(in srgb, var(--ui-warning) 35%, var(--ui-border));
-  border-radius: 10px;
+  border-radius: 8px;
 }
 .anki-progress progress {
   width: 100%;

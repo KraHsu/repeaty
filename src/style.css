@@ -43,6 +43,7 @@
   h1,
   h2,
   h3 {
+    font-family: var(--font-heading);
     font-weight: var(--font-weight-semibold);
     line-height: var(--line-height-heading);
   }
@@ -80,7 +81,7 @@
         background: var(--scrollbar-thumb);
         background-clip: padding-box;
         border: 2px solid transparent;
-        border-radius: 999px;
+        border-radius: var(--radius-lg);
         min-height: 32px;
       }
       ::-webkit-scrollbar-thumb:hover {
@@ -156,10 +157,10 @@
     place-items: center;
     background: var(--ui-primary);
     color: var(--ui-text-inverted);
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--radius-sm);
-    margin-right: 10px;
+    margin-right: 8px;
   }
   .brand-dot {
     color: var(--ui-primary);
@@ -314,7 +315,7 @@
     height: 7px;
     padding: 0;
     font-size: 0;
-    border-radius: 50%;
+    border-radius: var(--radius-xs);
     background: var(--green);
   }
   .sidebar-collapsed .brand-name,
@@ -524,7 +525,7 @@
     align-items: center;
     gap: 18px;
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     padding: 28px 24px;
@@ -681,11 +682,11 @@
   .status-chip {
     display: inline-block;
     white-space: nowrap;
-    padding: 4px 7px;
-    border-radius: 5px;
+    padding: 2px 6px;
+    border-radius: var(--radius-xs);
     background: var(--sage);
     color: var(--muted);
-    font-size: var(--font-size-meta);
+    font-size: var(--font-size-caption);
   }
   .status-chip.fresh {
     background: var(--blue);
@@ -736,7 +737,7 @@
     display: flex;
     align-items: center;
     gap: 20px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     background: var(--paper);
     padding: 24px 26px;
     border-radius: var(--radius-md);
@@ -762,7 +763,7 @@
   }
   .backup-card {
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     padding: 24px;
@@ -809,10 +810,10 @@
     display: inline-flex;
     align-items: center;
     border: 1px solid var(--line);
-    border-radius: 30px;
+    border-radius: var(--radius-pill);
     color: var(--muted);
-    font-size: var(--font-size-meta);
-    padding: 6px 12px;
+    font-size: var(--font-size-caption);
+    padding: 2px 8px;
   }
 
   .modal-header {
@@ -902,7 +903,7 @@
   .flashcard {
     position: relative;
     padding: 28px 36px 28px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     box-shadow: var(--shadow-card);
     background: var(--paper);
     border-radius: var(--radius-lg);
@@ -1018,7 +1019,8 @@
     width: 74px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--ui-border);
     background: var(--sage);
     color: var(--green);
     margin-bottom: 7px;
@@ -1130,9 +1132,9 @@
       padding: 0;
     }
     .app-layout:not(.desktop-window) .brand-mark {
-      width: 32px;
-      height: 32px;
-      border-radius: 10px;
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
     }
     .app-layout:not(.desktop-window) .brand-mark svg {
       width: 22px;
@@ -1364,7 +1366,7 @@
     max-width: 100%;
     max-height: 360px;
     margin: auto;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     object-fit: contain;
   }
   .media-list audio {
@@ -1500,7 +1502,7 @@
     list-style: none;
     padding: 0;
     margin-top: 16px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     background: var(--paper);
@@ -1604,10 +1606,10 @@
   .markdown-content pre {
     text-align: left;
     overflow-x: auto;
-    padding: 14px;
-    border-radius: 10px;
+    padding: 12px 14px;
+    border-radius: 8px;
     background: var(--app-code-bg);
-    font-size: 0.8em;
+    font-size: 0.85em;
     white-space: pre;
   }
   .markdown-content code {
@@ -1704,10 +1706,10 @@
     font-size: inherit;
   }
   .study-banner {
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--sage);
-    padding: 14px 18px;
-    font-size: var(--font-size-body);
+    padding: 10px 14px;
+    font-size: var(--font-size-meta);
     line-height: var(--line-height-ui);
   }
   .status-chip.leech {
@@ -1776,7 +1778,7 @@
   }
   .transfer-status {
     padding: 16px 18px;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -1795,7 +1797,7 @@
 
   .main-nav button {
     justify-content: flex-start;
-    min-height: 48px;
+    min-height: 36px;
     line-height: var(--line-height-ui);
   }
   .card-row-title,
@@ -1929,9 +1931,9 @@
   .judge-result {
     display: grid;
     gap: 8px;
-    padding: 16px;
-    margin: 16px 0;
-    border-radius: 10px;
+    padding: 12px 14px;
+    margin: 14px 0;
+    border-radius: 8px;
     background: var(--sand);
   }
   .judge-result.accepted {
@@ -1985,9 +1987,9 @@
     padding: 20px 28px;
   }
   .editor-status {
-    padding: 10px 14px;
-    margin-bottom: 16px;
-    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-sm);
     background: var(--sage);
   }
   .editor-scroll > .import-warning {
@@ -2186,7 +2188,7 @@
     gap: 1.25rem;
     margin-bottom: 1.5rem;
     padding: 1.25rem 1.5rem;
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);

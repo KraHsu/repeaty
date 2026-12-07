@@ -2740,11 +2740,12 @@ const readerActions = computed<MenuAction[]>(() => [
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem 1rem;
-  padding: 1.25rem;
-  margin-bottom: 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
   background: var(--paper);
+  box-shadow: var(--shadow-card);
 }
 .source-selection-toolbar p {
   margin: 0;
@@ -2753,7 +2754,7 @@ const readerActions = computed<MenuAction[]>(() => [
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 44px;
+  min-height: var(--ui-control-height);
   cursor: pointer;
   font-size: var(--font-size-meta);
 }
@@ -2792,11 +2793,11 @@ const readerActions = computed<MenuAction[]>(() => [
   display: inline-block;
   justify-self: start;
   margin-bottom: 0.4rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: 5px;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--radius-xs);
   color: var(--green);
   background: var(--sage);
-  font-size: var(--font-size-meta);
+  font-size: var(--font-size-caption);
 }
 .source-excerpt-tools {
   display: grid;
@@ -2826,10 +2827,10 @@ const readerActions = computed<MenuAction[]>(() => [
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1rem 1.25rem;
+  padding: 0.875rem 1.125rem;
   margin-bottom: 1rem;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   background: var(--sage);
 }
 .reading-round strong {
@@ -2845,11 +2846,12 @@ const readerActions = computed<MenuAction[]>(() => [
   overflow-wrap: anywhere;
 }
 .source-filters {
-  padding: 1.5rem;
-  margin-bottom: 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 1.125rem 1.25rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
   background: var(--paper);
+  box-shadow: var(--shadow-card);
 }
 .source-filter-fields {
   display: grid;
@@ -3061,9 +3063,10 @@ const readerActions = computed<MenuAction[]>(() => [
   max-height: 70vh;
   overflow: auto;
   padding: 0.25rem;
+  border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-md);
-  background: var(--paper);
-  box-shadow: var(--shadow-card);
+  background: var(--app-panel-mid);
+  box-shadow: none;
 }
 .source-list-pages {
   display: flex;
@@ -3127,8 +3130,8 @@ const readerActions = computed<MenuAction[]>(() => [
   min-width: 0;
   padding: 2rem;
   background: var(--paper);
-  border: 0;
-  border-radius: var(--radius-md);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
 }
 .source-reader-heading {
@@ -3180,7 +3183,8 @@ const readerActions = computed<MenuAction[]>(() => [
   padding-inline: 1.75rem;
   padding-block-end: 1rem;
   background: var(--ui-bg);
-  box-shadow: 0 -4px 12px color-mix(in srgb, var(--ui-text) 4%, transparent);
+  border-top: 1px solid var(--ui-border);
+  box-shadow: none;
 }
 .source-import-form .attachment-button {
   justify-self: start;

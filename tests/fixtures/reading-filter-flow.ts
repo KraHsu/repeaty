@@ -161,8 +161,8 @@ export async function readingFilterFlow(page: Page, read: () => Promise<Library>
     .all()) {
     expect(
       await control.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
-    ).toBeGreaterThanOrEqual(16)
-    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    ).toBeGreaterThanOrEqual(14)
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(32)
   }
   await expect(counter).toHaveText('21 sources in this list · 21 ready to read')
   await page.screenshot({ path: info.outputPath('reading-filters-en.png'), fullPage: true })

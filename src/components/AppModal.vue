@@ -130,7 +130,14 @@ const modalContent = computed(() => ({
   >
     <template #content>
       <div ref="panel" class="app-modal-panel" :class="{ 'app-modal-panel-wide': wide }">
-        <UCard class="modal-content" :ui="{ body: 'app-modal-body' }">
+        <UCard
+          class="modal-content"
+          :ui="{
+            header: 'px-5 py-3.5',
+            body: 'app-modal-body px-5 py-4',
+            footer: 'px-5 py-3.5',
+          }"
+        >
           <template #header>
             <header class="modal-header">
               <h2 :id="titleId">{{ title }}</h2>
@@ -204,36 +211,10 @@ dialog:modal {
   flex-direction: column;
   max-height: inherit;
   overflow: hidden;
-  border: 0;
+  border: 1px solid var(--ui-border-accented);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-modal);
   --tw-ring-shadow: 0 0 #0000;
-}
-@keyframes app-modal-enter {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@keyframes app-modal-overlay-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .app-modal-overlay {
-    animation: app-modal-overlay-enter var(--motion-base) var(--ease-standard) both;
-  }
-  .app-modal-panel {
-    animation: app-modal-enter var(--motion-base) var(--ease-standard) both;
-  }
 }
 .app-modal-panel .modal-content > [data-slot='header'],
 .app-modal-panel .modal-content > [data-slot='footer'] {

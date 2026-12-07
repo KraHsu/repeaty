@@ -101,13 +101,13 @@ async function download() {
 </template>
 <style scoped>
 li {
-  margin: 0.65rem 0;
-  line-height: var(--line-height-reading);
+  margin: 0.375rem 0;
+  line-height: var(--line-height-ui);
 }
 .skill-actions {
   display: flex;
-  gap: 0.75rem;
+  gap: 0.5rem;
   flex-wrap: wrap;
-  margin: 1.5rem 0;
+  margin: 0.875rem 0;
 }
 </style>

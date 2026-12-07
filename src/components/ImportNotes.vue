@@ -189,7 +189,8 @@ async function fileChanged(event: Event) {
   background: var(--ui-bg);
   padding: 16px 28px;
   margin-inline: -28px;
-  box-shadow: 0 -4px 12px color-mix(in srgb, var(--ui-text) 4%, transparent);
+  border-top: 1px solid var(--ui-border);
+  box-shadow: none;
 }
 @media (max-width: 720px) {
   .import-notes {

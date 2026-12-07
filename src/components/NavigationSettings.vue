@@ -162,10 +162,10 @@ function hide(id: string, visible: boolean) {
 .navigation-settings-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(7rem, 10rem) auto;
-  gap: 1rem;
+  gap: 0.75rem;
   align-items: center;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--ui-border-muted);
+  padding: 0.4375rem 0;
+  border-bottom: 1px solid var(--app-soft-line);
 }
 .navigation-settings-list :deep(.ui-setting-field) {
   padding: 0;

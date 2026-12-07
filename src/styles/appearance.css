@@ -51,10 +51,15 @@
   font-size: calc(var(--font-size-control) * var(--navigation-scale, 1));
 }
 .sidebar[data-density='compact'] .main-nav {
-  gap: 4px;
+  gap: 1px;
 }
 .sidebar[data-density='compact'] .main-nav .nav-link {
-  min-height: 40px;
+  min-height: 36px;
+}
+@media (pointer: fine) {
+  .sidebar[data-density='compact'] .main-nav .nav-link {
+    min-height: 28px;
+  }
 }
 .sidebar[data-custom-order='true'] .sidebar-group-heading {
   display: none;

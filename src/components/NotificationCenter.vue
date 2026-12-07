@@ -128,20 +128,19 @@ useEventListener(window, 'scroll', position, { passive: true, capture: true })
   /* A floating message needs an opaque surface so underlying page text cannot
      show through the semantic tint provided by UAlert's soft variant. */
   background: color-mix(in srgb, var(--notification-tone) 8%, var(--ui-bg));
-  border: 0;
+  border: 1px solid var(--ui-border-accented);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
 }
 .notification-toast-enter-active,
 .notification-toast-leave-active {
   transition:
-    opacity var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard);
+    color var(--motion-base) ease-out,
+    background-color var(--motion-base) ease-out;
 }
 .notification-toast-enter-from,
 .notification-toast-leave-to {
   opacity: 0;
-  transform: translateY(-8px);
 }
 .notification > svg {
   flex-shrink: 0;

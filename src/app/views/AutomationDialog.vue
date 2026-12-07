@@ -253,9 +253,9 @@ const changes = computed(() => {
   max-height: 45vh;
   overflow: auto;
   overflow-wrap: anywhere;
-  padding: 16px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: var(--text-sm);
   background: var(--surface-muted);
 }

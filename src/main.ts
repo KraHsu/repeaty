@@ -1,5 +1,6 @@
 import { initializePlatform } from '@repeaty-platform'
 import { createApp } from 'vue'
+import './styles/fonts.css'
 import './styles/nuxt-ui.css'
 import App from './App.vue'
 import { installApplicationState } from './stores'

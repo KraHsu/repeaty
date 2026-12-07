@@ -33,7 +33,7 @@ docker compose ps
 
 ```bash
 cd crates/sync-relay
-docker build -t repeaty-sync-relay:0.27.0 .
+docker build -t repeaty-sync-relay:0.28.0 .
 
 docker run -d \
   --name repeaty-sync-relay \
@@ -41,7 +41,7 @@ docker run -d \
   -p 127.0.0.1:8787:8787 \
   -v repeaty_relay_data:/data \
   -e REPEATY_RELAY_ACCESS_TOKEN="replace-with-strong-random-token" \
-  repeaty-sync-relay:0.27.0
+  repeaty-sync-relay:0.28.0
 ```
 
 验证本机健康检查（如未设置访问令牌，去掉 `Authorization` 请求头即可）：

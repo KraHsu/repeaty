@@ -4,9 +4,9 @@ import { readSetting, writeSetting, type SettingsStore } from '../settings-store
 
 export const SIDEBAR_WIDTH_KEY = 'repeaty.sidebar.width.v1'
 export const SIDEBAR_EXPANDED_WIDTH_KEY = 'repeaty.sidebar.expanded-width.v1'
-export const SIDEBAR_DEFAULT_WIDTH = 64
+export const SIDEBAR_DEFAULT_WIDTH = 56
 const DEFAULT_EXPANDED_WIDTH = 208
-export const SIDEBAR_MIN_WIDTH = 60
+export const SIDEBAR_MIN_WIDTH = 56
 export const SIDEBAR_MAX_WIDTH = 360
 const COLLAPSED_WIDTH = 160
 const MIN_CONTENT_WIDTH = 400

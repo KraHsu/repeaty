@@ -262,14 +262,14 @@ onMounted(async () => {
 <style scoped>
 .desktop-experience {
   display: grid;
-  gap: var(--space-6, 1.5rem);
+  gap: 1.25rem;
   min-width: 0;
 }
 .desktop-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.625rem;
 }
 .desktop-version {
   font-weight: 600;

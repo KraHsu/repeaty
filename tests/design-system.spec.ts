@@ -23,32 +23,35 @@ async function settings(page: Page) {
 async function typography(page: Page) {
   await expect(page.getByRole('heading', { name: '设置', exact: true })).toHaveCSS(
     'font-size',
-    '28px',
+    '24px',
   )
   await expect(page.getByRole('heading', { name: '界面', exact: true })).toHaveCSS(
     'font-size',
-    '18px',
+    '13px',
   )
-  await expect(page.getByText('界面语言', { exact: true })).toHaveCSS('font-size', '16px')
+  await expect(page.getByText('界面语言', { exact: true })).toHaveCSS('font-size', '14px')
   await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toHaveCSS(
     'font-size',
-    '16px',
+    '14px',
   )
   const descriptions = page.locator('.ui-setting-group__description')
   expect(await descriptions.count()).toBeGreaterThan(0)
   for (const description of await descriptions.all())
-    await expect(description).toHaveCSS('font-size', '14px')
+    await expect(description).toHaveCSS('font-size', '13px')
   await expect(page.locator('.ui-setting-field [data-slot="description"]').first()).toHaveCSS(
     'font-size',
-    '14px',
+    '13px',
   )
-  const family = await page
+  const headingFamily = await page
+    .getByRole('heading', { name: '设置', exact: true })
+    .evaluate((el) => getComputedStyle(el).fontFamily)
+  expect(headingFamily).toMatch(/IBM Plex Serif/i)
+  expect(headingFamily).toMatch(/serif/i)
+  const controlFamily = await page
     .getByRole('combobox', { name: '界面语言', exact: true })
     .evaluate((el) => getComputedStyle(el).fontFamily)
-  await expect(page.getByRole('heading', { name: '设置', exact: true })).toHaveCSS(
-    'font-family',
-    family,
-  )
+  expect(controlFamily).toMatch(/IBM Plex Sans/i)
+  expect(controlFamily).toMatch(/sans-serif/i)
 }
 
 test('settings shares typography roles, visible hover feedback and a responsive layout', async ({
@@ -178,17 +181,17 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'
   })
-  await expect(select).toHaveCSS('font-size', '32px')
+  await expect(select).toHaveCSS('font-size', '28px')
   await select.click()
   await expect(page.getByRole('option', { name: 'English', exact: true })).toHaveCSS(
     'font-size',
-    '32px',
+    '28px',
   )
   await page.keyboard.press('Escape')
-  await expect(page.getByText('界面语言', { exact: true })).toHaveCSS('font-size', '32px')
+  await expect(page.getByText('界面语言', { exact: true })).toHaveCSS('font-size', '28px')
   await expect(page.locator('.ui-setting-field [data-slot="description"]').first()).toHaveCSS(
     'font-size',
-    '28px',
+    '26px',
   )
   const field = page.locator('.ui-setting-field').filter({ has: select })
   expect(await field.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)

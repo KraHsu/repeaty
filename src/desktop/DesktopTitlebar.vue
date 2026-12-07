@@ -175,9 +175,11 @@ onUnmounted(() => {
   height: var(--desktop-titlebar-height, 36px);
   display: flex;
   align-items: stretch;
-  background: var(--app-rail);
+  background: var(--app-rail-vibrancy);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
   color: var(--ui-text);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--ui-border-muted);
   user-select: none;
   -webkit-user-select: none;
 }

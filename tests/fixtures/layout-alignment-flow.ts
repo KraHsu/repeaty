@@ -113,8 +113,8 @@ async function centeredIcon(button: Locator) {
       dy: Math.abs(button.y + button.height / 2 - icon.y - icon.height / 2),
     }
   })
-  expect(metrics.width).toBeGreaterThanOrEqual(36)
-  expect(metrics.height).toBeGreaterThanOrEqual(36)
+  expect(metrics.width).toBeGreaterThanOrEqual(32)
+  expect(metrics.height).toBeGreaterThanOrEqual(32)
   expect(metrics.dx).toBeLessThanOrEqual(1)
   expect(metrics.dy).toBeLessThanOrEqual(1)
 }
@@ -175,7 +175,7 @@ export async function dashboardAndBackupAlignmentFlow(
     })
     expect(focusMetrics.center).toBeLessThanOrEqual(1)
     expect(focusMetrics.arrowCenter).toBeLessThanOrEqual(1)
-    expect(focusMetrics.buttonHeight).toBeGreaterThanOrEqual(44 * scale)
+    expect(focusMetrics.buttonHeight).toBeGreaterThanOrEqual(38 * scale)
     expect(focusMetrics.whitespace).toBe('nowrap')
     expect(focusMetrics.contained).toBe(true)
     const tiles = await page.locator('.b-deck-tile').evaluateAll((elements) =>

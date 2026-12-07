@@ -11,7 +11,7 @@
     font-variant-numeric: tabular-nums;
   }
   .cards-page .card-table-wrap {
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -88,33 +88,33 @@
 
   @media (pointer: fine) {
     .cards-page .card-table th {
-      padding: 0.625rem 0.875rem;
+      padding: 0.5rem 0.75rem;
     }
     .cards-page .card-table td {
-      padding: 0.75rem 0.875rem;
+      padding: 0.625rem 0.75rem;
     }
     .cards-page .expanded-table td:first-child,
     .cards-page .expanded-table th:first-child {
-      padding: 0.75rem 0.625rem;
+      padding: 0.625rem 0.625rem;
     }
     .cards-page .card-table tbody tr .row-actions {
-      opacity: 0.72;
-      transition: opacity var(--motion-fast) var(--ease-standard);
+      color: var(--ui-text-muted);
+      transition: color var(--motion-base) ease-out;
     }
     .cards-page .card-table tbody tr:hover .row-actions,
     .cards-page .card-table tbody tr:focus-within .row-actions {
-      opacity: 1;
+      color: var(--ui-text);
     }
   }
 
   .data-page .storage-banner {
     align-items: flex-start;
-    gap: 1.25rem;
-    margin-top: 1.25rem;
-    padding: 1.5rem 1.75rem;
+    gap: 1rem;
+    margin-top: 1rem;
+    padding: 1.125rem 1.25rem;
     color: var(--ui-text);
     background: var(--paper);
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
   }
@@ -178,8 +178,8 @@
   }
   .data-page .backup-card {
     min-width: 0;
-    padding: 1.75rem;
-    border: 0;
+    padding: 1.25rem;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     background: var(--paper);
     box-shadow: var(--shadow-card);
@@ -223,7 +223,7 @@
     margin-bottom: 0.625rem;
   }
   .data-page .snapshot-list {
-    border: 0;
+    border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     overflow: hidden;

@@ -249,6 +249,7 @@ export async function sourceConnectionFlow(page: Page, info: TestInfo, choose: D
     .locator('.source-markdown-preview')
     .getByRole('link', { name: '查看精确目标', exact: true })
     .click()
+  await expect(page.locator('.source-reader h2')).toHaveText('重名')
   await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveValue(/A 目录的目标/)
   expect((await localLibrary(page)).cards).toEqual(before.cards)

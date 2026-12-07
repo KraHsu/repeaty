@@ -79,7 +79,7 @@ export async function batchReadingFlow(page: Page, read: () => Promise<Library>,
       .getByRole('combobox')
       .first()
       .evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
-  ).toBeGreaterThanOrEqual(16)
+  ).toBeGreaterThanOrEqual(14)
   await page.screenshot({ path: info.outputPath('batch-reading-en.png'), fullPage: true })
   await english.getByRole('button', { name: 'Cancel', exact: true }).click()
   await setInterfaceLanguage(page, 'zh-CN')

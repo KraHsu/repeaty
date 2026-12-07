@@ -12,15 +12,15 @@ const titleId = `setting-group-${useId()}`
     as="section"
     class="ui-setting-group"
     :aria-labelledby="titleId"
-    :ui="{ body: 'space-y-5' }"
+    :ui="{ body: 'space-y-3' }"
   >
     <template #header
-      ><div class="flex min-w-0 flex-wrap items-start justify-between gap-4">
+      ><div class="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div class="ui-setting-group__intro">
           <component
             :is="`h${level}`"
             :id="titleId"
-            class="ui-setting-group__title text-xl font-semibold"
+            class="ui-setting-group__title text-lg font-semibold"
             >{{ title }}</component
           >
           <p v-if="description" class="ui-setting-group__description mt-1 text-xs text-muted">

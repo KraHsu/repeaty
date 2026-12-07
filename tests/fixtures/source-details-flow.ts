@@ -63,7 +63,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   for (const input of await english.locator('input').all()) {
     expect(
       await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
-    ).toBeGreaterThanOrEqual(16)
+    ).toBeGreaterThanOrEqual(14)
   }
   await page.screenshot({ path: info.outputPath('source-details-en.png'), fullPage: true })
   await english.getByRole('button', { name: 'Cancel', exact: true }).click()

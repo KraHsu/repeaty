@@ -17,20 +17,19 @@
   --color-sage-900: #214433;
   --color-sage-950: #14271f;
   --font-sans: var(--font-ui);
-  --font-mono:
-    'SFMono-Regular', ui-monospace, Consolas, 'Liberation Mono', 'Noto Sans Mono', monospace;
-  --text-xs: 0.875rem;
-  --text-sm: 1rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.875rem;
-  --text-3xl: 2.75rem;
+  --font-serif: var(--font-heading);
+  --font-mono: var(--font-mono);
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.0625rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 2.125rem;
 }
 
 :root {
-  /* Define the complete pair of foregrounds and surfaces. Mixing Nuxt's dark
-     text defaults with fixed light surfaces makes controls unreadable. */
+  /* Complete pair of foregrounds and three-depth surfaces for light mode. */
   --ui-primary: var(--color-sage-700);
   --ui-secondary: #6b558d;
   --ui-success: #286843;
@@ -38,45 +37,46 @@
   --ui-warning: #94570d;
   --ui-error: #b32e26;
   --ui-bg: #ffffff;
-  --ui-bg-muted: #f4f5f4;
-  --ui-bg-elevated: #eef0ef;
-  --ui-bg-accented: #e5ebe8;
-  --ui-bg-inverted: #1d201e;
-  --ui-text: #1d201e;
-  --ui-text-muted: #616362;
-  --ui-text-dimmed: #6a6c6b;
-  --ui-text-toned: #3c403e;
-  --ui-text-highlighted: #161917;
+  --ui-bg-muted: #f2f2f5;
+  --ui-bg-elevated: #ececef;
+  --ui-bg-accented: rgba(28, 28, 30, 0.08);
+  --ui-bg-inverted: #1c1c1e;
+  --ui-text: rgba(28, 28, 30, 0.95);
+  --ui-text-muted: rgba(28, 28, 30, 0.7);
+  --ui-text-dimmed: rgba(28, 28, 30, 0.45);
+  --ui-text-toned: rgba(28, 28, 30, 0.82);
+  --ui-text-highlighted: #1c1c1e;
   --ui-text-inverted: #ffffff;
-  --ui-border: #dfe2e0;
-  --ui-border-muted: #eaedeb;
-  --ui-border-accented: #c3c8c5;
-  --ui-border-inverted: #1d201e;
-  --ui-radius: var(--radius-sm, 0.5rem);
+  --ui-border: rgba(28, 28, 30, 0.1);
+  --ui-border-muted: rgba(28, 28, 30, 0.08);
+  --ui-border-accented: rgba(28, 28, 30, 0.12);
+  --ui-border-inverted: #1c1c1e;
+  --ui-radius: var(--radius-sm, 6px);
 }
 
 :root.dark {
+  /* Strict macOS Vibrancy dark palette: #1c1c1e (deep) | #2c2c2e (mid) | #3a3a3c (surface). */
   --ui-primary: #5fbf86;
   --ui-secondary: #c6b4e1;
   --ui-success: #7cd49c;
   --ui-info: #82beff;
   --ui-warning: #f5bf6b;
   --ui-error: #ff8a80;
-  --ui-bg: #262927;
-  --ui-bg-muted: #181a19;
-  --ui-bg-elevated: #202321;
-  --ui-bg-accented: #2e3e34;
-  --ui-bg-inverted: #f2f4f3;
-  --ui-text: #f2f4f3;
-  --ui-text-muted: #b5b7b6;
-  --ui-text-dimmed: #adafad;
-  --ui-text-toned: #d2d5d3;
-  --ui-text-highlighted: #ffffff;
+  --ui-bg: #3a3a3c;
+  --ui-bg-muted: #2c2c2e;
+  --ui-bg-elevated: #1c1c1e;
+  --ui-bg-accented: rgba(255, 255, 255, 0.1);
+  --ui-bg-inverted: rgba(255, 255, 255, 0.95);
+  --ui-text: rgba(255, 255, 255, 0.95);
+  --ui-text-muted: rgba(255, 255, 255, 0.7);
+  --ui-text-dimmed: rgba(255, 255, 255, 0.4);
+  --ui-text-toned: rgba(255, 255, 255, 0.82);
+  --ui-text-highlighted: rgba(255, 255, 255, 0.95);
   --ui-text-inverted: #14271f;
-  --ui-border: #3a3f3c;
-  --ui-border-muted: #2e3230;
-  --ui-border-accented: #545b57;
-  --ui-border-inverted: #f2f4f3;
+  --ui-border: rgba(255, 255, 255, 0.1);
+  --ui-border-muted: rgba(255, 255, 255, 0.08);
+  --ui-border-accented: rgba(255, 255, 255, 0.12);
+  --ui-border-inverted: rgba(255, 255, 255, 0.95);
 }
 
 @media (prefers-reduced-motion: reduce) {

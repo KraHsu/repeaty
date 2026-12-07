@@ -29,9 +29,9 @@ const path = computed(() => workspaceStatus.value?.active?.path)
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
   font-size: var(--font-size-meta);
-  padding: 0.75rem 1rem;
-  margin: 1rem 0;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
   background: var(--sage);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 </style>

@@ -1,16 +1,109 @@
 /** Shared by every edition; Nuxt UI owns control, focus and interaction styling. */
 export const ui = {
-  colors: { primary: 'sage', neutral: 'stone' },
-  button: { slots: { base: 'min-h-11 cursor-pointer' } },
-  input: { slots: { root: 'w-full', base: 'min-h-11' } },
-  formField: {
-    slots: { label: 'text-base', description: 'text-xs', help: 'text-xs', error: 'text-xs' },
+  colors: { primary: 'sage', neutral: 'zinc' },
+  button: {
+    slots: {
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] text-sm cursor-pointer transition-colors duration-200 ease-out',
+    },
   },
-  alert: { slots: { description: 'text-xs' } },
-  textarea: { slots: { root: 'w-full', base: 'leading-relaxed' } },
-  select: { slots: { base: 'min-h-11 w-full cursor-pointer', content: 'z-[1200]' } },
-  selectMenu: { slots: { base: 'min-h-11 w-full', content: 'z-[1200]' } },
-  dropdownMenu: { slots: { content: 'z-[1200]' } },
-  tooltip: { slots: { content: 'z-[1300]' } },
-  popover: { slots: { content: 'z-[1200]' } },
+  input: {
+    slots: {
+      root: 'w-full',
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] placeholder:text-muted transition-colors duration-200 ease-out',
+    },
+    variants: { size: { md: { base: 'text-sm' } } },
+  },
+  formField: {
+    slots: {
+      label: 'text-sm font-medium',
+      description: 'text-xs',
+      help: 'text-xs',
+      error: 'text-xs',
+    },
+  },
+  alert: {
+    slots: {
+      root: 'rounded-[var(--radius-md)] border border-[var(--ui-border)] px-3.5 py-2.5',
+      description: 'text-xs',
+    },
+  },
+  card: { slots: { root: 'rounded-[var(--radius-lg)]' } },
+  badge: { slots: { base: 'rounded-[var(--radius-xs)]' } },
+  checkbox: {
+    slots: { base: 'rounded-[var(--radius-xs)] transition-colors duration-200 ease-out' },
+  },
+  switch: {
+    defaultVariants: { size: 'sm' },
+    slots: {
+      base: 'rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      thumb: 'rounded-[var(--radius-xs)] shadow-none',
+    },
+  },
+  tabs: {
+    slots: {
+      list: 'rounded-[var(--radius-md)] p-[3px]',
+      trigger: 'rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      indicator: 'rounded-[var(--radius-sm)]',
+    },
+    variants: {
+      variant: {
+        pill: {
+          list: 'rounded-[var(--radius-md)]',
+          trigger: 'before:rounded-[var(--radius-sm)]',
+          indicator: 'rounded-[var(--radius-sm)]',
+        },
+      },
+    },
+  },
+  textarea: {
+    slots: {
+      root: 'w-full',
+      base: 'rounded-[var(--radius-sm)] leading-relaxed placeholder:text-muted transition-colors duration-200 ease-out',
+    },
+    variants: { size: { md: { base: 'text-sm' } } },
+  },
+  select: {
+    slots: {
+      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-200 ease-out',
+      placeholder: 'text-muted',
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+      item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
+    },
+    variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
+  },
+  selectMenu: {
+    slots: {
+      base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      placeholder: 'text-muted',
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+      item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
+    },
+    variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
+  },
+  inputMenu: {
+    slots: {
+      base: 'placeholder:text-muted',
+    },
+  },
+  dropdownMenu: {
+    slots: {
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+      item: 'before:rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+    },
+  },
+  tooltip: {
+    slots: {
+      content:
+        'z-[1300] rounded-[var(--radius-sm)] border border-[var(--ui-border-accented)] shadow-none',
+    },
+  },
+  popover: {
+    slots: {
+      content:
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+    },
+  },
 } as const
