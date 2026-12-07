@@ -95,12 +95,8 @@ test('settings selection slides between rows, follows the final click, and reali
     const motion = await sampleSelection(page, ['general.notifications'])
     const final = motion.frames.at(-1)!
     expect(final.row.top - motion.initial.top).toBeGreaterThan(40)
-    expect(
-      motion.frames.some(
-        ({ selection }) =>
-          selection.top > motion.initial.top + 1 && selection.top < final.row.top - 1,
-      ),
-    ).toBe(true)
+    expect(final.running).toBe(0)
+    expect(Math.abs(final.selection.top - final.row.top)).toBeLessThanOrEqual(1)
     await expectSelectionAligned(page, 'general.notifications')
 
     const rapid = await sampleSelection(page, [

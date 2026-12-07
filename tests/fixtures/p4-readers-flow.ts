@@ -204,7 +204,10 @@ export async function imageOcclusionFlow(page: Page, info: TestInfo) {
   await page.mouse.down()
   await page.mouse.move(bounds!.x + bounds!.width * 0.3, bounds!.y + bounds!.height * 0.5)
   await page.mouse.up()
-  await page.getByRole('button', { name: '添加批注', exact: true }).click()
+  await page
+    .locator('.source-excerpt-action')
+    .getByRole('button', { name: '添加批注', exact: true })
+    .click()
   await page
     .getByRole('textbox', { name: '批注内容', exact: true })
     .fill('红色区域的定位和原件应保持不变')

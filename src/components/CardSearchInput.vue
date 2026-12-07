@@ -95,7 +95,7 @@ function editingKey(event: KeyboardEvent) {
     :placeholder="t('关键词、tag:英语、is:due、lapses:>=3…')"
     maxlength="1000"
     :ui="{
-      base: 'min-h-[var(--ui-control-height)] border border-[var(--ui-border)] ring-0 bg-[var(--app-fill-subtle)] rounded-[var(--radius-sm)] transition-colors duration-200 ease-out focus-visible:border-[var(--app-focus-border)] focus-visible:ring-2 focus-visible:ring-[var(--ui-primary)]',
+      base: 'min-h-[var(--ui-control-height)] border border-[var(--ui-border)] ring-0 bg-[var(--app-fill-subtle)] rounded-[var(--radius-sm)] placeholder:text-muted transition-colors duration-200 ease-out focus-visible:border-[var(--app-focus-border)] focus-visible:ring-2 focus-visible:ring-[var(--ui-primary)]',
       content: 'z-[1200] rounded-[var(--radius-md)] max-w-[calc(100vw-1rem)]',
       item: 'min-h-[var(--ui-control-height)] before:rounded-[var(--radius-xs)]',
       itemLabel: 'font-mono text-sm',

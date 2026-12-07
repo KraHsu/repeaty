@@ -127,7 +127,7 @@ fn automatic_restore_and_recent_never_initialize_a_displaced_empty_folder() {
         sessions
             .recent(
                 &epoch(&sessions),
-                folder.to_str().unwrap(),
+                opened["active"]["path"].as_str().unwrap(),
                 opened["active"]["id"].as_str().unwrap()
             )
             .unwrap_err()

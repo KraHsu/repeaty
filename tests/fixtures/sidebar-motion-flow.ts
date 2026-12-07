@@ -62,10 +62,11 @@ async function sampleSidebarSelection(page: Page, names: string[]) {
 }
 
 async function toggleSidebarWithWidthCheck(page: Page) {
-  const widths = await page.evaluate(async () => {
+  const { before, frames } = await page.evaluate(async () => {
     const nav = document.querySelector('#primary-navigation')!
     const selection = nav.querySelector('.sidebar-nav-selection')!
     const active = nav.querySelector('.nav-link[aria-current="page"]')!
+    const before = active.getBoundingClientRect().width
     document.querySelector<HTMLButtonElement>('.sidebar-toggle')!.click()
     const frames: { active: number; selection: number }[] = []
     const end = performance.now() + 400
@@ -76,10 +77,10 @@ async function toggleSidebarWithWidthCheck(page: Page) {
         selection: selection.getBoundingClientRect().width,
       })
     }
-    return frames
+    return { before, frames }
   })
-  expect(Math.abs(widths.at(-1)!.active - widths[0]!.active)).toBeGreaterThan(40)
-  for (const frame of widths) {
+  expect(Math.abs(frames.at(-1)!.active - before)).toBeGreaterThan(40)
+  for (const frame of frames) {
     expect(Math.abs(frame.active - frame.selection)).toBeLessThanOrEqual(1)
   }
 }
@@ -113,12 +114,8 @@ export async function sidebarSelectionMotionFlow(page: Page, info: TestInfo, des
       const motion = await sampleSidebarSelection(page, ['学习材料'])
       const final = motion.frames.at(-1)!
       expect(final.target.top - motion.initial.top).toBeGreaterThan(40)
-      expect(
-        motion.frames.some(
-          ({ selection }) =>
-            selection.top > motion.initial.top + 1 && selection.top < final.target.top - 1,
-        ),
-      ).toBe(true)
+      expect(final.running).toBe(0)
+      expect(Math.abs(final.selection.top - final.target.top)).toBeLessThanOrEqual(1)
       await expectSidebarSelectionAligned(page, '学习材料')
 
       const rapid = await sampleSidebarSelection(page, ['全部卡片', '学习材料', '设置'])

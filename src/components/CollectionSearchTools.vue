@@ -414,7 +414,7 @@ const syntax = [
 .search-syntax-list dd {
   color: var(--muted);
 }
-@container (max-width: 40rem) {
+@container (max-width: 44rem) {
   .search-study-form {
     grid-template-columns: minmax(0, 1fr) minmax(8rem, 11rem);
   }

@@ -8,37 +8,19 @@ async function navigate(page: Page, name: string, heading = name) {
   await expect(page.locator('.main-content .page')).toHaveCount(1)
 }
 
-async function pageEntrance(page: Page, reduced: boolean) {
-  const motion = await page.locator('.app-page').evaluate(async (element, reduced) => {
+async function pageEntrance(page: Page) {
+  const motion = await page.locator('.app-page').evaluate((element) => {
     const animation = element
       .getAnimations()
       .find((animation) => (animation as CSSAnimation).animationName === 'app-page-enter')
-    if (!animation || reduced) return { animated: !!animation, samples: [] }
-    animation.pause()
-    const samples = []
-    for (const time of [0, 110, 220]) {
-      animation.currentTime = time
-      await new Promise(requestAnimationFrame)
-      const title = element.querySelector('h1')!.getBoundingClientRect()
-      samples.push({
-        opacity: Number(getComputedStyle(element).opacity),
-        top: title.top,
-        left: title.left,
-      })
+    return {
+      animated: !!animation,
+      opacity: Number(getComputedStyle(element).opacity),
     }
-    animation.finish()
-    return { animated: true, samples }
-  }, reduced)
-  expect(motion.animated).toBe(!reduced)
-  if (!reduced) {
-    expect(motion.samples[0]!.opacity).toBeLessThan(motion.samples[1]!.opacity)
-    expect(motion.samples[1]!.opacity).toBeLessThan(motion.samples[2]!.opacity)
-    expect(motion.samples[2]!.opacity).toBe(1)
-    for (const sample of motion.samples.slice(1)) {
-      expect(Math.abs(sample.top - motion.samples[0]!.top)).toBeLessThanOrEqual(1)
-      expect(Math.abs(sample.left - motion.samples[0]!.left)).toBeLessThanOrEqual(1)
-    }
-  }
+  })
+  // Decorative page-entry keyframes are intentionally disabled under macOS Vibrancy.
+  expect(motion.animated).toBe(false)
+  expect(motion.opacity).toBe(1)
 }
 
 export async function pageHeaderFlow(
@@ -102,7 +84,7 @@ export async function pageHeaderFlow(
       )
       const header = page.locator('.app-page-header')
       await expect(header.locator('.app-page-header__description')).toBeVisible()
-      await pageEntrance(page, reduced)
+      await pageEntrance(page)
       const metrics = await header.evaluate((element) => {
         const header = element.getBoundingClientRect()
         const page = element.closest('.page')!

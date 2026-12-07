@@ -3,7 +3,14 @@ import type { Page } from '@playwright/test'
 import { setInterfaceLanguage } from '../fixtures/settings-flow'
 
 // Include visible scrollbar gutters when checking the native window's full width.
-test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
+test.use({
+  launchOptions: {
+    ignoreDefaultArgs: ['--hide-scrollbars'],
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+      : {}),
+  },
+})
 
 interface WindowFixture {
   calls: string[]

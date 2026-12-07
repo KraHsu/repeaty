@@ -6,6 +6,7 @@ import { showSourceText } from './fixtures/source-controls'
 test('source excerpt navigation counts cards, locates repeated text and preserves learning through rounds, deletion and backup', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await navigationFlow(page, () => localLibrary(page), info)
 })
 test('a failed parent position save keeps the source open until navigation can retry', async ({

@@ -9,7 +9,7 @@ export const ui = {
   input: {
     slots: {
       root: 'w-full',
-      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] placeholder:text-muted transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm' } } },
   },
@@ -58,13 +58,14 @@ export const ui = {
   textarea: {
     slots: {
       root: 'w-full',
-      base: 'rounded-[var(--radius-sm)] leading-relaxed transition-colors duration-200 ease-out',
+      base: 'rounded-[var(--radius-sm)] leading-relaxed placeholder:text-muted transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm' } } },
   },
   select: {
     slots: {
       base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-200 ease-out',
+      placeholder: 'text-muted',
       content:
         'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
       item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
@@ -74,11 +75,17 @@ export const ui = {
   selectMenu: {
     slots: {
       base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
+      placeholder: 'text-muted',
       content:
         'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
       item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
+  },
+  inputMenu: {
+    slots: {
+      base: 'placeholder:text-muted',
+    },
   },
   dropdownMenu: {
     slots: {

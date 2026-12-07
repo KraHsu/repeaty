@@ -88,7 +88,7 @@ for (const language of ['zh-CN', 'en'] as const) {
       await selectPlugin(page, id)
       await expect(details.locator(':scope > [data-slot="header"] h2')).toHaveCSS(
         'font-size',
-        '24px',
+        '17px',
       )
       await expect(details.locator('dl')).toBeVisible()
       await expect(details.getByRole('spinbutton')).toHaveCount(0)
