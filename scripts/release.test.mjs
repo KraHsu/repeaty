@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
+  archPkgver,
   checkVersions,
   githubApi,
   installerFiles,
@@ -125,11 +126,14 @@ function github() {
 test('accepts stable and prerelease SemVer, rejects ambiguous versions and injected text', () => {
   assert.equal(parseVersion('1.0.0-rc.1').prerelease, true)
   assert.equal(parseVersion('1.0.0+build-1').prerelease, false)
+  assert.equal(archPkgver('0.28.0'), '0.28.0')
+  assert.equal(archPkgver('1.0.0-rc.1'), '1.0.0_rc.1')
+  assert.equal(archPkgver('1.0.0+build-1'), '1.0.0_build_1')
   for (const bad of ['v0.26.0', '0.26', '01.2.3', '1.0.0-01', '1.0.0\n', '1.0.0;echo hi'])
     assert.throws(() => parseVersion(bad))
 })
 
-test('checks all frontend, Rust, Tauri and lockfile versions; enforces the stable 1.0 checklist', async (t) => {
+test('checks all frontend, Rust, Tauri, Arch and lockfile versions; enforces the stable 1.0 checklist', async (t) => {
   const currentVersion = JSON.parse(await readFile('package.json', 'utf8')).version
   assert.equal((await checkVersions()).version, currentVersion)
   const root = await mkdtemp(join(tmpdir(), 'repeaty-release-versions-'))
@@ -138,6 +142,7 @@ test('checks all frontend, Rust, Tauri and lockfile versions; enforces the stabl
     'package.json',
     'package-lock.json',
     'src-tauri/tauri.conf.json',
+    'packaging/arch/PKGBUILD',
     'docs/RELEASE_1_0.md',
     ...['src-tauri', 'crates/workspace-store'].flatMap((directory) => [
       directory + '/Cargo.toml',
@@ -165,10 +170,20 @@ test('checks all frontend, Rust, Tauri and lockfile versions; enforces the stabl
   )
   await assert.rejects(checkVersions(root), /src-tauri\/Cargo.lock repeaty-workspace/)
   await writeFile(join(root, 'src-tauri/Cargo.lock'), desktopLock)
+  const pkgbuild = await readFile(join(root, 'packaging/arch/PKGBUILD'), 'utf8')
+  await writeFile(
+    join(root, 'packaging/arch/PKGBUILD'),
+    pkgbuild.replace('pkgver=' + archPkgver(currentVersion), 'pkgver=0.0.0_mismatch'),
+  )
+  await assert.rejects(checkVersions(root), /packaging\/arch\/PKGBUILD/)
+  await writeFile(join(root, 'packaging/arch/PKGBUILD'), pkgbuild)
   for (const file of files)
     await writeFile(
       join(root, file),
-      (await readFile(join(root, file), 'utf8')).replaceAll(currentVersion, '1.0.0'),
+      (await readFile(join(root, file), 'utf8')).replaceAll(
+        file === 'packaging/arch/PKGBUILD' ? archPkgver(currentVersion) : currentVersion,
+        '1.0.0',
+      ),
     )
   await writeFile(join(root, 'docs/RELEASE_1_0.md'), '- [ ] Verify native installers\n')
   await assert.rejects(checkVersions(root), /Complete docs\/RELEASE_1_0.md/)
@@ -178,7 +193,10 @@ test('checks all frontend, Rust, Tauri and lockfile versions; enforces the stabl
   for (const file of files)
     await writeFile(
       join(root, file),
-      (await readFile(join(root, file), 'utf8')).replaceAll('1.0.0', '1.0.0-rc.1'),
+      (await readFile(join(root, file), 'utf8')).replaceAll(
+        '1.0.0',
+        file === 'packaging/arch/PKGBUILD' ? '1.0.0_rc.1' : '1.0.0-rc.1',
+      ),
     )
   assert.equal((await checkVersions(root)).prerelease, true)
 })
@@ -191,7 +209,7 @@ test('selects only the same main commit, successful matrix jobs and their exact 
   assert.equal(plan.ciRunId, 200)
   assert.deepEqual(
     plan.artifacts.map((entry) => entry.id),
-    [1, 2, 3],
+    [1, 2, 3, 4],
   )
 })
 
@@ -248,7 +266,7 @@ test('rejects failed checks, foreign PRs and missing or ambiguous artifacts befo
     [
       'duplicate artifact',
       (s) => {
-        s.artifacts.push({ ...s.artifacts[0], id: 4 })
+        s.artifacts.push({ ...s.artifacts[0], id: 5 })
       },
     ],
     [
@@ -289,17 +307,17 @@ test('waits for CI and skips older main commits or an already published version'
   assert.equal(state.calls.length - before, 2)
 })
 
-test('requires three versioned architectures and builds checksums from the actual installer bytes', async (t) => {
+test('requires four versioned architectures and builds checksums from the actual installer bytes', async (t) => {
   const directory = await installers(t)
   const assets = await installerFiles(directory, version)
-  assert.equal(assets.length, 4)
+  assert.equal(assets.length, 5)
   for (const asset of assets) assert.equal(asset.hash, hash(asset.bytes))
   const sums = assets.at(-1).bytes.toString()
-  for (const asset of assets.slice(0, 3))
+  for (const asset of assets.slice(0, 4))
     assert.ok(sums.includes(asset.hash + '  ' + asset.name + '\n'))
   await assert.rejects(installerFiles(directory, '0.27.0'), /version or architecture/)
   await rm(join(directory, platforms[0].artifact), { recursive: true })
-  await assert.rejects(installerFiles(directory, version), /three tested/)
+  await assert.rejects(installerFiles(directory, version), /four tested/)
 })
 
 test('rejects empty files and symlinks instead of publishing misleading installers', async (t) => {
@@ -324,7 +342,7 @@ test('rejects empty files and symlinks instead of publishing misleading installe
   await assert.rejects(installerFiles(directory, version), /symlinks/)
 })
 
-test('publishes only after four uploads match GitHub checksums, and prereleases preserve Latest', async (t) => {
+test('publishes only after five uploads match GitHub checksums, and prereleases preserve Latest', async (t) => {
   for (const value of [version, '0.27.0-beta.1'])
     await t.test(value, async (t) => {
       const directory = await installers(t, value)
@@ -335,7 +353,7 @@ test('publishes only after four uploads match GitHub checksums, and prereleases 
       assert.equal(state.release.target_commitish, context.sha)
       assert.equal(state.release.prerelease, value.includes('-'))
       assert.equal(state.release.make_latest, value.includes('-') ? 'false' : 'true')
-      assert.equal(state.uploads.length, 4)
+      assert.equal(state.uploads.length, 5)
       assert.ok(state.release.body.includes(marker))
       assert.ok(state.release.body.includes('未配置代码签名或公证'))
     })
@@ -355,7 +373,7 @@ test('keeps an upload failure as a draft and can resume an owned partial draft',
   state.badDigest = false
   await publishRelease(api, context, plan, directory)
   assert.equal(state.release.draft, false)
-  assert.equal(state.uploads.length, 4)
+  assert.equal(state.uploads.length, 5)
   assert.equal(
     state.calls.filter((call) => call.path === '/releases' && call.method === 'POST').length,
     1,

@@ -19,6 +19,14 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
+Arch Linux 上可直接使用 [packaging/arch/PKGBUILD](../packaging/arch/PKGBUILD) 本地打包，或在构建出发布二进制后生成 pacman 安装包：
+
+```bash
+npm run desktop:build -- --no-bundle
+node scripts/build-arch-package.mjs
+sudo pacman -U src-tauri/target/release/bundle/arch/Repeaty_*_x86_64.pkg.tar.zst
+```
+
 `npm run desktop:build -- --debug --no-bundle` 可生成包含网页资源的调试程序，无需开发服务器。只用 `cargo build` 得到的开发程序依赖 Vite 开发地址。
 
 ## 窗口标题栏
