@@ -127,9 +127,12 @@ export async function dashboardAndBackupAlignmentFlow(
   await page.setViewportSize({ width: 1440, height: 1000 })
   const overview = page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true })
   await overview.click()
-  if (!(await page.locator('.b-deck-tile').count())) {
-    await page.getByRole('button', { name: '添加入门卡组', exact: true }).click()
-    await expect(page.locator('.b-deck-tile').first()).toBeVisible()
+  const deckTile = page.locator('.b-deck-tile').first()
+  const addStarter = page.getByRole('button', { name: '添加入门卡组', exact: true })
+  await expect(deckTile.or(addStarter)).toBeVisible()
+  if (await addStarter.isVisible()) {
+    await addStarter.click()
+    await expect(deckTile).toBeVisible()
   }
   // Selecting a deck changes the central review object without navigating away.
   const selectedTile = page.locator('.b-deck-tile').last()
