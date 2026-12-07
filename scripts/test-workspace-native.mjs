@@ -71,12 +71,57 @@ const click = async (text) => {
     text,
   )
 }
+const clickInDialog = async (text) => {
+  await until(
+    () =>
+      execute(
+        'return [...document.querySelectorAll(\'[role="dialog"] button\')].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length)',
+        text,
+      ),
+    `dialog button ${text}`,
+  )
+  return execute(
+    'const button=[...document.querySelectorAll(\'[role="dialog"] button\')].find(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length);if(!button)throw Error("Missing dialog button "+arguments[0]);button.click()',
+    text,
+  )
+}
 const invoke = (name, args = {}) =>
   execute('return window.__TAURI_INTERNALS__.invoke(arguments[0],arguments[1])', name, args)
-const enter = () =>
-  execute(
-    "[...document.querySelectorAll('.main-nav button')].find(b=>b.textContent.includes('工作目录')).click()",
+const navigate = async (id) => {
+  const selector = `.main-nav button[data-navigation-id="${id}"]`
+  await until(() => execute('return Boolean(document.querySelector(arguments[0]))', selector), id)
+  await execute(
+    'const b=document.querySelector(arguments[0]);if(!b)throw Error("Missing nav "+arguments[0]);b.click()',
+    selector,
   )
+}
+const enter = () => navigate('workspace')
+async function ensureChinese(returnTo) {
+  if (await execute("return document.documentElement.lang==='zh-CN'")) return
+  await navigate('settings')
+  await until(
+    () =>
+      execute(
+        'return [...document.querySelectorAll(".ui-setting-field")].some(f=>/^(界面语言|Interface language)$/.test(f.querySelector("label")?.textContent?.trim()??"")&&Boolean(f.querySelector(\'[role="combobox"]\')))',
+      ),
+    'language setting field',
+  )
+  await execute(
+    'const f=[...document.querySelectorAll(".ui-setting-field")].find(f=>/^(界面语言|Interface language)$/.test(f.querySelector("label")?.textContent?.trim()??""));const c=f.querySelector(\'[role="combobox"]\');c.focus();c.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}))',
+  )
+  await until(
+    () =>
+      execute(
+        'return [...document.querySelectorAll(\'[role="option"]\')].some(o=>o.textContent?.trim()==="中文（简体）")',
+      ),
+    'zh-CN language option',
+  )
+  await execute(
+    'const o=[...document.querySelectorAll(\'[role="option"]\')].find(o=>o.textContent?.trim()==="中文（简体）");o.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))',
+  )
+  await until(() => execute("return document.documentElement.lang==='zh-CN'"), 'zh-CN active')
+  await navigate(returnTo)
+}
 async function start() {
   session = (
     await command('/session', {
@@ -102,8 +147,11 @@ async function start() {
       ),
       true,
     )
-  await execute(
-    "const s=document.querySelector('.language-picker select');s.value='zh-CN';s.dispatchEvent(new Event('change',{bubbles:true}))",
+  const hadDeck = await execute("return Boolean(document.querySelector('.deck-title'))")
+  await ensureChinese(hadDeck ? 'overview' : 'workspace')
+  await until(
+    () => execute("return Boolean(document.querySelector('.workspace-welcome, .deck-title'))"),
+    'workspace UI ready in zh-CN',
   )
 }
 async function picker(button, path) {
@@ -158,21 +206,15 @@ const fill = (selector, value) =>
     selector,
     value,
   )
-const language = () =>
-  execute(
-    "const s=document.querySelector('.language-picker select');s.value='zh-CN';s.dispatchEvent(new Event('change',{bubbles:true}))",
-  )
 async function ready() {
   await until(
     () => execute("return Boolean(document.querySelector('.deck-title'))"),
     'learning library ready',
   )
-  await language()
-}
-async function navigate(label) {
-  await execute(
-    "const b=[...document.querySelectorAll('.main-nav button')].find(b=>[...b.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join('').trim()===arguments[0]);if(!b)throw Error('Missing nav');b.click()",
-    label,
+  await ensureChinese('overview')
+  await until(
+    () => execute("return Boolean(document.querySelector('.deck-title'))"),
+    'learning library ready in zh-CN',
   )
 }
 try {
@@ -207,7 +249,7 @@ try {
   let saved = await nativeLibrary()
   const note = saved.library.notes.find((n) => n.front === 'Native workspace question🙂')
   assert.ok(note)
-  await navigate('学习概览')
+  await navigate('overview')
   await click('开始复习')
   await click('显示答案')
   await execute(
@@ -297,7 +339,10 @@ try {
   )
   await click('移除这条笔记')
   await until(
-    () => execute("return document.querySelector('dialog')?.textContent.includes('确认移除笔记')"),
+    () =>
+      execute(
+        "return document.querySelector('[role=\"dialog\"]')?.textContent.includes('确认移除笔记')",
+      ),
     'removal confirmation',
   )
   await mkdir('test-results', { recursive: true })
@@ -419,7 +464,7 @@ try {
     await until(
       () =>
         execute(
-          "return !document.querySelector('dialog')&&document.querySelector('.workspace-manager')?.getAttribute('aria-busy')==='false'",
+          "return !document.querySelector('[role=\"dialog\"]')&&document.querySelector('.workspace-manager')?.getAttribute('aria-busy')==='false'",
         ),
       'source acceptance completed',
     )
@@ -430,13 +475,28 @@ try {
     (source) => source.title === '原生材料',
   )
   assert.ok(firstSource)
-  await click('学习材料')
-  await until(
-    () =>
-      execute("return document.querySelector('.source-text')?.value===arguments[0]", sourceBody),
-    'source text loaded',
-  )
-  await click('阅读 Markdown 预览')
+  const showSourceBody = async (expectedBody) => {
+    await navigate('sources')
+    await until(
+      () =>
+        execute(
+          "const el=document.querySelector('.source-text, .source-markdown-preview');return Boolean(el)&&el.getAttribute('aria-busy')==='false'",
+        ),
+      'source reader ready',
+    )
+    if (await execute("return Boolean(document.querySelector('.source-markdown-preview'))"))
+      await click('查看 Markdown 原文')
+    await until(
+      () =>
+        execute(
+          "return document.querySelector('.source-text')?.value===arguments[0]",
+          expectedBody,
+        ),
+      'source text loaded',
+    )
+    await click('阅读 Markdown 预览')
+  }
+  await showSourceBody(sourceBody)
   const previewReady = (selector, width) =>
     execute(
       'const p=document.querySelector(arguments[0]);return Boolean(p?.querySelector("img")?.naturalWidth' +
@@ -484,15 +544,13 @@ try {
   )
   assert.equal(changedSource.versions[0].mediaId, firstSource.mediaId)
   assert.notEqual(changedSource.inlineMedia[0].mediaId, firstSource.inlineMedia[0].mediaId)
-  await click('学习材料')
-  await until(
-    () =>
-      execute("return document.querySelector('.source-text')?.value===arguments[0]", changedBody),
-    'changed source loaded',
-  )
-  await click('阅读 Markdown 预览')
+  await showSourceBody(changedBody)
   await showMedia('.source-markdown-preview', 1)
   await click('历史版本')
+  await until(
+    () => execute('return Boolean(document.querySelector(".source-version-list button"))'),
+    'source version list',
+  )
   await execute('document.querySelector(".source-version-list button").click()')
   await until(
     () =>
@@ -502,13 +560,13 @@ try {
       ),
     'original source version loaded',
   )
-  await click('阅读 Markdown 预览')
-  await showMedia('dialog .card-content', 2)
+  await clickInDialog('阅读 Markdown 预览')
+  await showMedia('[role="dialog"] .card-content', 2)
   await writeFile(
     'test-results/workspace-source-native.png',
     Buffer.from(await command(`/session/${session}/screenshot`), 'base64'),
   )
-  await click('关闭')
+  await clickInDialog('关闭')
   await enter()
   await until(
     () =>
@@ -555,6 +613,10 @@ try {
     () => execute("return Boolean(document.querySelector('.workspace-welcome'))"),
     'empty workspace view',
   )
+  await until(
+    () => execute("return Boolean(document.querySelector('.workspace-recent-entry'))"),
+    'recent workspace entry',
+  )
   await execute("document.querySelector('.workspace-recent-entry').click()")
   await ready()
   assert.deepEqual(await nativeLibrary(), saved)
@@ -596,7 +658,7 @@ try {
     log.push(
       JSON.stringify(
         await execute(
-          'return [...document.querySelectorAll(".source-markdown-preview img, .source-markdown-preview audio, dialog img, dialog audio")].map(n=>({tag:n.tagName,src:n.getAttribute("src"),width:n.naturalWidth,ready:n.readyState,error:n.error?.code}))',
+          'return [...document.querySelectorAll(".source-markdown-preview img, .source-markdown-preview audio, [role=\\"dialog\\"] img, [role=\\"dialog\\"] audio")].map(n=>({tag:n.tagName,src:n.getAttribute("src"),width:n.naturalWidth,ready:n.readyState,error:n.error?.code}))',
         ),
       ),
     )
