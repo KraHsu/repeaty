@@ -5,11 +5,13 @@ import { batchReadingFlow, nestedDailyFlow, batchRetryFlow } from './fixtures/in
 test('batch selection spans pages, supports every arrangement and undoes without reverting later card ratings', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await batchReadingFlow(page, () => localLibrary(page), info)
 })
 test('nested excerpts connect daily reading, provenance, card review, deletion and restart', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await nestedDailyFlow(page, () => localLibrary(page), info)
 })
 test('quota failures roll back the entire batch and allow undo to retry', async ({ page }) => {

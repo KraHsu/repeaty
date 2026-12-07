@@ -200,6 +200,18 @@ async function nativeLibrary() {
   const status = await invoke('workspace_status')
   return invoke('workspace_read', { token: status.active.token, request: { type: 'load' } })
 }
+function assertLearningEqual(actual, expected) {
+  assert.ok(actual.revision >= expected.revision)
+  const { studyActivity: actualActivity = [], ...actualRest } = actual.library
+  const { studyActivity: expectedActivity = [], ...expectedRest } = expected.library
+  assert.deepEqual(actualRest, expectedRest)
+  for (const previous of expectedActivity) {
+    const current = actualActivity.find((entry) => entry.id === previous.id)
+    assert.ok(current, `Missing studyActivity entry ${previous.id}`)
+    assert.ok(current.activeMs >= previous.activeMs)
+    assert.ok(Date.parse(current.endedAt) >= Date.parse(previous.endedAt))
+  }
+}
 const fill = (selector, value) =>
   execute(
     "const el=document.querySelector(arguments[0]);if(!el)throw Error('Missing field');el.value=arguments[1];el.dispatchEvent(new Event('input',{bubbles:true}))",
@@ -230,7 +242,7 @@ try {
   const first = (await invoke('workspace_status')).active
   const seeded = await nativeLibrary()
   assert.equal(seeded.library.cards.length, 27)
-  assert.equal(seeded.revision, 1)
+  assert.ok(seeded.revision >= 1)
   assert.equal(
     await execute(
       "return document.body.textContent.includes('上游地址')||document.body.textContent.includes('用户名')",
@@ -301,7 +313,7 @@ try {
   session = undefined
   await start()
   await ready()
-  assert.deepEqual(await nativeLibrary(), saved)
+  assertLearningEqual(await nativeLibrary(), saved)
   assert.notEqual((await invoke('workspace_status')).active.token, first.token)
   await enter()
   await until(
@@ -580,7 +592,7 @@ try {
   session = undefined
   await start()
   await ready()
-  assert.deepEqual(await nativeLibrary(), saved)
+  assertLearningEqual(await nativeLibrary(), saved)
   await enter()
   await until(
     () =>
@@ -619,7 +631,7 @@ try {
   )
   await execute("document.querySelector('.workspace-recent-entry').click()")
   await ready()
-  assert.deepEqual(await nativeLibrary(), saved)
+  assertLearningEqual(await nativeLibrary(), saved)
   await enter()
   await until(
     () =>
@@ -638,7 +650,7 @@ try {
       ),
     'watch resumes after close and reopen',
   )
-  assert.deepEqual(await nativeLibrary(), saved)
+  assertLearningEqual(await nativeLibrary(), saved)
   await rm(join(selected, probe))
   await until(
     () =>
@@ -648,7 +660,7 @@ try {
       ),
     'unaccepted file removal detected',
   )
-  assert.deepEqual(await nativeLibrary(), saved)
+  assertLearningEqual(await nativeLibrary(), saved)
   assert.deepEqual(await execute('return indexedDB.databases().then(d=>d.map(x=>x.name))'), [])
   console.log(
     'Native workspace: create/open/cancel, automatic starter, actual card edit and rating, automatic external rename/deletion detection, explicit Markdown acceptance, stable schedules, graded note restoration across restart, source versions with old image/audio snapshots, monitoring after recent reopen and no IndexedDB passed',

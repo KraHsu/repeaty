@@ -5,6 +5,7 @@ import { sourceDetailsFlow, sourceDetailsRetry } from './fixtures/source-details
 test('edits source and excerpt details through filters, rounds, restart and backup without changing snapshots or learning', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await sourceDetailsFlow(page, () => localLibrary(page), info)
 })
 

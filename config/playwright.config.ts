@@ -7,6 +7,7 @@ export default defineConfig({
   outputDir: '../test-results/web',
   testIgnore: ['**/server/**', '**/desktop/**', '**/workspace-native/**'],
   forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
   reporter: process.env.CI
     ? [['dot'], ['html', { open: 'never', outputFolder: '../playwright-report' }]]

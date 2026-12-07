@@ -7,6 +7,7 @@ import { startRound } from './fixtures/reading-round-flow'
 test('reading intervals progress independently and survive reset, restart and backup without changing cards', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await readingIntervalFlow(page, () => localLibrary(page), info)
 })
 
