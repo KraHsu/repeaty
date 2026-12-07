@@ -6,9 +6,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 export const platforms = [
   { artifact: 'repeaty-ubuntu-24.04', job: 'Desktop (ubuntu-24.04)', suffix: 'amd64.deb' },
+  { artifact: 'repeaty-archlinux', job: 'Desktop (archlinux)', suffix: 'x86_64.pkg.tar.zst' },
   { artifact: 'repeaty-windows-latest', job: 'Desktop (windows-latest)', suffix: 'x64-setup.exe' },
   { artifact: 'repeaty-macos-latest', job: 'Desktop (macos-latest)', suffix: 'aarch64.dmg' },
 ]
+
+export function archPkgver(version) {
+  return parseVersion(version).version.replace(/[-+]/g, '_')
+}
 
 export function parseVersion(version) {
   const match =
@@ -60,6 +65,13 @@ export async function checkVersions(root = '.') {
     ])
   for (const [path, actual] of versions)
     if (actual !== version) throw new Error(path + ': expected ' + version + ', found ' + actual)
+  const pkgbuild = await readFile(join(root, 'packaging/arch/PKGBUILD'), 'utf8')
+  const expectedPkgver = archPkgver(version)
+  const actualPkgver = /^pkgver=([^\s#]+)/m.exec(pkgbuild)?.[1]
+  if (actualPkgver !== expectedPkgver)
+    throw new Error(
+      'packaging/arch/PKGBUILD: expected ' + expectedPkgver + ', found ' + actualPkgver,
+    )
   if (parsed.core === '1.0.0' && !parsed.prerelease) {
     const checklist = await readFile(join(root, 'docs/RELEASE_1_0.md'), 'utf8')
     if (/^-\s+\[ \]/m.test(checklist) || !/^-\s+\[x\]/m.test(checklist))
@@ -187,7 +199,7 @@ export async function installerFiles(directory, version) {
   }
   const names = (await readdir(directory)).sort()
   if (JSON.stringify(names) !== JSON.stringify(platforms.map((p) => p.artifact).sort()))
-    throw new Error('Expected exactly the three tested platform artifacts')
+    throw new Error('Expected exactly the four tested platform artifacts')
   const assets = []
   for (const platform of platforms) {
     files.length = 0
@@ -252,7 +264,7 @@ export async function publishRelease(api, context, plan, directory) {
         prerelease: plan.prerelease,
         body:
           notes.body +
-          '\n\n### 安装包\n\nLinux x86_64（.deb）、Windows x64（.exe）、macOS Apple Silicon（.dmg）。Windows / macOS 安装包未配置代码签名或公证。\n\n升级前请导出完整备份；账户服务另备份数据目录。已知限制见 [发布清单](https://github.com/' +
+          '\n\n### 安装包\n\nLinux x86_64（.deb、Arch Linux .pkg.tar.zst）、Windows x64（.exe）、macOS Apple Silicon（.dmg）。Windows / macOS 安装包未配置代码签名或公证。\n\n升级前请导出完整备份；账户服务另备份数据目录。已知限制见 [发布清单](https://github.com/' +
           plan.repository +
           '/blob/' +
           plan.sha +

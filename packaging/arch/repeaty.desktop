@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Education;
+Comment=Flashcards and spaced repetition
+Exec=repeaty-desktop
+StartupWMClass=repeaty-desktop
+Icon=repeaty-desktop
+Name=Repeaty
+Terminal=false
+Type=Application

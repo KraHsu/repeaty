@@ -1,0 +1,76 @@
+# Maintainer: CharlesHsu <https://github.com/KraHsu/repeaty>
+pkgname=repeaty
+pkgver=0.28.0
+pkgrel=1
+pkgdesc='Flashcards and spaced repetition, with your learning library in one folder'
+arch=('x86_64')
+url='https://github.com/KraHsu/repeaty'
+license=('AGPL-3.0-only')
+depends=(
+  'cairo'
+  'dbus'
+  'gdk-pixbuf2'
+  'glib2'
+  'glibc'
+  'gtk3'
+  'hicolor-icon-theme'
+  'libayatana-appindicator'
+  'libgcc'
+  'libsoup3'
+  'webkit2gtk-4.1'
+)
+optdepends=(
+  'xdg-utils: open external links in the default browser'
+)
+makedepends=(
+  'nodejs>=24'
+  'npm'
+  'pkgconf'
+  'rust'
+)
+options=('!lto' '!debug')
+source=('repeaty.desktop')
+sha256sums=('b100678815d83bc78dac749c43d8177d422748aeb8a9b186bbe2fb76298a227d')
+
+_repo_root() {
+  if [[ -n "${REPEATY_SOURCE_DIR:-}" ]]; then
+    printf '%s\n' "$REPEATY_SOURCE_DIR"
+  else
+    dirname "$(dirname "$(readlink -f "$srcdir/repeaty.desktop")")"
+  fi
+}
+
+build() {
+  if [[ -n "${REPEATY_PREBUILT_BINARY:-}" ]]; then
+    if [[ ! -x "$REPEATY_PREBUILT_BINARY" ]]; then
+      printf 'Prebuilt binary not executable: %s\n' "$REPEATY_PREBUILT_BINARY" >&2
+      return 1
+    fi
+    return 0
+  fi
+
+  local root
+  root="$(_repo_root)"
+  cd "$root"
+  npm ci
+  npm run desktop:build -- --no-bundle
+}
+
+package() {
+  local root binary
+  root="$(_repo_root)"
+  binary="${REPEATY_PREBUILT_BINARY:-$root/src-tauri/target/release/repeaty-desktop}"
+
+  install -Dm755 "$binary" "$pkgdir/usr/bin/repeaty-desktop"
+  install -Dm644 "$srcdir/repeaty.desktop" "$pkgdir/usr/share/applications/repeaty.desktop"
+  install -Dm644 "$root/src-tauri/icons/32x32.png" \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/repeaty-desktop.png"
+  install -Dm644 "$root/src-tauri/icons/128x128.png" \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/repeaty-desktop.png"
+  install -Dm644 "$root/src-tauri/icons/128x128@2x.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/repeaty-desktop.png"
+  install -Dm644 "$root/src-tauri/icons/icon.png" \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/repeaty-desktop.png"
+  install -Dm644 "$root/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$root/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}
