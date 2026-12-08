@@ -136,7 +136,7 @@ const countLabel = computed(() =>
   gap: 8px 12px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--ui-border-muted);
-  background: var(--app-surface-subtle);
+  background: var(--app-panel-mid);
   flex-shrink: 0;
 }
 .log-toolbar-heading {
@@ -151,6 +151,7 @@ const countLabel = computed(() =>
 }
 .log-toolbar-title {
   margin: 0;
+  font-family: var(--font-heading);
   font-size: var(--font-size-meta);
   font-weight: var(--font-weight-semibold);
   color: var(--ui-text);
@@ -158,7 +159,8 @@ const countLabel = computed(() =>
 }
 .log-toolbar-count {
   padding: 1px 7px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--ui-border-muted);
   background: var(--app-fill-subtle);
   color: var(--ui-text-muted);
   font-size: var(--font-size-caption);

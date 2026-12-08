@@ -99,6 +99,7 @@ function inspectLog() {
   width: 38px;
   height: 38px;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border-muted);
   flex-shrink: 0;
   color: var(--ui-error);
   background: color-mix(in srgb, var(--ui-error) 12%, transparent);
@@ -141,7 +142,8 @@ function inspectLog() {
 .notification-modal-code {
   padding: 2px 7px;
   border-radius: var(--radius-xs);
-  background: var(--app-fill-subtle);
+  border: 1px solid var(--ui-border-muted);
+  background: var(--app-code-bg);
   color: var(--ui-text);
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);

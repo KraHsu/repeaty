@@ -418,7 +418,6 @@ const BLOCKING_LOCALIZED_KEYS = new Set<string>([
   '这个学习库已在另一窗口中打开。',
   '学习库已切换，请重新打开当前内容。',
   '学习库内容已变化，请重新载入。',
-  '浏览器存储空间不足，未保存本次修改。请先导出备份。',
   '本地数据库版本已更新，请刷新当前页面后重试。',
   '目录中包含链接或不支持的文件，操作已停止。',
   '备份损坏或校验不一致，未恢复任何内容。',
@@ -467,7 +466,7 @@ export function semanticizeNotification(
       code = code ?? 'QuotaExceededError'
       channel = options.channel ?? 'workspace'
       raw = raw ?? formatRawLog(input)
-      blocking = level === 'error'
+      blocking = false
     } else {
       const classified = classifyRawString(input.message, level)
       if (classified.isRaw && classified.semanticText) {

@@ -197,10 +197,9 @@ onUnmounted(() => {
   z-index: 800;
   display: flex;
   flex-direction: column;
-  background: var(--ui-bg);
+  background: var(--app-panel-mid);
   border-top: 1px solid var(--ui-border);
-  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.08);
-  transition: left var(--motion-slow) var(--ease-sheet);
+  box-shadow: none;
 }
 .log-panel-resizing {
   user-select: none;
@@ -220,11 +219,13 @@ onUnmounted(() => {
   left: 0;
   right: 0;
   top: 3px;
-  height: 2px;
+  height: 1px;
   background: transparent;
-  transition: background var(--motion-fast) var(--ease-standard);
+  transition: background-color var(--motion-base) ease-out;
 }
-.log-panel-resizer:hover::after,
+.log-panel-resizer:hover::after {
+  background: var(--app-focus-border);
+}
 .log-panel-resizer:focus-visible::after,
 .log-panel-resizing .log-panel-resizer::after {
   background: var(--ui-primary);
@@ -262,11 +263,6 @@ onUnmounted(() => {
 @media (max-width: 720px) {
   .log-panel {
     left: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .log-panel {
-    transition: none;
   }
 }
 </style>

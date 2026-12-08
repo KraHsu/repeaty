@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { Check, ChevronRight, Copy } from '@lucide/vue'
+import { Check, ChevronDown, ChevronRight, Copy } from '@lucide/vue'
 import { UiButton } from '../ui'
 import { t } from '../../i18n'
 import type { LogChannel, LogEntry } from '../../logs'
@@ -97,12 +97,8 @@ onUnmounted(() => {
         :aria-label="t(expanded ? '收起原始数据' : '展开原始数据')"
         @click.stop="toggleRaw"
       >
-        <ChevronRight
-          :size="14"
-          class="log-chevron-icon"
-          :class="{ 'log-chevron-open': expanded }"
-          aria-hidden="true"
-        />
+        <ChevronDown v-if="expanded" :size="14" class="log-chevron-icon" aria-hidden="true" />
+        <ChevronRight v-else :size="14" class="log-chevron-icon" aria-hidden="true" />
       </button>
       <span v-else class="log-entry-spacer" aria-hidden="true" />
       <time class="log-entry-time" :datetime="entry.timestamp">{{ timeText }}</time>
@@ -130,7 +126,7 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--app-soft-line);
 }
 .log-entry-selected {
-  background: color-mix(in srgb, var(--ui-primary) 7%, transparent);
+  background: var(--app-selected);
 }
 .log-entry-header {
   display: flex;
@@ -140,6 +136,7 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: var(--font-size-meta);
   line-height: 1.5;
+  transition: background-color var(--motion-base) ease-out;
 }
 .log-entry-header:hover {
   background: var(--app-fill-subtle);
@@ -155,21 +152,24 @@ onUnmounted(() => {
 }
 .log-entry-chevron {
   padding: 0;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ui-text-muted);
   cursor: pointer;
   border-radius: var(--radius-xs);
+  transition:
+    background-color var(--motion-base) ease-out,
+    border-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
 }
 .log-entry-chevron:hover {
   color: var(--ui-text);
   background: var(--app-fill-hover);
 }
-.log-chevron-icon {
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
-.log-chevron-open {
-  transform: rotate(90deg);
+.log-entry-chevron:focus-visible {
+  outline: none;
+  border-color: var(--app-focus-border);
+  color: var(--ui-text);
 }
 .log-entry-time {
   font-family: var(--font-mono);
@@ -204,6 +204,7 @@ onUnmounted(() => {
   font-size: var(--font-size-caption);
   color: var(--ui-text-muted);
   background: var(--app-fill-subtle);
+  border: 1px solid var(--ui-border-muted);
   padding: 0 6px;
   border-radius: var(--radius-xs);
   flex-shrink: 0;
@@ -219,6 +220,7 @@ onUnmounted(() => {
   font-size: var(--font-size-caption);
   color: var(--ui-text-muted);
   background: var(--app-code-bg);
+  border: 1px solid var(--ui-border-muted);
   padding: 0 6px;
   border-radius: var(--radius-xs);
   flex-shrink: 0;
@@ -256,10 +258,5 @@ onUnmounted(() => {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ui-text);
-}
-@media (prefers-reduced-motion: reduce) {
-  .log-chevron-icon {
-    transition: none;
-  }
 }
 </style>

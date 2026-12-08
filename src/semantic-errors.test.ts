@@ -66,6 +66,13 @@ describe('semantic error sanitization', () => {
     expect(recoverable.mode).toBe('toast')
     expect(t(recoverable.text)).toBe('文件不是有效的 JSON。')
 
+    const quota = semanticizeNotification(
+      new LocalizedError(msg('浏览器存储空间不足，未保存本次修改。请先导出备份。')),
+      { level: 'error' },
+    )
+    expect(quota.mode).toBe('toast')
+    expect(t(quota.text)).toContain('存储空间不足')
+
     const blocking = semanticizeNotification(
       new LocalizedError(msg('无法读写工作目录，请检查磁盘空间和文件权限。')),
       { level: 'error' },

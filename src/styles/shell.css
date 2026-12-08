@@ -13,9 +13,6 @@
     border-right: 1px solid var(--ui-border-muted);
     gap: 10px;
   }
-  .app-layout.sidebar-resizing > .log-panel {
-    transition: none;
-  }
   .app-layout.log-panel-open > .main-content {
     padding-bottom: var(--log-panel-offset, 0px);
   }
@@ -234,7 +231,7 @@
     min-width: 15px;
     height: 15px;
     padding: 0 4px;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-xs);
     background: var(--ui-error);
     color: var(--ui-text-inverted);
     font-size: 0.65rem;

@@ -44,7 +44,10 @@ test('info expires, warnings persist until dismissed, and popup preferences pres
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByLabel('警告通知', { exact: true }).uncheck()
   await expect(page.locator('.inline-notifications .warning')).toContainText('顽固卡')
-  await page.locator('.inline-notifications .warning button').click()
+  await page
+    .locator('.inline-notifications .warning')
+    .getByRole('button', { name: '关闭提示', exact: true })
+    .click()
   await expect(warning).toHaveCount(0)
 })
 
@@ -73,7 +76,10 @@ test('a failed grade keeps the current answer and can be retried once, with a ma
   await expect(page.locator('.flashcard')).toHaveCount(0)
   expect((await readBrowserLibrary(page)).reviews).toHaveLength(1)
   await expect(page.locator('.notification.error')).toBeVisible()
-  await page.locator('.notification.error button').click()
+  await page
+    .locator('.notification.error')
+    .getByRole('button', { name: '关闭提示', exact: true })
+    .click()
   await expect(page.locator('.notification.error')).toHaveCount(0)
 })
 test('the no-MCP instructions remain available offline', async ({ page, context }) => {
