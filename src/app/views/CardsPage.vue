@@ -44,27 +44,27 @@ const balanceIds = ref<string[]>()
     <template #actions>
       <UiButton
         v-bind="{ variant: 'ghost', icon: true }"
-        type="submit"
+        type="button"
         v-if="currentDeck"
         :aria-label="t('编辑当前卡组')"
         @click="editDeck(currentDeck)"
       >
-        <Pencil :size="18" /></UiButton
+        <Pencil :size="17" /></UiButton
       ><UiButton
         v-bind="{ variant: 'ghost', icon: true }"
-        type="submit"
+        type="button"
         v-if="currentDeck"
         class="danger-text"
         :aria-label="t('删除当前卡组')"
         @click="confirmDeleteDeck(currentDeck)"
       >
-        <Trash2 :size="18" />
+        <Trash2 :size="17" />
       </UiButton>
-      <UiButton variant="secondary" type="submit" @click="openImport">
-        <ArrowUpFromLine :size="16" />{{ t('批量导入') }}
+      <UiButton variant="secondary" type="button" @click="openImport">
+        <ArrowUpFromLine :size="15" />{{ t('批量导入') }}
       </UiButton>
-      <UiButton variant="primary" type="submit" @click="editCard()">
-        <Plus :size="17" />{{ t('添加卡片') }}
+      <UiButton variant="primary" type="button" @click="editCard()">
+        <Plus :size="16" />{{ t('添加卡片') }}
       </UiButton>
     </template>
     <DeckStatus v-if="currentDeck" :status="deckStates.get(currentDeck.id)!" />

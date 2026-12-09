@@ -1,54 +1,131 @@
-/* Apple HIG clean flat surfaces and crisp desktop table density.
+/* macOS Vibrancy surfaces, unified command strip, pinned inspector, and crisp desktop table density.
    Controls continue to come from the shared Nuxt UI SDK. */
 @layer components {
+  .cards-page .deck-study-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem 1.5rem;
+    padding: 0.75rem 1rem;
+    margin: 0.75rem 0 0;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--radius-md);
+    background: var(--ui-bg);
+    box-shadow: var(--shadow-card);
+  }
+  .cards-page .deck-study-status .state-label {
+    margin: 0;
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ui-text-muted);
+  }
+  .cards-page .deck-study-status dl {
+    gap: 1.25rem;
+  }
+  .cards-page .deck-study-status dl > div {
+    min-width: 0;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+  .cards-page .deck-study-status dt {
+    font-size: var(--font-size-caption);
+  }
+  .cards-page .deck-study-status dd {
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .cards-page .deck-study-status .state-detail {
+    margin: 0;
+    margin-left: auto;
+    font-size: var(--font-size-caption);
+  }
+  .cards-page .cards-command-bar {
+    display: grid;
+    gap: 0.625rem;
+    margin-top: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--radius-md);
+    background: var(--app-panel-mid);
+  }
   .cards-page .library-toolbar {
-    gap: 0.75rem;
-    margin-top: 1.25rem;
+    gap: 0.5rem;
+    margin-top: 0;
+  }
+  .cards-page .inspector-toggle.is-active {
+    background: var(--app-nav-active);
+    color: var(--app-nav-ink);
+  }
+  .cards-page .cards-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    margin-top: 0;
+  }
+  .cards-page .cards-main-column {
+    min-width: 0;
+    display: grid;
+    gap: 0.625rem;
   }
   .cards-page .library-count {
-    margin: 1rem 0;
-    color: var(--muted);
+    margin: 0.875rem 0 0.5rem;
+    color: var(--ui-text-muted);
+    font-size: var(--font-size-caption);
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
   .cards-page .card-table-wrap {
     border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
-    background: var(--paper);
+    background: var(--ui-bg);
     box-shadow: var(--shadow-card);
     overflow-x: auto;
   }
+  .cards-page .expanded-table th:last-child {
+    width: 10.5rem;
+  }
   .cards-page .card-table th {
-    background: transparent;
-    padding: 0.75rem 1rem;
+    background: var(--app-panel-mid);
+    padding: 0.625rem 0.875rem;
     font-size: var(--font-size-caption);
     font-weight: var(--font-weight-semibold);
-    color: var(--muted);
-    border-bottom: 1px solid var(--app-soft-line);
+    color: var(--ui-text-muted);
+    border-bottom: 1px solid var(--ui-border-muted);
   }
   .cards-page .card-table td {
-    padding: 1rem;
+    padding: 0.875rem;
     vertical-align: top;
-    border-color: var(--app-soft-line);
-    line-height: 1.55;
+    border-color: var(--ui-border-muted);
+    line-height: 1.5;
   }
   .cards-page .card-table tbody tr {
-    transition: background-color var(--motion-fast) var(--ease-standard);
+    cursor: pointer;
+    transition: background-color var(--motion-base) ease-out;
   }
   .cards-page .card-table tbody tr:hover {
     background: var(--app-fill-subtle);
   }
+  .cards-page .card-table tbody tr.is-inspected {
+    background: var(--app-selected);
+  }
+  .cards-page .card-table tbody tr.is-selected {
+    background: var(--app-accent-tint);
+  }
   .cards-page .expanded-table td:first-child,
   .cards-page .expanded-table th:first-child {
-    padding: 0.875rem 0.75rem;
+    padding: 0.75rem 0.625rem;
     vertical-align: middle;
   }
   .cards-page .card-row-content {
-    gap: 0.5rem;
+    gap: 0.2rem;
   }
   .cards-page .card-row-title {
     color: var(--ui-text);
-    font-weight: var(--font-weight-semibold);
-    line-height: 1.55;
+    font-weight: var(--font-weight-medium);
+    line-height: 1.45;
     min-height: 0;
     padding: 0;
     border-radius: 0;
@@ -56,23 +133,43 @@
     box-shadow: none;
   }
   .cards-page .card-row-answer {
-    max-width: 42em;
+    max-width: 44em;
     font-size: var(--font-size-meta);
-    line-height: 1.6;
+    color: var(--ui-text-muted);
+    line-height: 1.5;
     white-space: pre-wrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .cards-page .card-row-deck-name {
+    color: var(--ui-text);
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-medium);
   }
   .cards-page .tag-list {
-    gap: 0.3125rem;
-    margin-top: 0.5rem;
+    gap: 0.25rem;
+    margin-top: 0.375rem;
   }
   .cards-page .tag {
     background: var(--app-fill-subtle);
-    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--ui-border-muted);
+    color: var(--ui-text-muted);
+    padding: 0.0625rem 0.4375rem;
     border-radius: var(--radius-xs);
     font-size: var(--font-size-caption);
   }
+  .cards-page .card-row-status-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
   .cards-page .due-date {
-    color: var(--muted);
+    color: var(--ui-text-muted);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-caption);
     font-variant-numeric: tabular-nums;
   }
   .cards-page .status-chip.fresh {
@@ -82,8 +179,54 @@
   .cards-page .row-actions {
     gap: 0.125rem;
   }
+  .cards-page .batch-panel {
+    position: sticky;
+    bottom: 1rem;
+    z-index: 20;
+    margin: 0.5rem 0 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--ui-border-accented);
+    border-radius: var(--radius-lg);
+    background: var(--ui-bg);
+    box-shadow: var(--shadow-popover);
+    display: grid;
+    gap: 0.5rem;
+  }
+  .cards-page .batch-bar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .cards-page .batch-selection-count {
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-semibold);
+    color: var(--ui-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .cards-page .batch-actions {
+    margin: 0;
+    gap: 0.25rem;
+  }
+  .cards-page .batch-edit-drawer {
+    border-top: 1px solid var(--ui-border-muted);
+    padding-top: 0.4rem;
+  }
+  .cards-page .batch-edit-body {
+    padding-top: 0.5rem;
+  }
   .cards-page .pagination {
-    margin-top: 1.25rem;
+    margin-top: 0.75rem;
+  }
+
+  @media (min-width: 80rem) {
+    .cards-page .cards-workspace.has-inspector {
+      grid-template-columns: minmax(0, 1fr) 19.5rem;
+    }
+    .cards-page .cards-workspace.has-inspector > .card-inspector {
+      position: sticky;
+      top: 1rem;
+    }
   }
 
   @media (pointer: fine) {
@@ -95,14 +238,15 @@
     }
     .cards-page .expanded-table td:first-child,
     .cards-page .expanded-table th:first-child {
-      padding: 0.625rem 0.625rem;
+      padding: 0.625rem 0.5rem;
     }
     .cards-page .card-table tbody tr .row-actions {
-      color: var(--ui-text-muted);
+      color: var(--ui-text-dimmed);
       transition: color var(--motion-base) ease-out;
     }
     .cards-page .card-table tbody tr:hover .row-actions,
-    .cards-page .card-table tbody tr:focus-within .row-actions {
+    .cards-page .card-table tbody tr:focus-within .row-actions,
+    .cards-page .card-table tbody tr.is-inspected .row-actions {
       color: var(--ui-text);
     }
   }

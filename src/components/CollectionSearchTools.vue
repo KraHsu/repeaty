@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { BookmarkPlus, BookOpen, ChevronDown, Play, X } from '@lucide/vue'
+import { BookmarkPlus, BookOpen, ChevronDown, ChevronUp, Play, X } from '@lucide/vue'
 import { UiButton, UiIconButton, UiInput, UiSelect } from './ui'
 import { t } from '../i18n'
 import type { Library, SearchFilter } from '../core/model'
@@ -107,13 +107,13 @@ const syntax = [
           ><BookOpen :size="16" />{{ t('搜索语法') }}</UiButton
         >
         <UiButton
-          variant="secondary"
+          variant="ghost"
           :id="`${id}-toggle-study`"
           :aria-expanded="panel === 'study'"
           :aria-controls="`${id}-study`"
           @click="toggle('study')"
-          ><Play :size="16" />{{ t('专项练习')
-          }}<ChevronDown :size="16" :class="{ 'search-tools-chevron-open': panel === 'study' }"
+          ><Play :size="15" />{{ t('专项练习')
+          }}<ChevronUp v-if="panel === 'study'" :size="15" /><ChevronDown v-else :size="15"
         /></UiButton>
       </div>
     </div>
@@ -250,7 +250,9 @@ const syntax = [
 
 <style scoped>
 .collection-search-tools {
-  margin: 1rem 0;
+  margin: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ui-border-muted);
   container-type: inline-size;
 }
 .search-tools-bar,
@@ -260,19 +262,19 @@ const syntax = [
 .search-save-actions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
 }
 .search-tools-bar {
   justify-content: space-between;
-  gap: 0.5rem 1.5rem;
+  gap: 0.5rem 1rem;
 }
 .search-tools-saved {
   flex: 1;
   min-width: 0;
 }
 .search-saved-picker {
-  width: clamp(10rem, 20vw, 18rem);
+  width: clamp(9.5rem, 18vw, 15.5rem);
   max-width: 100%;
 }
 .search-tools-actions {
@@ -286,18 +288,12 @@ const syntax = [
   background: var(--app-selected);
   color: var(--ui-text-highlighted);
 }
-.search-tools-chevron-open {
-  transform: rotate(180deg);
-}
-.search-tools-actions svg {
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
 .search-tools-panel {
-  margin-top: 0.75rem;
-  padding: 1.25rem 1.5rem 1.5rem;
+  margin-top: 0.625rem;
+  padding: 1rem 1.25rem 1.25rem;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  background: var(--paper);
+  background: var(--ui-bg);
   box-shadow: var(--shadow-card);
   min-width: 0;
 }
@@ -305,11 +301,12 @@ const syntax = [
   justify-content: space-between;
   flex-wrap: nowrap;
   gap: 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.875rem;
 }
 .search-tools-heading h2 {
   margin: 0;
-  font-size: var(--font-size-body);
+  font-family: var(--font-heading);
+  font-size: var(--font-size-headline);
 }
 .search-tools-heading :deep(.ui-button) {
   margin: -0.5rem -0.5rem -0.5rem 0;

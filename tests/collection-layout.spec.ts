@@ -25,7 +25,6 @@ test('card previews use stacked sections and consistent icon actions while toolb
     }, scale)
     const layout = await row.evaluate((element) => {
       const question = element.querySelector('.card-row-title')!.getBoundingClientRect()
-      const separator = element.querySelector('[role="separator"]')!.getBoundingClientRect()
       const answer = element.querySelector('.card-row-answer')!.getBoundingClientRect()
       const actions = [...element.querySelectorAll<HTMLButtonElement>('.row-actions button')].map(
         (button) => {
@@ -50,19 +49,20 @@ test('card previews use stacked sections and consistent icon actions while toolb
           width: th.getBoundingClientRect().width,
           sizing: getComputedStyle(th).boxSizing,
         })),
-        separatorTop: separator.top,
-        separatorBottom: separator.bottom,
         answerTop: answer.top,
         questionBorder: getComputedStyle(element.querySelector('.card-row-title')!).borderWidth,
         actions,
       }
     })
-    expect(layout.separatorTop).toBeGreaterThanOrEqual(layout.questionBottom)
-    expect(layout.answerTop).toBeGreaterThan(layout.separatorBottom)
+    expect(layout.answerTop).toBeGreaterThanOrEqual(layout.questionBottom)
     expect(layout.questionBorder).toBe('0px')
     expect(layout.questionWidth, JSON.stringify({ width, scale, layout })).toBeGreaterThanOrEqual(
       12 * 16 * scale,
     )
+    if (width === 1440 && scale === 1) {
+      await expect(page.locator('.card-inspector')).toBeVisible()
+      await expect(page.locator('.card-inspector')).toContainText(title)
+    }
     expect(layout.actions).toHaveLength(3)
     for (const action of layout.actions) {
       expect(action.width).toBe(32 * scale)
