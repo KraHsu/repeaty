@@ -303,6 +303,50 @@ export function useStudyActions({
           .map((command) => [input.bindings(command.id).join(' / '), command.title] as const)
       : legacyShortcuts,
   )
+  const shortcutContextLabels: Record<string, string> = {
+    global: '全局',
+    review: '复习',
+    editor: '编辑器',
+    material: '学习材料',
+  }
+  const shortcutGroups = computed(() => {
+    if (!input) {
+      return [
+        {
+          context: 'global',
+          title: '全局',
+          items: legacyShortcuts.map(([keys, title], index) => ({
+            id: `legacy-${index}`,
+            title,
+            chords: [keys],
+          })),
+        },
+      ]
+    }
+    const order = ['global', 'review', 'editor', 'material']
+    const grouped = new Map<
+      string,
+      Array<{ id: string; title: string; chords: readonly string[] }>
+    >()
+    for (const command of input.commands.value) {
+      const chords = input.bindings(command.id)
+      if (!chords.length) continue
+      const list = grouped.get(command.context) ?? []
+      list.push({ id: command.id, title: command.title, chords })
+      grouped.set(command.context, list)
+    }
+    return [...grouped.entries()]
+      .sort((a, b) => {
+        const ia = order.indexOf(a[0])
+        const ib = order.indexOf(b[0])
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+      })
+      .map(([context, items]) => ({
+        context,
+        title: shortcutContextLabels[context] ?? context,
+        items,
+      }))
+  })
   if (input) {
     const operations: Record<string, { available?: () => boolean; execute: () => unknown }> = {
       'app.back': { available: () => !!canGoBack?.value, execute: () => goBack?.() },
@@ -430,6 +474,7 @@ export function useStudyActions({
     undoLastAction,
     globalKeydown,
     shortcuts,
+    shortcutGroups,
     saveSearch,
     deleteSearch,
     importNotes,

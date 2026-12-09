@@ -14,6 +14,7 @@
 }
 .settings-panel-heading h2 {
   margin: 0;
+  font-family: var(--font-heading);
   font-size: var(--font-size-section);
   line-height: var(--line-height-heading);
   font-weight: var(--font-weight-semibold);
@@ -231,6 +232,26 @@
 .plugin-filters {
   width: 100%;
 }
+.plugin-filters .plugin-filter-list {
+  padding: 0.1875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
+}
+.plugin-filters .plugin-filter-indicator {
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg);
+  box-shadow: var(--shadow-card);
+}
+.plugin-filters .plugin-filter-trigger {
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  transition: color var(--motion-base) ease-out;
+}
+.plugin-filters .plugin-filter-trigger[data-state='active'] {
+  color: var(--ui-text);
+}
 .plugin-directory-heading {
   display: flex;
   justify-content: space-between;
@@ -239,6 +260,10 @@
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
   color: var(--ui-text-dimmed);
+}
+.plugin-directory-heading > span:last-child {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 .plugin-directory-list {
   display: flex;
@@ -285,8 +310,8 @@
   flex: 0 0 1.75rem;
   width: 1.75rem;
   height: 1.75rem;
-  border-radius: 8px;
-  border: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ui-border-muted);
   background: var(--app-selected);
   color: var(--ui-primary);
 }
@@ -395,7 +420,9 @@
   text-align: center;
 }
 .plugin-detail-empty h2 {
+  font-family: var(--font-heading);
   font-size: var(--font-size-section);
+  font-weight: var(--font-weight-semibold);
   color: var(--ui-text);
   margin-top: 1rem;
 }
@@ -443,7 +470,7 @@
   flex: 0 0 3rem;
   width: 3rem;
   height: 3rem;
-  border: 0;
+  border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-md);
   color: var(--green);
   background: var(--app-selected);
@@ -460,14 +487,22 @@
 }
 .plugin-detail-title h2 {
   margin: 0;
+  font-family: var(--font-heading);
   font-size: var(--font-size-section);
   line-height: var(--line-height-heading);
   font-weight: var(--font-weight-semibold);
 }
-.plugin-detail-version {
-  font-size: var(--font-size-meta);
+.plugin-detail-version,
+.plugin-update-version {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.plugin-summary dd:nth-of-type(1),
+.plugin-summary dd:nth-of-type(3) {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
 }
 .plugin-detail-copy p {
   margin: 0.375rem 0 0;

@@ -1699,8 +1699,14 @@
     text-align: left;
   }
   .shortcut-table kbd {
-    font: inherit;
-    font-size: var(--font-size-body);
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--radius-xs);
+    background: var(--app-code-bg);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-caption);
   }
   .card-question .markdown-content p {
     font-size: inherit;
