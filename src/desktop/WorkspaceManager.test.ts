@@ -205,3 +205,22 @@ it('restores the archived type while a different note is selected in the inspect
     )?.disabled,
   ).toBe(false)
 })
+
+it('renders a safe line-by-line diff between accepted and working bytes', async () => {
+  const { host } = await mount('managed')
+  const diffButton = [...host.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes('差异对比'),
+  )!
+  expect(diffButton).toBeDefined()
+  expect(diffButton.textContent).toContain('+1')
+  expect(diffButton.textContent).toContain('-1')
+
+  diffButton.click()
+  await vi.waitFor(() => expect(host.querySelector('.workspace-diff')).not.toBeNull())
+
+  const removed = host.querySelector('.workspace-diff-line.is-remove .workspace-diff-text')
+  const added = host.querySelector('.workspace-diff-line.is-add .workspace-diff-text')
+  expect(removed?.textContent).toContain('Question')
+  expect(added?.textContent).toContain('外部编辑')
+  expect(host.querySelector('.workspace-diff script')).toBeNull()
+})

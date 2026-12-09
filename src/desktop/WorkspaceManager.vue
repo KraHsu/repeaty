@@ -34,6 +34,7 @@ import {
 } from '../workspace/markdown'
 import { workspacePathKey } from '../workspace/changes'
 import { displayFilesystemPath } from './display-path'
+import { computeLineDiff } from './text-diff'
 import type { NoteInput } from '../core/model'
 import { prepareSource } from '../core/sources'
 import type { SourceInput } from '../core/source-data'
@@ -61,7 +62,8 @@ const busy = ref(true),
   error = ref<DisplayMessage>(''),
   files = ref<FileChange[]>([]),
   selected = ref(''),
-  showAccepted = ref(false),
+  viewMode = ref<'working' | 'diff' | 'accepted'>('working'),
+  fileScope = ref<'all' | 'pending'>('all'),
   query = ref(''),
   page = ref(1)
 const scan = ref<WorkspaceScan>()
@@ -102,10 +104,17 @@ const accepted = computed(
 const observed = computed(() => scan.value?.working.find((doc) => doc.path === selected.value))
 const raw = computed(
   () =>
-    (showAccepted.value ? accepted.value?.raw : observed.value?.raw) ?? accepted.value?.raw ?? '',
+    (viewMode.value === 'accepted' ? accepted.value?.raw : observed.value?.raw) ??
+    accepted.value?.raw ??
+    '',
 )
+const diff = computed(() => computeLineDiff(accepted.value?.raw ?? '', observed.value?.raw ?? ''))
 const filtered = computed(() =>
-  files.value.filter((file) => file.path.toLowerCase().includes(query.value.toLowerCase())),
+  files.value.filter(
+    (file) =>
+      (fileScope.value === 'all' || file.status !== 'unchanged') &&
+      file.path.toLowerCase().includes(query.value.toLowerCase()),
+  ),
 )
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / 50)))
 const visible = computed(() => filtered.value.slice((page.value - 1) * 50, page.value * 50))
@@ -153,7 +162,7 @@ async function checkMedia(path: string) {
 }
 function selectFile(path: string) {
   selected.value = path
-  showAccepted.value = false
+  viewMode.value = 'working'
   void checkMedia(path)
 }
 function reasonText(reason: string) {
@@ -622,6 +631,36 @@ onUnmounted(() => {
               <label for="workspace-file-search">{{ t('查找文件') }}</label>
               <span class="form-note">{{ t('文件数：{count}', { count: filtered.length }) }}</span>
             </div>
+            <div class="workspace-file-scope" :aria-label="t('文件检查')">
+              <UiButton
+                variant="ghost"
+                type="button"
+                :class="{ selected: fileScope === 'all' }"
+                :aria-pressed="fileScope === 'all'"
+                @click="
+                  () => {
+                    fileScope = 'all'
+                    page = 1
+                  }
+                "
+              >
+                {{ t('全部') }} <span class="workspace-scope-count">{{ files.length }}</span>
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                type="button"
+                :class="{ selected: fileScope === 'pending' }"
+                :aria-pressed="fileScope === 'pending'"
+                @click="
+                  () => {
+                    fileScope = 'pending'
+                    page = 1
+                  }
+                "
+              >
+                {{ t('待处理') }} <span class="workspace-scope-count">{{ pendingCount }}</span>
+              </UiButton>
+            </div>
             <UiInput
               id="workspace-file-search"
               v-model="query"
@@ -679,17 +718,31 @@ onUnmounted(() => {
                 <UiButton
                   variant="ghost"
                   type="submit"
-                  :class="{ selected: !showAccepted }"
-                  :aria-pressed="!showAccepted"
-                  @click="showAccepted = false"
+                  :class="{ selected: viewMode === 'working' }"
+                  :aria-pressed="viewMode === 'working'"
+                  @click="viewMode = 'working'"
                 >
                   {{ t('工作文件') }}</UiButton
                 ><UiButton
                   variant="ghost"
+                  type="button"
+                  :class="{ selected: viewMode === 'diff' }"
+                  :aria-pressed="viewMode === 'diff'"
+                  @click="viewMode = 'diff'"
+                >
+                  {{ t('差异对比')
+                  }}<span v-if="diff.hasChanges" class="workspace-diff-counts"
+                    ><span v-if="diff.added" class="diff-add-count">+{{ diff.added }}</span
+                    ><span v-if="diff.removed" class="diff-remove-count"
+                      >-{{ diff.removed }}</span
+                    ></span
+                  ></UiButton
+                ><UiButton
+                  variant="ghost"
                   type="submit"
-                  :class="{ selected: showAccepted }"
-                  :aria-pressed="showAccepted"
-                  @click="showAccepted = true"
+                  :class="{ selected: viewMode === 'accepted' }"
+                  :aria-pressed="viewMode === 'accepted'"
+                  @click="viewMode = 'accepted'"
                 >
                   {{ t('已接受版本') }}</UiButton
                 >
@@ -731,10 +784,40 @@ onUnmounted(() => {
               >
                 {{ t('接受新版本后，已有摘录继续引用原版。阅读安排保持不变。') }}
               </p>
+              <div
+                v-if="viewMode === 'diff'"
+                class="workspace-diff"
+                tabindex="0"
+                :aria-label="t('差异对比')"
+              >
+                <p v-if="!diff.hasChanges" class="workspace-diff-empty">
+                  {{ t('暂无内容差异。') }}
+                </p>
+                <div v-else class="workspace-diff-lines">
+                  <div
+                    v-for="(line, index) in diff.lines"
+                    :key="index"
+                    class="workspace-diff-line"
+                    :class="`is-${line.kind}`"
+                  >
+                    <span class="workspace-diff-num" aria-hidden="true">{{
+                      line.oldLine ?? ''
+                    }}</span>
+                    <span class="workspace-diff-num" aria-hidden="true">{{
+                      line.newLine ?? ''
+                    }}</span>
+                    <span class="workspace-diff-sign" aria-hidden="true">{{
+                      line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '
+                    }}</span>
+                    <span class="workspace-diff-text">{{ line.text }}</span>
+                  </div>
+                </div>
+              </div>
               <pre
+                v-else
                 class="workspace-raw"
                 tabindex="0"
-                :aria-label="t(showAccepted ? '已接受版本' : '工作文件')"
+                :aria-label="t(viewMode === 'accepted' ? '已接受版本' : '工作文件')"
                 >{{ raw }}</pre>
             </div>
             <div v-else class="workspace-empty">
