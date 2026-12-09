@@ -368,9 +368,16 @@ async function editSelected() {
                     class="card-row-title line-clamp-2 w-full whitespace-normal px-0 text-left"
                     @click.stop="emit('edit', card)"
                   >
-                    {{ card.front }}
+                    {{
+                      card.front.trim()
+                        ? card.front
+                        : t('{p0} 个媒体', { p0: card.frontMedia.length })
+                    }}
                   </UiButton>
-                  <p class="card-row-answer">{{ card.back }}</p>
+                  <p v-if="card.back.trim()" class="card-row-answer">{{ card.back }}</p>
+                  <p v-else-if="card.backMedia.length" class="card-row-answer">
+                    {{ t('{p0} 个媒体', { p0: card.backMedia.length }) }}
+                  </p>
                 </div>
               </td>
               <td class="card-row-deck">

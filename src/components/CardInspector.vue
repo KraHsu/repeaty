@@ -132,11 +132,18 @@ const linkedSourceTitle = computed(() => {
       <section class="card-inspector-preview">
         <div class="card-inspector-face">
           <span class="card-inspector-label">{{ t('正面 · 问题') }}</span>
-          <p class="card-inspector-front">{{ card.front }}</p>
+          <p v-if="card.front.trim()" class="card-inspector-front">{{ card.front }}</p>
+          <p v-else-if="card.frontMedia.length" class="card-inspector-muted">
+            {{ t('{p0} 个媒体', { p0: card.frontMedia.length }) }}
+          </p>
+          <p v-else class="card-inspector-muted">—</p>
         </div>
         <div class="card-inspector-face card-inspector-face-back">
           <span class="card-inspector-label">{{ t('背面 · 答案') }}</span>
-          <p v-if="card.back" class="card-inspector-back">{{ card.back }}</p>
+          <p v-if="card.back.trim()" class="card-inspector-back">{{ card.back }}</p>
+          <p v-else-if="card.backMedia.length" class="card-inspector-muted">
+            {{ t('{p0} 个媒体', { p0: card.backMedia.length }) }}
+          </p>
           <p v-else class="card-inspector-muted">—</p>
         </div>
         <div v-if="mediaCount" class="card-inspector-media-note">

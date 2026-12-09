@@ -115,9 +115,18 @@ export function useEditorActions({
       }
     }
   }
-  async function saveCard(input: NoteInput, assets: MediaUpload[], allowRemove: boolean) {
+  async function saveCard(
+    input: NoteInput,
+    assets: MediaUpload[],
+    allowRemove: boolean,
+    targetNoteId?: string,
+  ): Promise<boolean | string> {
     const target = reviewEditTarget.value
     const owner = reviewEditorOwner
+    const resolvedNoteId = targetNoteId ?? editingId.value
+    const knownNoteIds = resolvedNoteId
+      ? null
+      : new Set(library.value.notes.map((entry) => entry.id))
     const saved = await run(
       () =>
         sourceDraft.value?.excerpt
@@ -128,11 +137,11 @@ export function useEditorActions({
               assets,
               allowRemove,
             )
-          : workspace.saveNote(input, editingId.value, assets, allowRemove),
+          : workspace.saveNote(input, resolvedNoteId, assets, allowRemove),
       '笔记与卡片已保存',
     )
+    if (!saved) return false
     if (
-      saved &&
       target?.scope === workspace.scope.value &&
       reviewEditTarget.value === target &&
       owner === activeReview.value
@@ -140,7 +149,8 @@ export function useEditorActions({
       await nextTick()
       owner?.restart(target.id, target.noteId)
     }
-    return saved
+    if (resolvedNoteId) return resolvedNoteId
+    return library.value.notes.find((entry) => !knownNoteIds?.has(entry.id))?.id ?? true
   }
   function createFromExcerpt(excerpt: SourceExcerpt, format: 'plain' | 'markdown', type?: 'cloze') {
     notice.value = null

@@ -158,6 +158,31 @@ describe('workspace Markdown framing', () => {
       rewriteWorkspaceContent(note, { kind: 'note', front: '<!-- repeaty:answer -->', back: 'A' }),
     ).toThrow('answer-marker-collision')
   })
+  it('round-trips media-only front or back notes without requiring face text', () => {
+    const backMediaProps = properties()
+    ;(backMediaProps.repeaty as Record<string, unknown>).backMedia = [
+      { id: 'img-1', path: 'assets/img-1.png' },
+    ]
+    const backOnlyRaw = createWorkspaceMarkdown(backMediaProps, {
+      kind: 'note',
+      front: 'Identify diagram',
+      back: '',
+    })
+    const backOnlyDoc = document(backOnlyRaw)
+    expect(backOnlyDoc.content).toEqual({ kind: 'note', front: 'Identify diagram', back: '' })
+
+    const frontMediaProps = properties()
+    ;(frontMediaProps.repeaty as Record<string, unknown>).frontMedia = [
+      { id: 'img-2', path: 'assets/img-2.png' },
+    ]
+    const frontOnlyRaw = createWorkspaceMarkdown(frontMediaProps, {
+      kind: 'note',
+      front: '',
+      back: 'Diagram answer',
+    })
+    const frontOnlyDoc = document(frontOnlyRaw)
+    expect(frontOnlyDoc.content).toEqual({ kind: 'note', front: '', back: 'Diagram answer' })
+  })
 })
 
 describe('untrusted and incomplete workspace documents', () => {

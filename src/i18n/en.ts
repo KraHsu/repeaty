@@ -1115,6 +1115,7 @@ export const en = {
   '挖空格式应为 {{c1::答案}} 或 {{c1::答案::提示}}，编号为 1–99，不支持嵌套挖空。':
     'Use {{c1::answer}} or {{c1::answer::hint}}, with numbers 1–99. Nested clozes are not supported.',
   '挖空答案不能为空。': 'A cloze answer cannot be empty.',
+  问题不能为空: 'The question cannot be empty',
   答案不能为空: 'The answer cannot be empty',
   卡片所属笔记不存在: "The card's note does not exist",
   笔记所属卡组不存在: "The note's deck does not exist",
@@ -1941,4 +1942,20 @@ export const en = {
   文档目录: 'Document contents',
   本章已完成: 'Chapter completed',
   待前章完成: 'Waiting for earlier chapters',
+  '请填写问题内容或添加正面附件。': 'Enter a question or attach front media.',
+  '请填写答案内容或添加背面附件。': 'Enter an answer or attach back media.',
+  '撤销 · Ctrl / ⌘ + Z': 'Undo · Ctrl / ⌘ + Z',
+  '重做 · Ctrl / ⌘ + Shift + Z': 'Redo · Ctrl / ⌘ + Shift + Z',
+  上一张: 'Previous',
+  下一张: 'Next',
+  '下一张 · 返回新建卡片': 'Next · Return to new card',
+  连续添加卡片导航: 'Continuous card creation navigation',
+  '本次第 {current} / {total} 张': 'Card {current} of {total} in this session',
+  '新建卡片 · 已添加 {total} 张': 'New card · {total} added',
+  保存并返回新建: 'Save & back to new',
+  保存修改: 'Save changes',
+  有未保存的修改: 'Unsaved changes',
+  '当前卡片有未保存的修改，请先保存后再切换。':
+    'This card has unsaved changes. Save before switching.',
+  '已保存对第 {p0} 张卡片的修改。': 'Saved changes to card {p0}.',
 } as const

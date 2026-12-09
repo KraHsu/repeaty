@@ -16,6 +16,10 @@ import {
   Sigma,
   Rows2,
   Columns2,
+  Undo2,
+  Redo2,
+  ChevronLeft,
+  ChevronRight,
 } from '@lucide/vue'
 import {
   applyMarkdownAction,
@@ -23,6 +27,7 @@ import {
   matchMarkdownShortcut,
   type MarkdownFormatAction,
 } from '../core/markdown-edit'
+import { matchTextHistoryShortcut, useTextHistory } from '../composables/useTextHistory'
 import { useOptionalNotifications } from '../notifications'
 
 import {
@@ -71,11 +76,30 @@ const props = defineProps<{
   deckId?: string
   busy: boolean
   getMedia: (id: string) => Promise<Blob | undefined>
-  submit: (input: NoteInput, uploads: MediaUpload[], allowRemove: boolean) => Promise<boolean>
+  submit: (
+    input: NoteInput,
+    uploads: MediaUpload[],
+    allowRemove: boolean,
+    targetNoteId?: string,
+  ) => Promise<boolean | string>
 }>()
 const emit = defineEmits<{
   close: []
 }>()
+interface EditorDraftState {
+  deckId: string
+  type: NoteInput['type']
+  format: NoteInput['format']
+  plugin: NoteInput['plugin']
+  front: string
+  back: string
+  tagsText: string
+  frontMedia: string[]
+  backMedia: string[]
+  studyPriority: NoteInput['studyPriority']
+  uploads: MediaUpload[]
+  selectedPluginId: string | undefined
+}
 const editor = ref<HTMLFormElement>()
 const frontInput = ref<{ textareaRef?: HTMLTextAreaElement }>()
 const backInput = ref<{ textareaRef?: HTMLTextAreaElement }>()
@@ -83,6 +107,17 @@ const activeSide = shallowRef<'front' | 'back'>('front')
 const stackedLayout = shallowRef(false)
 const notifications = useOptionalNotifications()
 const savedCount = ref(0)
+const continuousMode = computed(() => !props.note && !props.initial?.excerpt && !props.draft)
+const sessionNoteIds = ref<string[]>([])
+const sessionIndex = shallowRef(0)
+const pendingDraft = shallowRef<EditorDraftState | null>(null)
+const activeSessionNoteId = computed(() =>
+  continuousMode.value && sessionIndex.value < sessionNoteIds.value.length
+    ? sessionNoteIds.value[sessionIndex.value]
+    : undefined,
+)
+const isReviewingSessionNote = computed(() => Boolean(activeSessionNoteId.value))
+const activeNoteId = computed(() => props.note?.id ?? activeSessionNoteId.value)
 const form = reactive<NoteInput>({
   deckId:
     props.note?.deckId ?? props.initial?.deckId ?? props.deckId ?? props.library.decks[0]?.id ?? '',
@@ -97,6 +132,23 @@ const form = reactive<NoteInput>({
   backMedia: [...(props.note?.backMedia ?? props.initial?.backMedia ?? [])],
   studyPriority: props.note?.studyPriority ?? props.initial?.studyPriority,
 })
+const frontHistory = useTextHistory({
+  element: () => frontInput.value?.textareaRef,
+  get: () => form.front,
+  set: (value) => {
+    form.front = value
+  },
+})
+const backHistory = useTextHistory({
+  element: () => backInput.value?.textareaRef,
+  get: () => form.back,
+  set: (value) => {
+    form.back = value
+  },
+})
+const activeHistory = computed(() =>
+  form.type === 'plugin' || activeSide.value === 'back' ? backHistory : frontHistory,
+)
 const inheritedPriority = computed(() => {
   const source = props.library.sources.find((entry) => entry.id === form.excerpt?.sourceId)
   if (source) {
@@ -133,16 +185,158 @@ function formSnapshot() {
   })
 }
 const baseline = shallowRef(formSnapshot())
+const newCardBaseline = shallowRef(baseline.value)
 const isDirty = computed(() => formSnapshot() !== baseline.value)
+const hasPendingDraftEdits = computed(
+  () =>
+    pendingDraft.value !== null &&
+    Boolean(
+      pendingDraft.value.front.trim() ||
+      pendingDraft.value.back.trim() ||
+      pendingDraft.value.frontMedia.length ||
+      pendingDraft.value.backMedia.length ||
+      pendingDraft.value.plugin,
+    ),
+)
+const hasUnsavedChanges = computed(() => isDirty.value || hasPendingDraftEdits.value)
 watch(
   () => formSnapshot(),
   () => {
     if (confirmDiscard.value) confirmDiscard.value = false
   },
 )
+watch(
+  () => props.library.notes,
+  (notes) => {
+    if (!sessionNoteIds.value.length) return
+    const existingIds = new Set(notes.map((entry) => entry.id))
+    const currentId = activeSessionNoteId.value
+    const nextIds = sessionNoteIds.value.filter((id) => existingIds.has(id))
+    if (nextIds.length === sessionNoteIds.value.length) return
+    sessionNoteIds.value = nextIds
+    if (currentId) {
+      const nextIndex = nextIds.indexOf(currentId)
+      if (nextIndex >= 0) {
+        sessionIndex.value = nextIndex
+      } else {
+        sessionIndex.value = nextIds.length
+        restoreNewCardSlot()
+      }
+    } else {
+      sessionIndex.value = nextIds.length
+    }
+  },
+)
+function captureNewCardDraft(): EditorDraftState {
+  return {
+    deckId: form.deckId,
+    type: form.type,
+    format: form.format,
+    plugin: form.plugin ? structuredClone(form.plugin) : undefined,
+    front: form.front,
+    back: form.back,
+    tagsText: tagsText.value,
+    frontMedia: [...form.frontMedia],
+    backMedia: [...form.backMedia],
+    studyPriority: form.studyPriority,
+    uploads: [...uploads.value],
+    selectedPluginId: selectedPluginId.value,
+  }
+}
+function loadNoteIntoForm(target: Note) {
+  form.deckId = target.deckId
+  form.type = target.type
+  form.format = target.format
+  form.plugin = target.plugin ? structuredClone(target.plugin) : undefined
+  form.excerpt = target.excerpt
+  form.front = target.front
+  form.back = target.back
+  form.tags = [...target.tags]
+  form.frontMedia = [...target.frontMedia]
+  form.backMedia = [...target.backMedia]
+  form.studyPriority = target.studyPriority
+  selectedPluginId.value = target.plugin?.id ?? pluginChoices.value[0]?.id
+  tagsText.value = target.tags.join(', ')
+  uploads.value = []
+  allowRemove.value = false
+  confirmDiscard.value = false
+  error.value = ''
+  baseline.value = formSnapshot()
+  frontHistory.reset(form.front)
+  backHistory.reset(form.back)
+}
+function restoreNewCardSlot(resetBlank = false) {
+  if (!resetBlank && pendingDraft.value) {
+    const draftState = pendingDraft.value
+    form.deckId = draftState.deckId
+    form.type = draftState.type
+    form.format = draftState.format
+    form.plugin = draftState.plugin ? structuredClone(draftState.plugin) : undefined
+    form.excerpt = undefined
+    form.front = draftState.front
+    form.back = draftState.back
+    form.tags = []
+    form.frontMedia = [...draftState.frontMedia]
+    form.backMedia = [...draftState.backMedia]
+    form.studyPriority = draftState.studyPriority
+    selectedPluginId.value = draftState.selectedPluginId
+    tagsText.value = draftState.tagsText
+    uploads.value = [...draftState.uploads]
+    pendingDraft.value = null
+    allowRemove.value = false
+    confirmDiscard.value = false
+    error.value = ''
+    baseline.value = newCardBaseline.value
+  } else {
+    pendingDraft.value = null
+    form.plugin = undefined
+    form.excerpt = undefined
+    form.front = ''
+    form.back = ''
+    form.frontMedia = []
+    form.backMedia = []
+    uploads.value = []
+    allowRemove.value = false
+    confirmDiscard.value = false
+    error.value = ''
+    const snapshot = formSnapshot()
+    baseline.value = snapshot
+    newCardBaseline.value = snapshot
+  }
+  frontHistory.reset(form.front)
+  backHistory.reset(form.back)
+}
+async function navigateSession(step: -1 | 1) {
+  if (props.busy || !continuousMode.value || !sessionNoteIds.value.length) return
+  const nextIndex = sessionIndex.value + step
+  if (nextIndex < 0 || nextIndex > sessionNoteIds.value.length) return
+  if (isReviewingSessionNote.value && isDirty.value) {
+    notifyEditor('当前卡片有未保存的修改，请先保存后再切换。', 'warning', '有未保存的修改')
+    return
+  }
+  if (!isReviewingSessionNote.value) {
+    pendingDraft.value = captureNewCardDraft()
+  }
+  sessionIndex.value = nextIndex
+  if (nextIndex === sessionNoteIds.value.length) {
+    restoreNewCardSlot()
+  } else {
+    const targetId = sessionNoteIds.value[nextIndex]
+    const target = props.library.notes.find((entry) => entry.id === targetId)
+    if (!target) {
+      sessionIndex.value = sessionNoteIds.value.length
+      restoreNewCardSlot()
+    } else {
+      loadNoteIntoForm(target)
+    }
+  }
+  await nextTick()
+  if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
+  else frontInput.value?.textareaRef?.focus()
+}
 function requestClose(source: 'close-button' | 'escape' | 'cancel' = 'close-button') {
   if (props.busy) return
-  if (source === 'cancel' || !isDirty.value) {
+  if (source === 'cancel' || !hasUnsavedChanges.value) {
     confirmDiscard.value = false
     emit('close')
     return
@@ -151,7 +345,7 @@ function requestClose(source: 'close-button' | 'escape' | 'cancel' = 'close-butt
 }
 defineExpose({
   requestClose,
-  isDirty,
+  isDirty: hasUnsavedChanges,
 })
 const media = computed(() => [...props.library.media, ...uploads.value.map((item) => item.meta)])
 const generated = computed(() => {
@@ -163,7 +357,7 @@ const generated = computed(() => {
 })
 const removed = computed(() =>
   props.library.cards.filter(
-    (card) => card.noteId === props.note?.id && !generated.value.includes(card.variant),
+    (card) => card.noteId === activeNoteId.value && !generated.value.includes(card.variant),
   ),
 )
 const previews = computed(() =>
@@ -208,11 +402,24 @@ async function formatMarkdown(action: MarkdownFormatAction, explicitSide?: 'fron
     notifyEditor(msg('内容超过 10000 字。'), 'warning', '无法插入格式')
     return
   }
+  ;(side === 'front' ? frontHistory : backHistory).record(
+    result.text,
+    result.selectionStart,
+    result.selectionEnd,
+    { start, end },
+  )
   form[side] = result.text
   error.value = ''
   await nextTick()
   textarea.focus()
   textarea.setSelectionRange(result.selectionStart, result.selectionEnd)
+}
+function runTextHistory(action: 'undo' | 'redo', explicitSide?: 'front' | 'back') {
+  if (props.busy) return
+  const side = explicitSide ?? (form.type === 'plugin' ? 'back' : activeSide.value)
+  const history = side === 'front' ? frontHistory : backHistory
+  if (action === 'undo') history.undo()
+  else history.redo()
 }
 const markdownToolbar = [
   { action: 'bold', icon: Bold, label: '加粗 · Ctrl / ⌘ + B' },
@@ -251,11 +458,10 @@ function paste(event: ClipboardEvent, side: 'frontMedia' | 'backMedia') {
 async function addCloze() {
   if (props.busy || !frontInput.value?.textareaRef) return
   try {
-    const result = insertCloze(
-      form.front,
-      frontInput.value?.textareaRef.selectionStart,
-      frontInput.value?.textareaRef.selectionEnd,
-    )
+    const start = frontInput.value.textareaRef.selectionStart
+    const end = frontInput.value.textareaRef.selectionEnd
+    const result = insertCloze(form.front, start, end)
+    frontHistory.record(result.text, result.cursor, result.cursor, { start, end })
     form.front = result.text
     form.type = 'cloze'
     error.value = ''
@@ -274,23 +480,26 @@ function selectQuestionPlugin(id: string) {
 const inputCommands = useOptionalInputCommands()
 function shortcut(event: KeyboardEvent) {
   // Enter/Shift+C while an IME composition is open belongs to the IME, not to the form.
-  if (event.isComposing || event.keyCode === 229) return
-  if (event.defaultPrevented || event.repeat) return
-  if (
-    matchesInputShortcut(inputCommands, 'editor.cloze', event) &&
-    event.target === frontInput.value?.textareaRef
-  ) {
+  if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
+  const isFront = event.target === frontInput.value?.textareaRef
+  const isBack = event.target === backInput.value?.textareaRef
+  if (isFront || isBack) {
+    const historyAction = matchTextHistoryShortcut(event)
+    if (historyAction) {
+      event.preventDefault()
+      runTextHistory(historyAction, isFront ? 'front' : 'back')
+      return
+    }
+  }
+  if (event.repeat) return
+  if (matchesInputShortcut(inputCommands, 'editor.cloze', event) && isFront) {
     event.preventDefault()
     void addCloze()
   } else if (matchesInputShortcut(inputCommands, 'editor.save', event)) {
     event.preventDefault()
     void save(!props.note && !props.initial?.excerpt)
-  } else if (
-    form.format === 'markdown' &&
-    (event.target === frontInput.value?.textareaRef ||
-      event.target === backInput.value?.textareaRef)
-  ) {
-    const side = event.target === frontInput.value?.textareaRef ? 'front' : 'back'
+  } else if (form.format === 'markdown' && (isFront || isBack)) {
+    const side = isFront ? 'front' : 'back'
     const markdownAction = matchMarkdownShortcut(event)
     if (markdownAction) {
       event.preventDefault()
@@ -305,13 +514,17 @@ function shortcut(event: KeyboardEvent) {
       !event.altKey
     ) {
       const textarea = event.target as HTMLTextAreaElement
-      const continued = continueMarkdownList(
-        form[side],
-        textarea.selectionStart,
-        textarea.selectionEnd,
-      )
+      const start = textarea.selectionStart
+      const end = textarea.selectionEnd
+      const continued = continueMarkdownList(form[side], start, end)
       if (continued) {
         event.preventDefault()
+        ;(side === 'front' ? frontHistory : backHistory).record(
+          continued.text,
+          continued.selectionStart,
+          continued.selectionEnd,
+          { start, end },
+        )
         form[side] = continued.text
         void nextTick(() => {
           textarea.focus()
@@ -331,6 +544,25 @@ async function save(continueAdding = false) {
   error.value = ''
   if (form.type === 'plugin' && (!selectedPlugin.value || (form.plugin && !canReviewCard(form)))) {
     notifyEditor('请先在插件页面启用对应插件，再编辑或保存题目。', 'warning', '插件未启用')
+    return
+  }
+  if (
+    form.type !== 'plugin' &&
+    !form.front.trim() &&
+    (form.type === 'cloze' || !form.frontMedia.length)
+  ) {
+    notifyEditor('请填写问题内容或添加正面附件。', 'warning', '无法保存卡片')
+    frontInput.value?.textareaRef?.focus()
+    return
+  }
+  if (
+    form.type !== 'cloze' &&
+    form.type !== 'plugin' &&
+    !form.back.trim() &&
+    !form.backMedia.length
+  ) {
+    notifyEditor('请填写答案内容或添加背面附件。', 'warning', '无法保存卡片')
+    backInput.value?.textareaRef?.focus()
     return
   }
   const tags = [
@@ -357,24 +589,47 @@ async function save(continueAdding = false) {
     )
     return
   }
-  if (
-    await props.submit(
-      { ...form, plugin: form.type === 'plugin' ? form.plugin : undefined, tags },
-      uploads.value,
-      allowRemove.value,
-    )
-  ) {
-    if (continueAdding && !props.note) {
-      form.plugin = undefined
-      form.front = ''
-      form.back = ''
-      form.frontMedia = []
-      form.backMedia = []
+  const targetNoteId = activeSessionNoteId.value
+  const result = await props.submit(
+    { ...form, plugin: form.type === 'plugin' ? form.plugin : undefined, tags },
+    uploads.value,
+    allowRemove.value,
+    targetNoteId,
+  )
+  if (result) {
+    if (targetNoteId && continuousMode.value) {
+      const updatedIndex = sessionIndex.value + 1
       uploads.value = []
       allowRemove.value = false
       confirmDiscard.value = false
-      savedCount.value++
       baseline.value = formSnapshot()
+      if (continueAdding) {
+        sessionIndex.value = sessionNoteIds.value.length
+        restoreNewCardSlot()
+        notifyEditor(
+          msg('已保存对第 {p0} 张卡片的修改。', { p0: updatedIndex }),
+          'info',
+          '卡片已保存',
+        )
+        await nextTick()
+        if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
+        else frontInput.value?.textareaRef?.focus()
+      } else {
+        notifyEditor(
+          msg('已保存对第 {p0} 张卡片的修改。', { p0: updatedIndex }),
+          'info',
+          '卡片已保存',
+        )
+      }
+      return
+    }
+    if (continueAdding && !props.note) {
+      savedCount.value++
+      if (continuousMode.value && typeof result === 'string') {
+        sessionNoteIds.value = [...sessionNoteIds.value, result]
+        sessionIndex.value = sessionNoteIds.value.length
+      }
+      restoreNewCardSlot(true)
       notifyEditor(msg('已保存 {p0} 条笔记。', { p0: savedCount.value }), 'info', '卡片已保存')
       await nextTick()
       frontInput.value?.textareaRef?.focus()
@@ -407,6 +662,46 @@ async function keepDraft() {
     @keydown="shortcut"
   >
     <fieldset class="editor-fields note-fields" :disabled="busy">
+      <div
+        v-if="continuousMode && sessionNoteIds.length"
+        class="editor-session-bar"
+        role="navigation"
+        :aria-label="t('连续添加卡片导航')"
+      >
+        <UiButton
+          variant="ghost"
+          type="button"
+          class="editor-session-nav"
+          :disabled="busy || sessionIndex <= 0"
+          @click="navigateSession(-1)"
+        >
+          <ChevronLeft :size="15" aria-hidden="true" />
+          <span>{{ t('上一张') }}</span>
+        </UiButton>
+        <span class="editor-session-status" :class="{ 'is-revisiting': isReviewingSessionNote }">
+          {{
+            isReviewingSessionNote
+              ? t('本次第 {current} / {total} 张', {
+                  current: sessionIndex + 1,
+                  total: sessionNoteIds.length,
+                })
+              : t('新建卡片 · 已添加 {total} 张', { total: sessionNoteIds.length })
+          }}
+        </span>
+        <UiButton
+          variant="ghost"
+          type="button"
+          class="editor-session-nav"
+          :disabled="busy || sessionIndex >= sessionNoteIds.length"
+          :title="
+            sessionIndex === sessionNoteIds.length - 1 ? t('下一张 · 返回新建卡片') : t('下一张')
+          "
+          @click="navigateSession(1)"
+        >
+          <span>{{ t('下一张') }}</span>
+          <ChevronRight :size="15" aria-hidden="true" />
+        </UiButton>
+      </div>
       <div class="editor-scroll">
         <p v-if="error && !notifications" class="import-warning" role="alert">{{ t(error) }}</p>
         <p v-if="saveDraft" class="form-note">{{ t('尚未完成时可先保存草稿，下次继续编辑。') }}</p>
@@ -503,19 +798,43 @@ async function keepDraft() {
         <component
           v-if="form.type === 'plugin' && selectedPlugin?.editor"
           :is="selectedPlugin.editor"
-          :key="savedCount"
+          :key="`${savedCount}:${activeSessionNoteId ?? 'new'}`"
           :model-value="form"
           @update:model-value="Object.assign(form, $event)"
         />
         <p v-if="form.type === 'plugin' && !selectedPlugin" class="import-warning" role="status">
           {{ t('请先在插件页面启用对应插件，再编辑或保存题目。') }}
         </p>
-        <div
-          v-if="form.type !== 'plugin' || form.format === 'markdown'"
-          class="editor-toolbar"
-          role="toolbar"
-          :aria-label="t('Markdown 格式工具栏')"
-        >
+        <div class="editor-toolbar" role="toolbar" :aria-label="t('Markdown 格式工具栏')">
+          <div class="editor-history-tools">
+            <UiButton
+              variant="ghost"
+              icon
+              type="button"
+              class="editor-md-button"
+              :disabled="busy || !activeHistory.canUndo.value"
+              :aria-label="t('撤销 · Ctrl / ⌘ + Z')"
+              :title="t('撤销 · Ctrl / ⌘ + Z')"
+              @mousedown.prevent
+              @click="runTextHistory('undo')"
+            >
+              <Undo2 :size="15" aria-hidden="true" />
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              icon
+              type="button"
+              class="editor-md-button"
+              :disabled="busy || !activeHistory.canRedo.value"
+              :aria-label="t('重做 · Ctrl / ⌘ + Shift + Z')"
+              :title="t('重做 · Ctrl / ⌘ + Shift + Z')"
+              @mousedown.prevent
+              @click="runTextHistory('redo')"
+            >
+              <Redo2 :size="15" aria-hidden="true" />
+            </UiButton>
+          </div>
+          <span v-if="form.format === 'markdown'" class="editor-toolbar-sep" aria-hidden="true" />
           <div v-if="form.format === 'markdown'" class="editor-md-tools">
             <UiButton
               v-for="item in markdownToolbar"
@@ -575,7 +894,7 @@ async function keepDraft() {
               v-model="form.front"
               @focus="activeSide = 'front'"
               @paste="paste($event, 'frontMedia')"
-              required
+              :required="form.type === 'cloze' || !form.frontMedia.length"
               maxlength="10000"
               rows="6"
               autofocus
@@ -626,7 +945,7 @@ async function keepDraft() {
               v-model="form.back"
               @focus="activeSide = 'back'"
               @paste="paste($event, 'backMedia')"
-              :required="form.type !== 'cloze' && form.type !== 'plugin'"
+              :required="form.type !== 'cloze' && form.type !== 'plugin' && !form.backMedia.length"
               maxlength="10000"
               rows="6"
               :placeholder="
@@ -666,10 +985,10 @@ async function keepDraft() {
             </UiButton></template
           ><template #content>
             <article v-for="card in previews" :key="card.variant">
-              <CardContent :text="card.front" :format="card.format" />
+              <CardContent v-if="card.front.trim()" :text="card.front" :format="card.format" />
               <MediaList :ids="card.frontMedia" :media="media" :get-media="getMedia" />
               <hr />
-              <CardContent :text="card.back" :format="card.format" />
+              <CardContent v-if="card.back.trim()" :text="card.back" :format="card.format" />
               <MediaList :ids="card.backMedia" :media="media" :get-media="getMedia" />
             </article> </template
         ></UiCollapsible>
@@ -710,7 +1029,7 @@ async function keepDraft() {
           :disabled="busy"
           @click="save(true)"
         >
-          {{ t('保存并继续') }}
+          {{ t(isReviewingSessionNote ? '保存并返回新建' : '保存并继续') }}
         </UiButton>
         <UiButton
           variant="secondary"
@@ -721,7 +1040,11 @@ async function keepDraft() {
           {{ t('取消') }}
         </UiButton>
         <UiButton variant="primary" type="submit" :disabled="busy">
-          {{ busy ? t('保存中…') : t(draft ? '确认并保存卡片' : '保存卡片') }}
+          {{
+            busy
+              ? t('保存中…')
+              : t(draft ? '确认并保存卡片' : isReviewingSessionNote ? '保存修改' : '保存卡片')
+          }}
         </UiButton>
       </div>
     </fieldset>

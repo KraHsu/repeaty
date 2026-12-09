@@ -150,11 +150,7 @@ export const noteSchema = z
     excerpt: excerptSchema.optional(),
     inlineMedia: inlineMediaSchema.optional(),
     format: z.enum(['plain', 'markdown']).default('plain'),
-    front: z
-      .string()
-      .min(1)
-      .max(10_000)
-      .refine((value) => value.trim().length > 0),
+    front: z.string().max(10_000),
     back: z.string().max(10_000),
     tags,
     frontMedia: z.array(id).max(8),
@@ -163,7 +159,17 @@ export const noteSchema = z
     updatedAt: date,
   })
   .superRefine((note, ctx) => {
-    if (note.type !== 'cloze' && note.type !== 'plugin' && !note.back)
+    if (
+      !note.front.trim() &&
+      (note.type === 'cloze' || note.type === 'plugin' || !note.frontMedia.length)
+    )
+      ctx.addIssue({ code: 'custom', message: '问题不能为空' })
+    if (
+      note.type !== 'cloze' &&
+      note.type !== 'plugin' &&
+      !note.back.trim() &&
+      !note.backMedia.length
+    )
       ctx.addIssue({ code: 'custom', message: '答案不能为空' })
     if (note.type === 'plugin' && !note.plugin)
       ctx.addIssue({ code: 'custom', message: '请选择题目插件。' })

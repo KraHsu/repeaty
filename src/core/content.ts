@@ -21,40 +21,87 @@ const markdown = new MarkdownIt({
     return hljs.highlight(code, { language: language.toLowerCase(), ignoreIllegals: true }).value
   },
 })
-// CommonMark treats punctuation before ** followed by Chinese as an opening
-// delimiter. Accept it as a closer and render the separating space the user
-// would otherwise have to type. Tokenize in place: code, URLs, math, escaped
-// markers, stored text and reading-source offsets stay untouched.
-markdown.inline.ruler.before('emphasis', 'cjk_strong_spacing', (state, silent) => {
-  if (silent || !state.src.startsWith('**', state.pos)) return false
-  const scanned = state.scanDelims(state.pos, true)
-  const before = state.src[state.pos - 1] ?? '',
-    after = state.src[state.pos + 2] ?? ''
-  if (
-    scanned.length !== 2 ||
-    scanned.can_close ||
-    !/[\p{P}\p{S}]/u.test(before) ||
-    !/[\p{L}\p{N}]/u.test(after) ||
-    !(/[\u3000-\u303f\uff00-\uffef]/u.test(before) || /\p{Script=Han}/u.test(after)) ||
-    !state.delimiters.some(
-      (delimiter) => delimiter.marker === 42 && delimiter.open && delimiter.length >= 2,
-    )
-  )
-    return false
-  for (let i = 0; i < 2; i++) {
-    const token = state.push('text', '', 0)
-    token.content = '*'
-    token.meta = { cjkSpacing: true }
-    state.delimiters.push({
-      marker: 42,
-      length: 2,
-      token: state.tokens.length - 1,
-      end: -1,
-      open: false,
-      close: true,
-    })
+// CommonMark flanking rules can prevent * or ~~ from opening/closing next to
+// CJK punctuation or Han characters without spaces (e.g. `**中文：**中文`,
+// `测试**“123”**测试`). Promote flanking flags in CJK contexts without stripping
+// an existing opener/closer flag so sequences like `**甲**，**123**` stay valid.
+// Tokenize in place: code, URLs, math, escaped markers, stored text and
+// reading-source offsets stay untouched.
+const cjkContextPattern = /[\u3000-\u303f\uff00-\uffef\p{Script=Han}]/u
+const cjkPunctPattern = /[\u3000-\u303f\uff00-\uffef]/u
+const punctOrSymbolPattern = /[\p{P}\p{S}]/u
+const closingBracketOrQuotePattern = /[\p{Pe}\p{Pf}]/u
+const wordOrNumberPattern = /[\p{L}\p{N}]/u
+function charBefore(src: string, pos: number): string {
+  if (pos <= 0) return ''
+  const low = src.charCodeAt(pos - 1)
+  if (low >= 0xdc00 && low <= 0xdfff && pos >= 2) {
+    const high = src.charCodeAt(pos - 2)
+    if (high >= 0xd800 && high <= 0xdbff) return src.slice(pos - 2, pos)
   }
-  state.pos += 2
+  return src[pos - 1]!
+}
+function charAfter(src: string, pos: number): string {
+  if (pos >= src.length) return ''
+  return String.fromCodePoint(src.codePointAt(pos)!)
+}
+markdown.inline.ruler.before('strikethrough', 'cjk_emphasis_flanking', (state, silent) => {
+  if (silent) return false
+  const marker = state.src.charCodeAt(state.pos)
+  if (marker !== 0x2a /* * */ && marker !== 0x7e /* ~ */) return false
+  const scanned = state.scanDelims(state.pos, true)
+  if (marker === 0x7e && scanned.length < 2) return false
+  const before = charBefore(state.src, state.pos),
+    after = charAfter(state.src, state.pos + scanned.length)
+  if (!cjkContextPattern.test(before) && !cjkContextPattern.test(after)) return false
+  const promoteClose =
+    !scanned.can_close && punctOrSymbolPattern.test(before) && wordOrNumberPattern.test(after)
+  const promoteOpen =
+    !scanned.can_open && wordOrNumberPattern.test(before) && punctOrSymbolPattern.test(after)
+  if (!promoteClose && !promoteOpen) return false
+  const open = scanned.can_open || promoteOpen
+  const close = scanned.can_close || promoteClose
+  const ch = String.fromCharCode(marker)
+  if (marker === 0x7e) {
+    let remaining = scanned.length
+    if (remaining % 2) {
+      const lone = state.push('text', '', 0)
+      lone.content = ch
+      remaining--
+    }
+    for (let i = 0; i < remaining; i += 2) {
+      const token = state.push('text', '', 0)
+      token.content = ch + ch
+      state.delimiters.push({
+        marker,
+        length: 0,
+        token: state.tokens.length - 1,
+        end: -1,
+        open,
+        close,
+      })
+    }
+  } else {
+    const cjkSpacing =
+      scanned.length === 2 &&
+      promoteClose &&
+      (cjkPunctPattern.test(before) || /\p{Script=Han}/u.test(after)) &&
+      !closingBracketOrQuotePattern.test(before)
+    for (let i = 0; i < scanned.length; i++) {
+      const token = state.push('text', '', 0)
+      token.content = ch
+      if (cjkSpacing) token.meta = { cjkSpacing: true }
+      state.delimiters.push({
+        marker,
+        length: scanned.length,
+        token: state.tokens.length - 1,
+        end: -1,
+        open,
+        close,
+      })
+    }
+  }
+  state.pos += scanned.length
   return true
 })
 markdown.renderer.rules.strong_close = (tokens, index, options, _env, renderer) =>

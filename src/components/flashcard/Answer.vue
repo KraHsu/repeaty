@@ -35,7 +35,7 @@ defineProps<QuestionProps>()
     </div>
   </template>
   <CardContent
-    v-else
+    v-else-if="card.back.trim()"
     :text="card.back"
     :format="card.format"
     :inline-media="card.inlineMedia"
