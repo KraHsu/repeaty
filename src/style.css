@@ -1990,32 +1990,49 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-padding: 16px;
-    padding: 20px 28px;
+    padding: 16px 24px 20px;
   }
   .editor-status {
     padding: 8px 12px;
     margin-bottom: 14px;
+    border: 1px solid var(--ui-border-muted);
     border-radius: var(--radius-sm);
-    background: var(--sage);
+    background: var(--app-selected);
+    color: var(--green);
+    font-size: var(--font-size-meta);
   }
   .editor-scroll > .import-warning {
-    margin: 0 0 16px;
+    margin: 0 0 14px;
+  }
+  .note-meta-panel {
+    display: grid;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--radius-md);
+    background: var(--app-panel-mid);
   }
   .note-metadata {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
+    gap: 14px;
+  }
+  .note-meta-subrow {
+    padding-top: 10px;
+    border-top: 1px solid var(--ui-border-muted);
   }
   .form-field {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
   }
   .form-field > label,
   .note-side-heading > label {
-    font-size: var(--font-size-control);
+    font-size: var(--font-size-meta);
     font-weight: var(--font-weight-medium);
+    color: var(--ui-text);
   }
   .form-field > :not(label),
   .note-side > :has(> textarea) {
@@ -2031,24 +2048,32 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 4px 20px;
-    margin: 12px 0 18px;
+    gap: 4px 16px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ui-border-muted);
   }
   .editor-hints .form-note {
     margin: 0;
+    font-size: var(--font-size-caption);
   }
 
   .note-sides {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: 24px;
+    align-items: stretch;
+    gap: 16px;
   }
   .note-sides.single-side {
     grid-template-columns: minmax(0, 1fr);
   }
   .note-side {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--radius-md);
+    background: var(--app-panel-mid);
   }
   .note-side-heading {
     min-height: var(--ui-control-height);
@@ -2058,11 +2083,24 @@
     gap: 10px;
     margin-bottom: 8px;
   }
+  .note-side-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .note-char-count {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-text-muted);
+  }
 
   .note-side textarea {
     display: block;
     min-height: 190px;
     resize: vertical;
+    background: var(--ui-bg);
   }
   .media-attachments {
     margin-top: 10px;
@@ -2083,19 +2121,48 @@
     text-align: left;
   }
   .attachment-hint {
-    margin-top: 12px;
+    margin-top: 10px;
+    font-size: var(--font-size-caption);
   }
   .note-tags {
-    margin-top: 18px;
+    margin-top: 14px;
   }
   .note-editor .optional {
-    color: var(--muted);
+    color: var(--ui-text-muted);
+  }
+  .editor-discard-guard {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 10px 24px;
+    border-top: 1px solid var(--ui-warning);
+    background: color-mix(in srgb, var(--ui-warning) 10%, var(--app-panel-mid));
+    color: var(--ui-text);
+    font-size: var(--font-size-meta);
+  }
+  .editor-discard-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .editor-outside-hint {
+    flex-shrink: 0;
+    padding: 7px 24px;
+    border-top: 1px solid var(--ui-border-muted);
+    background: var(--app-code-bg);
+    color: var(--ui-text-muted);
+    font-size: var(--font-size-caption);
   }
   .editor-actions {
     flex-shrink: 0;
     margin: 0;
-    padding: 16px 28px;
-    background: var(--paper);
+    padding: 12px 24px;
+    background: var(--app-panel-mid);
+    border-top: 1px solid var(--ui-border-muted);
   }
   .editor-actions .save-continue {
     margin-right: auto;
@@ -2114,11 +2181,14 @@
   }
   @media (max-width: 720px) {
     .editor-scroll {
-      padding: 18px;
+      padding: 14px 16px;
+    }
+    .note-meta-panel {
+      padding: 12px;
     }
     .note-metadata {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
     }
     .note-metadata > :last-child {
       grid-column: 1 / -1;
@@ -2127,13 +2197,20 @@
     .leetcode-source {
       grid-template-columns: minmax(0, 1fr);
     }
+    .note-side {
+      padding: 10px 12px 12px;
+    }
     .note-side textarea {
       min-height: 160px;
+    }
+    .editor-discard-guard,
+    .editor-outside-hint {
+      padding-inline: 16px;
     }
     .editor-actions {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      padding: 12px 18px;
+      padding: 12px 16px;
     }
     .editor-actions .save-continue {
       grid-column: 1 / -1;

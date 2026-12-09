@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
 import { UiInput, UiTextarea, UiCheckbox, UiButton } from '../../components/ui'
 import URadioGroup from '@nuxt/ui/components/RadioGroup.vue'
 import { t } from '../../i18n'
@@ -9,6 +10,8 @@ import { studySettings } from '../../core/study-settings'
 import ImportNotes from '../../components/ImportNotes.vue'
 import { colors } from '../../core/model'
 import { useApplication } from '../context'
+
+const noteEditor = useTemplateRef<InstanceType<typeof NoteEditor>>('noteEditor')
 const {
   workspace,
   library,
@@ -159,10 +162,13 @@ const {
     :error="notice?.error ? t(notice.text) : undefined"
     v-if="modal === 'card'"
     wide
+    prevent-outside-close
     :title="editingId ? t('编辑卡片') : t('添加卡片')"
     :busy="busy"
-    @close="modal = null"
+    @close="noteEditor ? noteEditor.requestClose('close-button') : (modal = null)"
+    @outside-attempt="noteEditor?.notifyOutsideAttempt()"
     ><NoteEditor
+      ref="noteEditor"
       :library="library"
       :note="editingNote"
       :initial="sourceDraft"

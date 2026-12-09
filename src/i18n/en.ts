@@ -1604,6 +1604,13 @@ export const en = {
     'Drafts are saved on this device so you can continue after restarting. They enter reviews and backups only after you confirm and save them as cards.',
   保存草稿: 'Save draft',
   '尚未完成时可先保存草稿，下次继续编辑。': 'Save an unfinished draft to continue editing later.',
+  '当前卡片有未保存的编辑内容，确定放弃并关闭吗？':
+    'This card has unsaved changes. Discard them and close?',
+  继续编辑: 'Keep editing',
+  放弃并关闭: 'Discard and close',
+  '已开启防误触，点击空白处不会关闭编辑弹窗。':
+    'Outside clicks will not close this editor. Use Cancel or Save when ready.',
+  '{count} 字': '{count} chars',
   重新读取草稿: 'Reload drafts',
   '无法读取制卡草稿，已有草稿未被覆盖。请重试或重新打开应用。':
     'Cannot load card drafts. Existing drafts have not been overwritten. Try again or reopen the app.',

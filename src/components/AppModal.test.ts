@@ -251,3 +251,47 @@ it('restores a surviving menu trigger when selecting a menu item opens an editor
   expect(open.value).toBe(false)
   expect(document.activeElement).toBe(trigger)
 })
+
+it('blocks outside-click dismissal when preventOutsideClose is enabled and emits outsideAttempt', async () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const close = vi.fn()
+  const outsideAttempt = vi.fn()
+  const app = createApp({
+    render: () =>
+      h(
+        AppModal,
+        {
+          title: 'Protected editor',
+          preventOutsideClose: true,
+          onClose: close,
+          onOutsideAttempt: outsideAttempt,
+        },
+        () => h('textarea'),
+      ),
+  })
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    host.remove()
+  })
+  await settle()
+  const layer = document.querySelector<HTMLElement>('[data-app-modal-content]')!
+  const panel = layer.querySelector<HTMLElement>('.app-modal-panel')!
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+    left: 100,
+    right: 500,
+    top: 100,
+    bottom: 400,
+  } as DOMRect)
+
+  pointer(layer, 'pointerdown', 10)
+  pointer(layer, 'pointerup', 10)
+  expect(close).not.toHaveBeenCalled()
+  expect(outsideAttempt).toHaveBeenCalledTimes(1)
+
+  pointer(panel, 'pointerdown', 11, 200, 200)
+  pointer(layer, 'pointerup', 11)
+  expect(close).not.toHaveBeenCalled()
+  expect(outsideAttempt).toHaveBeenCalledTimes(1)
+})

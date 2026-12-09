@@ -3,7 +3,16 @@ import { matchesInputShortcut, useOptionalInputCommands } from '../input/control
 import { UiSelect, UiButton, UiTextarea, UiInput, UiCheckbox, UiCollapsible } from './ui'
 import { t, msg, LocalizedError, type DisplayMessage } from '../i18n'
 
-import { computed, defineAsyncComponent, nextTick, reactive, ref } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onUnmounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import {
   noteTypes,
   variants,
@@ -26,9 +35,14 @@ import { usePlugins } from '../plugins'
 import { usePluginManager } from '../plugins/manager'
 const { enabledEditorPlugins, canReviewCard } = usePlugins()
 const { holdPluginRuntime } = usePluginManager()
-import { onUnmounted } from 'vue'
 const releasePluginRuntime = holdPluginRuntime()
-onUnmounted(releasePluginRuntime)
+const confirmDiscard = shallowRef(false)
+const outsideHint = shallowRef(false)
+let outsideHintTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => {
+  clearTimeout(outsideHintTimer)
+  releasePluginRuntime()
+})
 import { insertCloze } from '../core/authoring'
 const props = defineProps<{
   library: Library
@@ -83,6 +97,50 @@ const tagsText = ref(form.tags.join(', ')),
   uploads = ref<MediaUpload[]>(props.initialUploads ?? []),
   error = ref<DisplayMessage>(''),
   allowRemove = ref(false)
+function formSnapshot() {
+  return JSON.stringify({
+    deckId: form.deckId,
+    type: form.type,
+    format: form.format,
+    front: form.front,
+    back: form.back,
+    tagsText: tagsText.value,
+    frontMedia: form.frontMedia,
+    backMedia: form.backMedia,
+    studyPriority: form.studyPriority ?? null,
+    plugin: form.plugin ?? null,
+  })
+}
+const baseline = shallowRef(formSnapshot())
+const isDirty = computed(() => formSnapshot() !== baseline.value)
+watch(
+  () => formSnapshot(),
+  () => {
+    if (confirmDiscard.value) confirmDiscard.value = false
+  },
+)
+function requestClose(source: 'close-button' | 'escape' | 'cancel' = 'close-button') {
+  if (props.busy) return
+  if (source === 'cancel' || !isDirty.value) {
+    confirmDiscard.value = false
+    emit('close')
+    return
+  }
+  confirmDiscard.value = true
+}
+function notifyOutsideAttempt() {
+  if (props.busy) return
+  outsideHint.value = true
+  clearTimeout(outsideHintTimer)
+  outsideHintTimer = setTimeout(() => {
+    outsideHint.value = false
+  }, 3200)
+}
+defineExpose({
+  requestClose,
+  notifyOutsideAttempt,
+  isDirty,
+})
 const media = computed(() => [...props.library.media, ...uploads.value.map((item) => item.meta)])
 const generated = computed(() => {
   try {
@@ -217,7 +275,9 @@ async function save(continueAdding = false) {
       form.backMedia = []
       uploads.value = []
       allowRemove.value = false
+      confirmDiscard.value = false
       savedCount.value++
+      baseline.value = formSnapshot()
       await nextTick()
       frontInput.value?.textareaRef?.focus()
     } else emit('close')
@@ -265,83 +325,87 @@ async function keepDraft() {
             <blockquote>{{ form.excerpt.quote }}</blockquote>
           </template></UiCollapsible
         >
-        <div class="note-metadata">
-          <div class="form-field">
-            <label for="note-type">{{ t('笔记类型') }}</label>
-            <UiSelect
-              :items="[
-                ...Object.entries(noteTypes).map(([key, label]) => ({
-                  label: t(label),
-                  value: key,
-                  disabled: !!(key === 'plugin' && (draft || !pluginChoices.length)),
-                })),
-              ]"
-              id="note-type"
-              v-model="form.type"
-            ></UiSelect>
+        <section class="note-meta-panel">
+          <div class="note-metadata">
+            <div class="form-field">
+              <label for="note-type">{{ t('笔记类型') }}</label>
+              <UiSelect
+                :items="[
+                  ...Object.entries(noteTypes).map(([key, label]) => ({
+                    label: t(label),
+                    value: key,
+                    disabled: !!(key === 'plugin' && (draft || !pluginChoices.length)),
+                  })),
+                ]"
+                id="note-type"
+                v-model="form.type"
+              ></UiSelect>
+            </div>
+            <div class="form-field">
+              <label for="card-deck">{{ t('所属卡组') }}</label>
+              <UiSelect
+                :items="[...library.decks.map((deck) => ({ label: deck.name, value: deck.id }))]"
+                id="card-deck"
+                name="deckId"
+                v-model="form.deckId"
+                required
+              ></UiSelect>
+            </div>
+            <div v-if="form.type !== 'plugin'" class="form-field">
+              <label for="note-format">{{ t('内容格式') }}</label>
+              <UiSelect
+                :items="[
+                  { label: t('Markdown / 数学公式'), value: 'markdown' },
+                  { label: t('纯文本'), value: 'plain' },
+                ]"
+                id="note-format"
+                v-model="form.format"
+              ></UiSelect>
+            </div>
+            <div v-else class="form-field">
+              <label for="question-plugin">{{ t('题目插件') }}</label>
+              <UiSelect
+                :items="[
+                  ...(!selectedPlugin
+                    ? [{ label: selectedPluginId ?? '', value: selectedPluginId ?? '' }]
+                    : []),
+                  ...pluginChoices.map((plugin) => ({ label: t(plugin.label), value: plugin.id })),
+                ]"
+                id="question-plugin"
+                v-model="selectedPluginId"
+                @change="form.plugin = undefined"
+              ></UiSelect>
+            </div>
           </div>
-          <div class="form-field">
-            <label for="card-deck">{{ t('所属卡组') }}</label>
-            <UiSelect
-              :items="[...library.decks.map((deck) => ({ label: deck.name, value: deck.id }))]"
-              id="card-deck"
-              name="deckId"
-              v-model="form.deckId"
-              required
-            ></UiSelect>
+          <div class="note-meta-subrow">
+            <StudyPriorityField
+              id="note-study-priority"
+              v-model="form.studyPriority"
+              :inherited-value="inheritedPriority.value"
+              :inherited-from="inheritedPriority.from"
+              :disabled="busy"
+            />
           </div>
-          <div v-if="form.type !== 'plugin'" class="form-field">
-            <label for="note-format">{{ t('内容格式') }}</label>
-            <UiSelect
-              :items="[
-                { label: t('Markdown / 数学公式'), value: 'markdown' },
-                { label: t('纯文本'), value: 'plain' },
-              ]"
-              id="note-format"
-              v-model="form.format"
-            ></UiSelect>
+          <div v-if="form.type !== 'plugin'" class="editor-hints">
+            <p class="form-note">
+              {{
+                form.format === 'markdown'
+                  ? t('支持 Markdown 和数学公式，图片可直接粘贴到输入框。')
+                  : t('图片可直接粘贴到输入框。')
+              }}
+            </p>
+            <UiButton
+              variant="ghost"
+              v-for="plugin in !draft ? pluginChoices.filter((entry) => entry.createLabel) : []"
+              :key="plugin.id"
+              type="button"
+              class="plugin-shortcut"
+              @click="selectQuestionPlugin(plugin.id)"
+            >
+              {{ t(plugin.createLabel!) }}
+            </UiButton>
           </div>
-          <div v-else class="form-field">
-            <label for="question-plugin">{{ t('题目插件') }}</label>
-            <UiSelect
-              :items="[
-                ...(!selectedPlugin
-                  ? [{ label: selectedPluginId ?? '', value: selectedPluginId ?? '' }]
-                  : []),
-                ...pluginChoices.map((plugin) => ({ label: t(plugin.label), value: plugin.id })),
-              ]"
-              id="question-plugin"
-              v-model="selectedPluginId"
-              @change="form.plugin = undefined"
-            ></UiSelect>
-          </div>
-        </div>
-        <StudyPriorityField
-          id="note-study-priority"
-          v-model="form.studyPriority"
-          :inherited-value="inheritedPriority.value"
-          :inherited-from="inheritedPriority.from"
-          :disabled="busy"
-        />
-        <div v-if="form.type !== 'plugin'" class="editor-hints">
-          <p class="form-note">
-            {{
-              form.format === 'markdown'
-                ? t('支持 Markdown 和数学公式，图片可直接粘贴到输入框。')
-                : t('图片可直接粘贴到输入框。')
-            }}
-          </p>
-          <UiButton
-            variant="ghost"
-            v-for="plugin in !draft ? pluginChoices.filter((entry) => entry.createLabel) : []"
-            :key="plugin.id"
-            type="button"
-            class="plugin-shortcut"
-            @click="selectQuestionPlugin(plugin.id)"
-          >
-            {{ t(plugin.createLabel!) }}
-          </UiButton>
-        </div>
+        </section>
         <component
           v-if="form.type === 'plugin' && selectedPlugin?.editor"
           :is="selectedPlugin.editor"
@@ -356,17 +420,22 @@ async function keepDraft() {
           <section v-if="form.type !== 'plugin'" class="note-side">
             <div class="note-side-heading">
               <label for="card-front">{{ t('正面 · 问题') }}</label>
-              <UiButton
-                variant="ghost"
-                type="button"
-                class="cloze-button"
-                :aria-label="t('选中文字挖空 · Ctrl / ⌘ + Shift + C')"
-                :title="t('选中文字挖空 · Ctrl / ⌘ + Shift + C')"
-                @mousedown.prevent
-                @click="addCloze"
-              >
-                {{ t('挖空') }}
-              </UiButton>
+              <div class="note-side-tools">
+                <span v-if="form.front.length" class="note-char-count">{{
+                  t('{count} 字', { count: form.front.length })
+                }}</span>
+                <UiButton
+                  variant="ghost"
+                  type="button"
+                  class="cloze-button"
+                  :aria-label="t('选中文字挖空 · Ctrl / ⌘ + Shift + C')"
+                  :title="t('选中文字挖空 · Ctrl / ⌘ + Shift + C')"
+                  @mousedown.prevent
+                  @click="addCloze"
+                >
+                  {{ t('挖空') }}
+                </UiButton>
+              </div>
             </div>
             <UiTextarea
               id="card-front"
@@ -414,6 +483,9 @@ async function keepDraft() {
                   t('可选')
                 }}</span></label
               >
+              <span v-if="form.back.length" class="note-char-count">{{
+                t('{count} 字', { count: form.back.length })
+              }}</span>
             </div>
             <UiTextarea
               id="card-back"
@@ -474,6 +546,20 @@ async function keepDraft() {
           }}
         </label>
       </div>
+      <div v-if="confirmDiscard" class="editor-discard-guard" role="alert">
+        <span>{{ t('当前卡片有未保存的编辑内容，确定放弃并关闭吗？') }}</span>
+        <div class="editor-discard-actions">
+          <UiButton variant="secondary" type="button" @click="confirmDiscard = false">
+            {{ t('继续编辑') }}
+          </UiButton>
+          <UiButton variant="danger" type="button" @click="emit('close')">
+            {{ t('放弃并关闭') }}
+          </UiButton>
+        </div>
+      </div>
+      <div v-else-if="outsideHint" class="editor-outside-hint" role="status">
+        {{ t('已开启防误触，点击空白处不会关闭编辑弹窗。') }}
+      </div>
       <div class="form-actions editor-actions">
         <UiButton
           variant="secondary"
@@ -494,7 +580,12 @@ async function keepDraft() {
         >
           {{ t('保存并继续') }}
         </UiButton>
-        <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('close')">
+        <UiButton
+          variant="secondary"
+          type="button"
+          :disabled="busy"
+          @click="requestClose('cancel')"
+        >
           {{ t('取消') }}
         </UiButton>
         <UiButton variant="primary" type="submit" :disabled="busy">
