@@ -1,13 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useNotifications } from '../notifications'
 import { useOptionalLogs } from '../logs'
 import { popupEnabled } from '../preferences'
 import NotificationToast from './NotificationToast.vue'
 import NotificationModal from './NotificationModal.vue'
 
+const props = withDefaults(
+  defineProps<{
+    teleport?: boolean
+    bottomOffset?: number
+  }>(),
+  {
+    teleport: false,
+    bottomOffset: 0,
+  },
+)
+
 const { notifications, dismissNotification } = useNotifications()
 const logs = useOptionalLogs()
+const centerRef = ref<HTMLDivElement>()
 
 const activeModal = computed(() =>
   notifications.value.find((entry) => entry.mode === 'modal' && popupEnabled(entry.level)),
@@ -16,6 +28,27 @@ const floating = computed(() =>
   notifications.value.filter((entry) => entry.mode === 'toast' && popupEnabled(entry.level)),
 )
 const inline = computed(() => notifications.value.filter((entry) => !popupEnabled(entry.level)))
+
+const centerStyle = computed(() =>
+  props.bottomOffset > 0 ? { '--log-panel-offset': `${props.bottomOffset}px` } : undefined,
+)
+
+// Reka dialogs mark sibling body nodes aria-hidden when opened; keep active
+// floating popups exposed to assistive tech and pointer/click interactions.
+watch(
+  () => floating.value.map((entry) => entry.id),
+  async (ids) => {
+    if (!ids.length) return
+    await nextTick()
+    const el = centerRef.value
+    if (el) {
+      el.removeAttribute('aria-hidden')
+      el.removeAttribute('data-aria-hidden')
+      el.removeAttribute('inert')
+    }
+  },
+  { flush: 'post' },
+)
 
 function dismissing(element: Element) {
   // A fading toast has already been dismissed; it must not remain an interactive
@@ -37,19 +70,23 @@ function inspectLog(logId: number, dismissModalId?: number) {
     @dismiss="dismissNotification(activeModal.id)"
     @inspect-log="inspectLog($event, activeModal.id)"
   />
-  <TransitionGroup
-    tag="div"
-    name="notification-toast"
-    class="notification-center"
-    @before-leave="dismissing"
-  >
-    <NotificationToast
-      v-for="entry in floating"
-      :key="entry.id"
-      :entry="entry"
-      @inspect-log="inspectLog"
-    />
-  </TransitionGroup>
+  <Teleport to="body" :disabled="!teleport">
+    <div ref="centerRef" class="notification-center" :style="centerStyle">
+      <TransitionGroup
+        tag="div"
+        name="notification-toast"
+        class="notification-stack"
+        @before-leave="dismissing"
+      >
+        <NotificationToast
+          v-for="entry in floating"
+          :key="entry.id"
+          :entry="entry"
+          @inspect-log="inspectLog"
+        />
+      </TransitionGroup>
+    </div>
+  </Teleport>
   <div v-if="inline.length" class="inline-notifications">
     <NotificationToast
       v-for="entry in inline"
@@ -64,69 +101,74 @@ function inspectLog(logId: number, dismissModalId?: number) {
 <style>
 .notification-center {
   position: fixed;
-  /* Application dialogs own their surface; background toasts must not cover
-     modal headings or remain visually actionable above an inert background. */
-  z-index: 900;
-  right: 24px;
-  bottom: calc(16px + var(--log-panel-offset, 0px));
-  width: min(440px, calc(100vw - 48px));
-  max-height: min(50dvh, calc(100dvh - var(--log-panel-offset, 0px) - 32px));
-  overflow: auto;
-  display: grid;
-  gap: 0.65rem;
+  /* Float above application dialogs so interactive notices (e.g., editor guidance)
+     remain visible and dismissible while a modal is open. */
+  z-index: 1200;
+  right: 20px;
+  bottom: calc(20px + var(--log-panel-offset, 0px));
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(60dvh, calc(100dvh - var(--log-panel-offset, 0px) - 40px));
+  overflow: visible;
   pointer-events: none;
 }
-.notification {
+.notification-stack {
+  display: grid;
+  gap: 10px;
+  pointer-events: none;
+}
+.notification-center .notification {
   pointer-events: auto;
 }
-.notification.info {
-  --notification-tone: var(--ui-info);
+.notification-toast-enter-active {
+  transition:
+    opacity 220ms ease-out,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.notification.warning {
-  --notification-tone: var(--ui-warning);
-}
-.notification.error {
-  --notification-tone: var(--ui-error);
-}
-.notification-center > .notification {
-  /* A floating message needs an opaque surface so underlying page text cannot
-     show through the semantic tint provided by UAlert's soft variant. */
-  background: color-mix(in srgb, var(--notification-tone) 8%, var(--ui-bg));
-  border: 1px solid var(--ui-border-accented);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
-}
-.notification-toast-enter-active,
 .notification-toast-leave-active {
   transition:
-    color var(--motion-base) ease-out,
-    background-color var(--motion-base) ease-out;
+    opacity 200ms ease-out,
+    transform 200ms ease-out;
 }
-.notification-toast-enter-from,
+.notification-toast-move {
+  transition: transform 220ms ease-out;
+}
+.notification-toast-enter-from {
+  opacity: 0;
+  transform: translate3d(28px, 0, 0);
+}
 .notification-toast-leave-to {
   opacity: 0;
+  transform: translate3d(16px, 0, 0);
 }
-.notification > svg {
-  flex-shrink: 0;
+@media (prefers-reduced-motion: reduce) {
+  .notification-toast-enter-active,
+  .notification-toast-leave-active,
+  .notification-toast-move {
+    transition: opacity 120ms ease-out;
+  }
+  .notification-toast-enter-from,
+  .notification-toast-leave-to {
+    transform: none;
+  }
 }
-.notification [data-slot='description'] {
-  overflow-wrap: anywhere;
+:root[data-reduce-motion='true'] .notification-toast-enter-active,
+:root[data-reduce-motion='true'] .notification-toast-leave-active,
+:root[data-reduce-motion='true'] .notification-toast-move {
+  transition: opacity 120ms ease-out;
 }
-.notification .icon-button {
-  flex-shrink: 0;
+:root[data-reduce-motion='true'] .notification-toast-enter-from,
+:root[data-reduce-motion='true'] .notification-toast-leave-to {
+  transform: none;
 }
 .inline-notifications {
   display: grid;
-  gap: 0.65rem;
+  gap: 10px;
   margin: 1rem 2rem;
-}
-.inline-notification {
-  box-shadow: none;
 }
 @media (max-width: 720px) {
   .notification-center {
     right: 16px;
-    bottom: calc(12px + var(--log-panel-offset, 0px));
+    bottom: calc(14px + var(--log-panel-offset, 0px));
     width: calc(100vw - 32px);
   }
   .inline-notifications {

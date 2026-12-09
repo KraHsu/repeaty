@@ -166,7 +166,8 @@ watch(workspace.scope, () => {
         @dblclick="resetWidth"
       />
       <main class="main-content" tabindex="-1">
-        <AppHeader /><NotificationCenter />
+        <AppHeader />
+        <NotificationCenter teleport :bottom-offset="logPanelOpen ? logPanelHeight : 0" />
         <component
           :is="WorkspaceNotice"
           v-if="WorkspaceNotice"

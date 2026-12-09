@@ -12,22 +12,27 @@ describe('useAutoHideScrollbars', () => {
   afterEach(() => {
     vi.useRealTimers()
     document.documentElement.removeAttribute(SCROLLBAR_ACTIVE_ATTR)
+    document.body.removeAttribute(SCROLLBAR_ACTIVE_ATTR)
     document.body.innerHTML = ''
   })
 
-  it('marks the document root during document scroll and hides it after idle delay', () => {
+  it('marks both html and body during document scroll and hides them after idle delay', () => {
     vi.useFakeTimers()
     const stop = installAutoHideScrollbars(window, 600)
 
     expect(document.documentElement.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(false)
+    expect(document.body.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(false)
     document.dispatchEvent(new Event('scroll'))
     expect(document.documentElement.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(true)
+    expect(document.body.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(true)
 
     vi.advanceTimersByTime(599)
     expect(document.documentElement.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(true)
+    expect(document.body.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(true)
 
     vi.advanceTimersByTime(1)
     expect(document.documentElement.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(false)
+    expect(document.body.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(false)
 
     stop()
   })
@@ -41,6 +46,7 @@ describe('useAutoHideScrollbars', () => {
     panel.dispatchEvent(new Event('scroll'))
     expect(panel.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(true)
     expect(document.documentElement.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(false)
+    expect(document.body.hasAttribute(SCROLLBAR_ACTIVE_ATTR)).toBe(false)
 
     vi.advanceTimersByTime(350)
     panel.dispatchEvent(new Event('scroll'))

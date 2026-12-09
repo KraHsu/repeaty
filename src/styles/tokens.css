@@ -57,9 +57,9 @@
   /* Scrollbar tokens (macOS trackless overlay style). */
   --scrollbar-size: 10px;
   --scrollbar-track: transparent;
-  --scrollbar-thumb: rgba(28, 28, 30, 0.22);
-  --scrollbar-thumb-hover: rgba(28, 28, 30, 0.36);
-  --scrollbar-thumb-active: rgba(28, 28, 30, 0.5);
+  --scrollbar-thumb: rgba(28, 28, 30, 0.28);
+  --scrollbar-thumb-hover: rgba(28, 28, 30, 0.42);
+  --scrollbar-thumb-active: rgba(28, 28, 30, 0.56);
   /* Light three-depth counterpart: deepest rail (#ececef) | mid canvas (#f2f2f5) | lightest surface (#ffffff). */
   --app-rail: #ececef;
   --app-rail-vibrancy: rgba(236, 236, 239, 0.82);
@@ -110,9 +110,9 @@
   --shadow-modal: 0 1px 2px rgba(0, 0, 0, 0.28);
   --scrim: rgba(0, 0, 0, 0.52);
   --scrollbar-track: transparent;
-  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
-  --scrollbar-thumb-active: rgba(255, 255, 255, 0.4);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.26);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.4);
+  --scrollbar-thumb-active: rgba(255, 255, 255, 0.54);
   --app-rail: #1c1c1e;
   --app-rail-vibrancy: rgba(28, 28, 30, 0.8);
   --app-canvas: #2c2c2e;

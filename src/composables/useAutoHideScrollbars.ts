@@ -3,9 +3,15 @@ import { onScopeDispose } from 'vue'
 export const SCROLLBAR_ACTIVE_ATTR = 'data-scrolling'
 export const DEFAULT_SCROLLBAR_HIDE_DELAY_MS = 1000
 
-function resolveScrollElement(target: EventTarget | null, doc: Document): Element | null {
+function resolveScrollElements(target: EventTarget | null, doc: Document): Element[] {
   if (target === doc || target === doc.defaultView) {
-    return doc.scrollingElement ?? doc.documentElement
+    // Blink's root viewport scrollbar resolves custom properties from both <html>
+    // and <body>; mark every root scrolling target so live wheel scrolling repaints.
+    const roots = new Set<Element>()
+    if (doc.documentElement) roots.add(doc.documentElement)
+    if (doc.body) roots.add(doc.body)
+    if (doc.scrollingElement) roots.add(doc.scrollingElement)
+    return [...roots]
   }
   if (
     target &&
@@ -13,9 +19,9 @@ function resolveScrollElement(target: EventTarget | null, doc: Document): Elemen
     'setAttribute' in target &&
     'removeAttribute' in target
   ) {
-    return target as Element
+    return [target as Element]
   }
-  return null
+  return []
 }
 
 /**
@@ -42,8 +48,9 @@ export function installAutoHideScrollbars(
   }
 
   function onScroll(event: Event) {
-    const element = resolveScrollElement(event.target, targetWindow.document)
-    if (element) markScrolling(element)
+    for (const element of resolveScrollElements(event.target, targetWindow.document)) {
+      markScrolling(element)
+    }
   }
 
   targetWindow.addEventListener('scroll', onScroll, { capture: true, passive: true })

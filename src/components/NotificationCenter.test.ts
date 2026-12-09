@@ -154,3 +154,29 @@ it('falls back to inline error notice with log link when error popups are disabl
   expect(inline!.textContent).not.toContain('storage-error')
   expect(logs.entries.value[0]!.code).toBe('storage-error')
 })
+
+it('supports custom auto-dismiss durations for transient validation popups without cluttering logs', async () => {
+  vi.useFakeTimers()
+  try {
+    const { host, notifications, logs } = mountCenter()
+    notifications.notify('请先选中正面中需要挖空的文字。', 'warning', 'note-editor', {
+      title: '无法插入挖空',
+      skipLog: true,
+      autoDismissMs: 4500,
+    })
+    await nextTick()
+    const card = host.querySelector<HTMLElement>('.notification-center .notification.warning')
+    expect(card).not.toBeNull()
+    expect(card!.textContent).toContain('无法插入挖空')
+    expect(card!.textContent).toContain('请先选中正面中需要挖空的文字。')
+    expect(card!.textContent).not.toContain('查看日志')
+    expect(logs.entries.value).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(4500)
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(host.querySelector('.notification-center .notification.warning')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})

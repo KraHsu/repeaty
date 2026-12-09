@@ -2,6 +2,28 @@
 import { matchesInputShortcut, useOptionalInputCommands } from '../input/controller'
 import { UiSelect, UiButton, UiTextarea, UiInput, UiCheckbox, UiCollapsible } from './ui'
 import { t, msg, LocalizedError, type DisplayMessage } from '../i18n'
+import {
+  Bold,
+  Italic,
+  Strikethrough,
+  Heading2,
+  Code,
+  SquareCode,
+  List,
+  ListOrdered,
+  Quote,
+  Link2,
+  Sigma,
+  Rows2,
+  Columns2,
+} from '@lucide/vue'
+import {
+  applyMarkdownAction,
+  continueMarkdownList,
+  matchMarkdownShortcut,
+  type MarkdownFormatAction,
+} from '../core/markdown-edit'
+import { useOptionalNotifications } from '../notifications'
 
 import {
   computed,
@@ -56,6 +78,10 @@ const emit = defineEmits<{
 }>()
 const editor = ref<HTMLFormElement>()
 const frontInput = ref<{ textareaRef?: HTMLTextAreaElement }>()
+const backInput = ref<{ textareaRef?: HTMLTextAreaElement }>()
+const activeSide = shallowRef<'front' | 'back'>('front')
+const stackedLayout = shallowRef(false)
+const notifications = useOptionalNotifications()
 const savedCount = ref(0)
 const form = reactive<NoteInput>({
   deckId:
@@ -154,6 +180,53 @@ const previews = computed(() =>
 async function getMedia(id: string) {
   return uploads.value.find((entry) => entry.meta.id === id)?.blob ?? props.getMedia(id)
 }
+function notifyEditor(
+  message: DisplayMessage,
+  level: 'info' | 'warning' | 'error' = 'warning',
+  title?: DisplayMessage,
+) {
+  if (notifications) {
+    error.value = ''
+    notifications.notify(message, level, 'note-editor', {
+      title,
+      skipLog: true,
+      autoDismissMs: level === 'error' ? undefined : 4500,
+    })
+  } else {
+    error.value = message
+  }
+}
+async function formatMarkdown(action: MarkdownFormatAction, explicitSide?: 'front' | 'back') {
+  if (props.busy || form.format !== 'markdown') return
+  const side = explicitSide ?? (form.type === 'plugin' ? 'back' : activeSide.value)
+  const textarea = side === 'front' ? frontInput.value?.textareaRef : backInput.value?.textareaRef
+  if (!textarea) return
+  const start = textarea.selectionStart ?? form[side].length
+  const end = textarea.selectionEnd ?? form[side].length
+  const result = applyMarkdownAction(form[side], start, end, action)
+  if (!result) {
+    notifyEditor(msg('内容超过 10000 字。'), 'warning', '无法插入格式')
+    return
+  }
+  form[side] = result.text
+  error.value = ''
+  await nextTick()
+  textarea.focus()
+  textarea.setSelectionRange(result.selectionStart, result.selectionEnd)
+}
+const markdownToolbar = [
+  { action: 'bold', icon: Bold, label: '加粗 · Ctrl / ⌘ + B' },
+  { action: 'italic', icon: Italic, label: '斜体 · Ctrl / ⌘ + I' },
+  { action: 'strike', icon: Strikethrough, label: '删除线 · Ctrl / ⌘ + Shift + X' },
+  { action: 'heading', icon: Heading2, label: '二级标题 · Ctrl / ⌘ + Shift + H' },
+  { action: 'code', icon: Code, label: '行内代码 · Ctrl / ⌘ + E' },
+  { action: 'codeblock', icon: SquareCode, label: '代码块 · Ctrl / ⌘ + Alt + C' },
+  { action: 'ul', icon: List, label: '无序列表 · Ctrl / ⌘ + Shift + 8' },
+  { action: 'ol', icon: ListOrdered, label: '有序列表 · Ctrl / ⌘ + Shift + 7' },
+  { action: 'quote', icon: Quote, label: '引用 · Ctrl / ⌘ + Shift + 9' },
+  { action: 'link', icon: Link2, label: '链接 · Ctrl / ⌘ + K' },
+  { action: 'math', icon: Sigma, label: '数学公式 · Ctrl / ⌘ + Shift + M' },
+] as const
 function attachFiles(files: File[], side: 'frontMedia' | 'backMedia') {
   if (props.busy) return
   try {
@@ -164,7 +237,7 @@ function attachFiles(files: File[], side: 'frontMedia' | 'backMedia') {
     form[side] = [...form[side], ...prepared.map((item) => item.meta.id)]
     error.value = ''
   } catch (issue) {
-    error.value = issue as Error
+    notifyEditor(issue as Error, 'warning', '附件超出限制')
   }
 }
 function paste(event: ClipboardEvent, side: 'frontMedia' | 'backMedia') {
@@ -190,7 +263,7 @@ async function addCloze() {
     frontInput.value?.textareaRef.focus()
     frontInput.value?.textareaRef.setSelectionRange(result.cursor, result.cursor)
   } catch (issue) {
-    error.value = issue as Error
+    notifyEditor(issue as Error, 'warning', '无法插入挖空')
   }
 }
 function selectQuestionPlugin(id: string) {
@@ -212,6 +285,40 @@ function shortcut(event: KeyboardEvent) {
   } else if (matchesInputShortcut(inputCommands, 'editor.save', event)) {
     event.preventDefault()
     void save(!props.note && !props.initial?.excerpt)
+  } else if (
+    form.format === 'markdown' &&
+    (event.target === frontInput.value?.textareaRef ||
+      event.target === backInput.value?.textareaRef)
+  ) {
+    const side = event.target === frontInput.value?.textareaRef ? 'front' : 'back'
+    const markdownAction = matchMarkdownShortcut(event)
+    if (markdownAction) {
+      event.preventDefault()
+      void formatMarkdown(markdownAction, side)
+      return
+    }
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      const textarea = event.target as HTMLTextAreaElement
+      const continued = continueMarkdownList(
+        form[side],
+        textarea.selectionStart,
+        textarea.selectionEnd,
+      )
+      if (continued) {
+        event.preventDefault()
+        form[side] = continued.text
+        void nextTick(() => {
+          textarea.focus()
+          textarea.setSelectionRange(continued.selectionStart, continued.selectionEnd)
+        })
+      }
+    }
   }
 }
 function remove(id: string, side: 'frontMedia' | 'backMedia') {
@@ -223,7 +330,7 @@ async function save(continueAdding = false) {
   if (removed.value.length && !allowRemove.value) return
   error.value = ''
   if (form.type === 'plugin' && (!selectedPlugin.value || (form.plugin && !canReviewCard(form)))) {
-    error.value = '请先在插件页面启用对应插件，再编辑或保存题目。'
+    notifyEditor('请先在插件页面启用对应插件，再编辑或保存题目。', 'warning', '插件未启用')
     return
   }
   const tags = [
@@ -235,15 +342,19 @@ async function save(continueAdding = false) {
     ),
   ]
   if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
-    error.value = '最多 20 个标签，每个不超过 40 字。'
+    notifyEditor('最多 20 个标签，每个不超过 40 字。', 'warning', '无法保存卡片')
     return
   }
   if (!generated.value.length) {
-    error.value = '请检查挖空格式，例如 {{c1::巴黎::城市}}。'
+    notifyEditor('请检查挖空格式，例如 {{c1::巴黎::城市}}。', 'warning', '无法保存卡片')
     return
   }
   if (form.type === 'plugin' && !form.plugin) {
-    error.value = '读取题目后再保存。题面会保存在本地，提交判题需要联网。'
+    notifyEditor(
+      '读取题目后再保存。题面会保存在本地，提交判题需要联网。',
+      'warning',
+      '无法保存卡片',
+    )
     return
   }
   if (
@@ -264,6 +375,7 @@ async function save(continueAdding = false) {
       confirmDiscard.value = false
       savedCount.value++
       baseline.value = formSnapshot()
+      notifyEditor(msg('已保存 {p0} 条笔记。', { p0: savedCount.value }), 'info', '卡片已保存')
       await nextTick()
       frontInput.value?.textareaRef?.focus()
     } else emit('close')
@@ -280,7 +392,7 @@ async function keepDraft() {
     ),
   ]
   if (tags.length > 20 || tags.some((tag) => tag.length > 40)) {
-    error.value = '最多 20 个标签，每个不超过 40 字。'
+    notifyEditor('最多 20 个标签，每个不超过 40 字。', 'warning', '无法保存卡片')
     return
   }
   error.value = ''
@@ -296,10 +408,7 @@ async function keepDraft() {
   >
     <fieldset class="editor-fields note-fields" :disabled="busy">
       <div class="editor-scroll">
-        <p v-if="savedCount" class="editor-status" role="status">
-          {{ t('已保存 {p0} 条笔记。', { p0: savedCount }) }}
-        </p>
-        <p v-if="error" class="import-warning" role="alert">{{ t(error) }}</p>
+        <p v-if="error && !notifications" class="import-warning" role="alert">{{ t(error) }}</p>
         <p v-if="saveDraft" class="form-note">{{ t('尚未完成时可先保存草稿，下次继续编辑。') }}</p>
         <UiCollapsible :unmount-on-hide="false" v-if="form.excerpt" class="source-note-excerpt">
           <template #default="{ open }"
@@ -401,8 +510,46 @@ async function keepDraft() {
         <p v-if="form.type === 'plugin' && !selectedPlugin" class="import-warning" role="status">
           {{ t('请先在插件页面启用对应插件，再编辑或保存题目。') }}
         </p>
-        <div class="note-sides" :class="{ 'single-side': form.type === 'plugin' }">
-          <section v-if="form.type !== 'plugin'" class="note-side">
+        <div
+          v-if="form.type !== 'plugin' || form.format === 'markdown'"
+          class="editor-toolbar"
+          role="toolbar"
+          :aria-label="t('Markdown 格式工具栏')"
+        >
+          <div v-if="form.format === 'markdown'" class="editor-md-tools">
+            <UiButton
+              v-for="item in markdownToolbar"
+              :key="item.action"
+              variant="ghost"
+              icon
+              type="button"
+              class="editor-md-button"
+              :aria-label="t(item.label)"
+              :title="t(item.label)"
+              @mousedown.prevent
+              @click="formatMarkdown(item.action)"
+            >
+              <component :is="item.icon" :size="15" aria-hidden="true" />
+            </UiButton>
+          </div>
+          <UiButton
+            v-if="form.type !== 'plugin'"
+            variant="ghost"
+            type="button"
+            class="editor-layout-toggle"
+            :aria-pressed="stackedLayout"
+            :title="t(stackedLayout ? '恢复左右并排输入' : '展开为上下排列便于长文输入')"
+            @click="stackedLayout = !stackedLayout"
+          >
+            <component :is="stackedLayout ? Columns2 : Rows2" :size="15" aria-hidden="true" />
+            <span>{{ t(stackedLayout ? '左右并排' : '展开上下排布') }}</span>
+          </UiButton>
+        </div>
+        <div
+          class="note-sides"
+          :class="{ 'single-side': form.type === 'plugin', stacked: stackedLayout }"
+        >
+          <section v-if="form.type !== 'plugin'" class="note-side" @focusin="activeSide = 'front'">
             <div class="note-side-heading">
               <label for="card-front">{{ t('正面 · 问题') }}</label>
               <div class="note-side-tools">
@@ -426,6 +573,7 @@ async function keepDraft() {
               id="card-front"
               ref="frontInput"
               v-model="form.front"
+              @focus="activeSide = 'front'"
               @paste="paste($event, 'frontMedia')"
               required
               maxlength="10000"
@@ -453,7 +601,7 @@ async function keepDraft() {
               @remove="remove($event, 'frontMedia')"
             />
           </section>
-          <section class="note-side">
+          <section class="note-side" @focusin="activeSide = 'back'">
             <div class="note-side-heading">
               <label for="card-back"
                 >{{
@@ -474,7 +622,9 @@ async function keepDraft() {
             </div>
             <UiTextarea
               id="card-back"
+              ref="backInput"
               v-model="form.back"
+              @focus="activeSide = 'back'"
               @paste="paste($event, 'backMedia')"
               :required="form.type !== 'cloze' && form.type !== 'plugin'"
               maxlength="10000"

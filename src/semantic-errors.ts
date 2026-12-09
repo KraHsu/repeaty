@@ -290,13 +290,21 @@ function inferTitle(
   level: NotificationLevel,
   channel: LogChannel,
   explicit?: DisplayMessage,
-): DisplayMessage | undefined {
+): DisplayMessage {
   if (explicit) return explicit
-  if (level !== 'error') return undefined
-  if (channel === 'sync') return '学习库同步异常'
-  if (channel === 'workspace') return '工作目录异常'
-  if (channel === 'plugins') return '插件运行异常'
-  return '操作失败'
+  if (level === 'error') {
+    if (channel === 'sync') return '学习库同步异常'
+    if (channel === 'workspace') return '工作目录异常'
+    if (channel === 'plugins') return '插件运行异常'
+    return '操作失败'
+  }
+  if (level === 'warning') {
+    if (channel === 'sync') return '同步提醒'
+    if (channel === 'workspace') return '工作目录提醒'
+    if (channel === 'plugins') return '插件提醒'
+    return '需要注意'
+  }
+  return '操作提示'
 }
 
 function isCatalogMessage(text: string): boolean {
@@ -517,7 +525,7 @@ export function semanticizeNotification(
           : 'toast'
 
   return {
-    title: mode === 'modal' ? inferTitle(level, channel, title) : title,
+    title: inferTitle(level, channel, title),
     text,
     hint,
     raw,

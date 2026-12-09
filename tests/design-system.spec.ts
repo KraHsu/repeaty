@@ -160,7 +160,45 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   const sidesWidthBefore = await dialog
     .locator('.note-sides')
     .evaluate((el) => el.getBoundingClientRect().width)
+
+  // Verify Markdown shortcut (Ctrl+B), expand-to-stacked toggle, and floating toast above modal.
   const textarea = dialog.getByLabel('正面 · 问题', { exact: true })
+  const backTextarea = dialog.getByLabel('背面 · 答案', { exact: true })
+  await textarea.fill('重点内容')
+  await textarea.evaluate((el: HTMLTextAreaElement) => {
+    el.focus()
+    el.setSelectionRange(0, 4)
+  })
+  await page.keyboard.press('Control+b')
+  await expect(textarea).toHaveValue('**重点内容**')
+
+  // Clicking Cloze with collapsed selection opens a floating semantic popup (not bare modal text).
+  await textarea.evaluate((el: HTMLTextAreaElement) => {
+    el.focus()
+    el.setSelectionRange(0, 0)
+  })
+  await dialog.getByRole('button', { name: /选中文字挖空/ }).click()
+  await expect(dialog.locator('.import-warning')).toHaveCount(0)
+  const clozePopup = page.locator('.notification-center .notification.warning')
+  await expect(clozePopup).toBeVisible()
+  await expect(clozePopup).toContainText('无法插入挖空')
+  await expect(clozePopup).toContainText('请先选中正面中需要挖空的文字。')
+
+  // Expand from side-by-side into stacked vertical layout.
+  const sideRectsBefore = await Promise.all([textarea.boundingBox(), backTextarea.boundingBox()])
+  expect(Math.abs(sideRectsBefore[0]!.y - sideRectsBefore[1]!.y)).toBeLessThanOrEqual(2)
+  await dialog.getByRole('button', { name: '展开上下排布', exact: true }).click()
+  const sideRectsStacked = await Promise.all([textarea.boundingBox(), backTextarea.boundingBox()])
+  expect(sideRectsStacked[1]!.y).toBeGreaterThan(
+    sideRectsStacked[0]!.y + sideRectsStacked[0]!.height,
+  )
+  await expect.poll(() => clozePopup.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  await page.screenshot({ path: info.outputPath('editor-stacked-and-toast.png') })
+  await clozePopup.getByRole('button', { name: '关闭提示', exact: true }).click()
+  await expect(clozePopup).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '左右并排', exact: true }).click()
+
   await textarea.fill(
     Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行：验证内嵌编辑区仍可滚动。`).join('\n'),
   )

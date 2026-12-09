@@ -13,6 +13,7 @@ export interface NotificationAction {
 export interface NotifyOptions extends Omit<SemanticOptions, 'level' | 'context'> {
   action?: NotificationAction
   skipLog?: boolean
+  autoDismissMs?: number
 }
 
 export interface Notification {
@@ -28,6 +29,7 @@ export interface Notification {
   logId?: number
   context?: string
   action?: NotificationAction
+  autoDismissMs?: number
 }
 
 export const useNotificationStore = defineStore('notifications', () => {
@@ -73,6 +75,7 @@ export const useNotificationStore = defineStore('notifications', () => {
       logId,
       context,
       action: options?.action,
+      autoDismissMs: options?.autoDismissMs,
     }
     entries.value = [
       ...(level === 'info'
