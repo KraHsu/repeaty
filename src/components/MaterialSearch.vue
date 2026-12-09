@@ -177,13 +177,14 @@ function rebuild() {
 
 <style scoped>
 .material-search {
-  margin-block: 1rem;
+  display: grid;
+  gap: 0.5rem;
 }
 .material-search-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 .material-search-form :deep(.ui-input),
 .material-search-form > :first-child {
@@ -191,21 +192,27 @@ function rebuild() {
 }
 .material-search-form :deep([data-slot='root']:has(input)) {
   flex: 1;
-  min-width: min(18rem, 100%);
+  min-width: min(16rem, 100%);
 }
 .material-search-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
+  gap: 0.25rem 0.75rem;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .material-search-results {
+  margin: 0.25rem 0 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--ui-bg);
+  overflow: hidden;
 }
-.material-search-results li {
-  border-bottom: 1px solid var(--ui-border);
+.material-search-results li + li {
+  border-top: 1px solid var(--ui-border-muted);
 }
 .material-search-result {
   display: flex;
@@ -213,12 +220,14 @@ function rebuild() {
   align-items: flex-start;
   text-align: left;
   width: 100%;
-  padding-block: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0;
   white-space: normal;
 }
 .material-search-result .form-note {
-  margin: 0;
+  margin: 0.15rem 0 0;
   font-weight: 400;
+  font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
 }
 </style>

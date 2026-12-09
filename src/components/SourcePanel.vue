@@ -1474,50 +1474,52 @@ const readerActions = computed<MenuAction[]>(() => [
           </UiButton>
         </div>
       </section>
-      <MaterialSearch
-        v-if="!inRound"
-        :scope="scope"
-        :busy="busy"
-        :knowledge="knowledge"
-        @open="openSearchResult"
-        @settings="searchSettings"
-      />
-      <div v-if="!inRound" class="source-toolbar">
-        <nav class="source-queue-filters" :aria-label="t('阅读队列')">
-          <UiButton
-            variant="secondary"
-            v-for="value in queueViews"
-            :key="value"
-            type="button"
-            :aria-pressed="view === value"
-            :disabled="busy || moving || arranging || inRound"
-            @click="view = value"
-          >
-            {{ t(queueLabels[value]) }} <span>{{ counts[value] }}</span>
-          </UiButton>
-        </nav>
-        <div class="source-tools">
-          <UiButton
-            variant="ghost"
-            :aria-expanded="filtersOpen"
-            :aria-pressed="hasFilters"
-            @click="filtersOpen = !filtersOpen"
-            >{{ t('筛选材料') }}</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            :aria-expanded="bulkOpen || !!selection.size"
-            @click="toggleBulk"
-            >{{ t('批量选择') }}</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            :aria-expanded="contextOpen"
-            @click="contextOpen = !contextOpen"
-            >{{ t('上下文') }}</UiButton
-          >
+      <section v-if="!inRound" class="source-studio-bar">
+        <MaterialSearch
+          :scope="scope"
+          :busy="busy"
+          :knowledge="knowledge"
+          @open="openSearchResult"
+          @settings="searchSettings"
+        />
+        <div class="source-toolbar">
+          <nav class="source-queue-filters" :aria-label="t('阅读队列')">
+            <UiButton
+              variant="ghost"
+              v-for="value in queueViews"
+              :key="value"
+              type="button"
+              :aria-pressed="view === value"
+              :disabled="busy || moving || arranging || inRound"
+              @click="view = value"
+            >
+              {{ t(queueLabels[value]) }}
+              <span class="source-queue-count">{{ counts[value] }}</span>
+            </UiButton>
+          </nav>
+          <div class="source-tools">
+            <UiButton
+              variant="ghost"
+              :aria-expanded="filtersOpen"
+              :aria-pressed="hasFilters"
+              @click="filtersOpen = !filtersOpen"
+              >{{ t('筛选材料') }}</UiButton
+            >
+            <UiButton
+              variant="ghost"
+              :aria-expanded="bulkOpen || !!selection.size"
+              @click="toggleBulk"
+              >{{ t('批量选择') }}</UiButton
+            >
+            <UiButton
+              variant="ghost"
+              :aria-expanded="contextOpen"
+              @click="contextOpen = !contextOpen"
+              >{{ t('上下文') }}</UiButton
+            >
+          </div>
         </div>
-      </div>
+      </section>
       <section
         v-if="!inRound"
         v-show="filtersOpen"
@@ -1678,7 +1680,7 @@ const readerActions = computed<MenuAction[]>(() => [
               class="source-list-item"
               :class="{ selected: entry.id === selectedId }"
             >
-              <label class="source-selection">
+              <label v-if="bulkOpen || selection.size" class="source-selection">
                 <UiCheckbox
                   :model-value="selection.has(entry.id)"
                   :disabled="busy || moving || arranging"
@@ -1687,42 +1689,50 @@ const readerActions = computed<MenuAction[]>(() => [
                 />
                 <span>{{ t('选择') }}</span>
               </label>
-              <UiButton
-                variant="ghost"
-                class="source-list-title"
-                :aria-pressed="entry.id === selectedId"
-                :disabled="busy || moving || inRound"
-                @click="openSource(entry.id)"
-              >
-                <strong>{{ entry.title }}</strong></UiButton
-              ><span
-                >{{
+              <div class="source-item-head">
+                <UiButton
+                  variant="ghost"
+                  class="source-list-title"
+                  :aria-pressed="entry.id === selectedId"
+                  :disabled="busy || moving || inRound"
+                  @click="openSource(entry.id)"
+                >
+                  <strong>{{ entry.title }}</strong></UiButton
+                >
+                <span v-if="entry.kind === 'excerpt'" class="source-kind-badge">{{
+                  t('摘录')
+                }}</span>
+              </div>
+              <div class="source-item-meta">
+                <span class="source-format-chip">{{
                   entry.document?.format.toUpperCase() ??
-                  (entry.format === 'markdown' ? 'Markdown' : t('纯文本'))
-                }}
-                · {{ new Date(entry.createdAt).toLocaleDateString(locale) }}</span
-              >
-              <span v-if="entry.kind === 'excerpt'" class="source-kind-badge">{{ t('摘录') }}</span>
-              <span class="source-queue-state">{{
-                entry.document?.container
-                  ? t('文档目录')
-                  : entry.studySequence?.completed
-                    ? t('本章已完成')
-                    : materialLocked(entry, library.sources)
-                      ? t('待前章完成')
-                      : sourceQueueState(entry, today, library.sources) === 'archived'
-                        ? t('已归档')
-                        : entry.queue
-                          ? t('安排于 {date}', { date: readingDate(entry.queue.availableOn) })
-                          : t('待阅读')
-              }}</span>
-              <span
-                v-if="effectivePriorityGroups.get(entry.id) !== 'normal'"
-                class="source-priority-badge"
-              >
-                {{ t(priorityBadges[effectivePriorityGroups.get(entry.id) ?? 'normal']) }}
-              </span>
-              <template v-if="entry.reading">
+                  (entry.format === 'markdown' ? 'MD' : t('纯文本'))
+                }}</span>
+                <span class="source-meta-date">{{
+                  new Date(entry.createdAt).toLocaleDateString(locale)
+                }}</span>
+                <span class="source-queue-state">{{
+                  entry.document?.container
+                    ? t('文档目录')
+                    : entry.studySequence?.completed
+                      ? t('本章已完成')
+                      : materialLocked(entry, library.sources)
+                        ? t('待前章完成')
+                        : sourceQueueState(entry, today, library.sources) === 'archived'
+                          ? t('已归档')
+                          : entry.queue
+                            ? t('安排于 {date}', { date: readingDate(entry.queue.availableOn) })
+                            : t('待阅读')
+                }}</span>
+                <span
+                  v-if="effectivePriorityGroups.get(entry.id) !== 'normal'"
+                  class="source-priority-badge"
+                  :data-priority="effectivePriorityGroups.get(entry.id)"
+                >
+                  {{ t(priorityBadges[effectivePriorityGroups.get(entry.id) ?? 'normal']) }}
+                </span>
+              </div>
+              <div v-if="entry.reading" class="source-item-reading">
                 <span>{{
                   t('上次阅读 {date}', {
                     date: new Date(entry.reading.updatedAt).toLocaleString(locale),
@@ -1737,7 +1747,7 @@ const readerActions = computed<MenuAction[]>(() => [
                 >
                   {{ t('继续阅读') }}
                 </UiButton>
-              </template>
+              </div>
             </div>
             <nav v-if="pages > 1" class="source-list-pages" :aria-label="t('材料列表分页')">
               <UiButton variant="ghost" type="button" :disabled="page === 0" @click="page--">
@@ -1839,7 +1849,7 @@ const readerActions = computed<MenuAction[]>(() => [
                 }}
               </p>
             </div>
-            <div class="source-actions">
+            <div class="source-actions source-header-actions">
               <UiButton
                 v-if="inRound"
                 variant="ghost"
@@ -1849,13 +1859,13 @@ const readerActions = computed<MenuAction[]>(() => [
               >
               <UiButton
                 v-if="workbench && !session && !editingContent && editableText"
-                variant="primary"
+                variant="secondary"
                 :disabled="busy || moving || loading || !!error"
                 @click="beginEdit"
                 >{{ t('编辑正文') }}</UiButton
               >
               <UiButton
-                variant="secondary"
+                variant="ghost"
                 type="submit"
                 :disabled="
                   busy || moving || arranging || exporting || savingDetails || editingContent
@@ -1865,7 +1875,7 @@ const readerActions = computed<MenuAction[]>(() => [
                 {{ t('编辑材料信息') }}
               </UiButton>
               <UiButton
-                variant="secondary"
+                variant="ghost"
                 type="submit"
                 v-if="source.versions?.length"
                 :disabled="busy || moving"
@@ -1874,14 +1884,15 @@ const readerActions = computed<MenuAction[]>(() => [
                 {{ t('历史版本') }}
               </UiButton>
               <UiButton
-                variant="secondary"
+                variant="ghost"
                 type="submit"
                 :disabled="loading || !!error || exporting"
                 @click="download"
               >
                 {{ t('导出原文') }}</UiButton
               ><UiButton
-                variant="danger"
+                variant="ghost"
+                class="source-danger-action"
                 type="submit"
                 :disabled="(busy && !reading.savingId.value) || exporting || moving"
                 @click="openDelete"
@@ -1890,119 +1901,123 @@ const readerActions = computed<MenuAction[]>(() => [
               </UiButton>
             </div>
           </div>
-          <div class="source-reading-actions app-section-divider">
-            <span class="form-note">{{
-              queueState === 'archived'
-                ? t('已归档')
-                : source.queue
-                  ? t('安排于 {date}', { date: readingDate(source.queue.availableOn) })
-                  : t('待阅读')
-            }}</span>
-            <StudyPriorityField
-              v-if="workbench?.setPriority"
-              id="source-study-priority"
-              :model-value="
-                source.studyPriority ??
-                (source.priority ? { high: 1, normal: 5, low: 9 }[source.priority] : undefined)
-              "
-              :inherited-value="
-                effectiveSourcePriority(
-                  { ...source, studyPriority: undefined, priority: undefined },
-                  library,
-                ).value
-              "
-              :inherited-from="
-                studyPriorityOrigin(
-                  library,
+          <div class="source-control-strip">
+            <div class="source-reading-actions">
+              <span class="source-state-chip">{{
+                queueState === 'archived'
+                  ? t('已归档')
+                  : source.queue
+                    ? t('安排于 {date}', { date: readingDate(source.queue.availableOn) })
+                    : t('待阅读')
+              }}</span>
+              <StudyPriorityField
+                v-if="workbench?.setPriority"
+                id="source-study-priority"
+                :model-value="
+                  source.studyPriority ??
+                  (source.priority ? { high: 1, normal: 5, low: 9 }[source.priority] : undefined)
+                "
+                :inherited-value="
                   effectiveSourcePriority(
                     { ...source, studyPriority: undefined, priority: undefined },
                     library,
-                  ),
-                )
-              "
-              :disabled="busy || arranging"
-              @update:model-value="changeStudyPriority"
-            />
-            <div v-else class="source-priority-control">
-              <label for="source-reading-priority">{{ t('阅读优先级') }}</label>
-              <UiSelect
-                :items="[
-                  ...Object.entries(priorityLabels).map(([value, label]) => ({
-                    label: t(label),
-                    value: value,
-                  })),
-                ]"
-                id="source-reading-priority"
-                :model-value="source.priority ?? 'normal'"
-                :disabled="busy || arranging || moving"
-                aria-describedby="source-priority-help"
-                @update:model-value="changePriority"
-              ></UiSelect>
+                  ).value
+                "
+                :inherited-from="
+                  studyPriorityOrigin(
+                    library,
+                    effectiveSourcePriority(
+                      { ...source, studyPriority: undefined, priority: undefined },
+                      library,
+                    ),
+                  )
+                "
+                :disabled="busy || arranging"
+                @update:model-value="changeStudyPriority"
+              />
+              <div v-else class="source-priority-control">
+                <label for="source-reading-priority">{{ t('阅读优先级') }}</label>
+                <UiSelect
+                  :items="[
+                    ...Object.entries(priorityLabels).map(([value, label]) => ({
+                      label: t(label),
+                      value: value,
+                    })),
+                  ]"
+                  id="source-reading-priority"
+                  :model-value="source.priority ?? 'normal'"
+                  :disabled="busy || arranging || moving"
+                  aria-describedby="source-priority-help"
+                  @update:model-value="changePriority"
+                ></UiSelect>
+              </div>
+              <div class="source-actions">
+                <UiButton
+                  variant="primary"
+                  type="submit"
+                  v-if="queueState !== 'archived'"
+                  :disabled="!canMove"
+                  @click="openReadSchedule"
+                >
+                  {{ t('读过，安排下次') }}
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  type="submit"
+                  v-if="queueState !== 'ready'"
+                  :disabled="busy || arranging || moving"
+                  @click="arrange({ type: 'restore' })"
+                >
+                  {{ t('加入待阅读') }}
+                </UiButton>
+                <UiButton
+                  variant="secondary"
+                  type="submit"
+                  v-if="queueState !== 'archived'"
+                  :disabled="busy || arranging || moving"
+                  @click="openDefer"
+                >
+                  {{ t('稍后阅读') }}
+                </UiButton>
+                <UiButton
+                  variant="ghost"
+                  type="submit"
+                  v-if="queueState !== 'archived'"
+                  :disabled="busy || arranging || moving"
+                  @click="arrange({ type: 'archive' })"
+                >
+                  {{ t('归档材料') }}
+                </UiButton>
+              </div>
             </div>
-            <div class="source-actions">
-              <UiButton
-                variant="primary"
-                type="submit"
-                v-if="queueState !== 'archived'"
-                :disabled="!canMove"
-                @click="openReadSchedule"
+            <div class="source-control-subrow">
+              <p id="source-priority-help" class="form-note source-priority-help">
+                {{ t('待阅读先按优先级、再按日期排序。') }}
+              </p>
+              <div
+                v-if="source.readingIntervalDays || source.adaptiveReading"
+                class="source-interval-control"
               >
-                {{ t('读过，安排下次') }}
-              </UiButton>
-              <UiButton
-                variant="secondary"
-                type="submit"
-                v-if="queueState !== 'ready'"
-                :disabled="busy || arranging || moving"
-                @click="arrange({ type: 'restore' })"
-              >
-                {{ t('加入待阅读') }}
-              </UiButton>
-              <UiButton
-                variant="secondary"
-                type="submit"
-                v-if="queueState !== 'archived'"
-                :disabled="busy || arranging || moving"
-                @click="openDefer"
-              >
-                {{ t('稍后阅读') }}
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                type="submit"
-                v-if="queueState !== 'archived'"
-                :disabled="busy || arranging || moving"
-                @click="arrange({ type: 'archive' })"
-              >
-                {{ t('归档材料') }}
-              </UiButton>
+                <p class="form-note">
+                  {{
+                    t('上次间隔：{interval}', {
+                      interval: duration(
+                        (source.adaptiveReading?.intervalDays ?? source.readingIntervalDays)!,
+                        'day',
+                      ),
+                    })
+                  }}
+                </p>
+                <UiButton
+                  variant="ghost"
+                  type="submit"
+                  :disabled="busy || arranging || moving"
+                  @click="openIntervalReset"
+                >
+                  {{ t('重置间隔') }}
+                </UiButton>
+              </div>
             </div>
-          </div>
-          <p id="source-priority-help" class="form-note source-priority-help">
-            {{ t('待阅读先按优先级、再按日期排序。') }}
-          </p>
-          <div
-            v-if="source.readingIntervalDays || source.adaptiveReading"
-            class="source-interval-control"
-          >
-            <p class="form-note">
-              {{
-                t('上次间隔：{interval}', {
-                  interval: duration(
-                    (source.adaptiveReading?.intervalDays ?? source.readingIntervalDays)!,
-                    'day',
-                  ),
-                })
-              }}
-            </p>
-            <UiButton
-              variant="ghost"
-              type="submit"
-              :disabled="busy || arranging || moving"
-              @click="openIntervalReset"
-            >
-              {{ t('重置间隔') }}
-            </UiButton>
           </div>
           <SourceContentEditor
             v-if="editingContent && workbench"
@@ -2845,26 +2860,35 @@ const readerActions = computed<MenuAction[]>(() => [
 .reading-round-filter {
   overflow-wrap: anywhere;
 }
-.source-filters {
-  padding: 1.125rem 1.25rem;
-  margin-bottom: 1.25rem;
-  border: 1px solid var(--ui-border);
+.source-studio-bar {
+  display: grid;
+  gap: 0.625rem;
+  margin-bottom: 1rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-md);
-  background: var(--paper);
-  box-shadow: var(--shadow-card);
+  background: var(--app-panel-mid);
+}
+.source-filters {
+  padding: 0.875rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
 }
 .source-filter-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
-  gap: 1.25rem;
+  gap: 1rem;
 }
 .source-filter-field {
   display: grid;
   min-width: 0;
-  gap: 0.5rem;
+  gap: 0.375rem;
 }
 .source-filter-fields label {
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .source-filter-footer {
   display: flex;
@@ -2872,37 +2896,108 @@ const readerActions = computed<MenuAction[]>(() => [
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1rem;
-  margin-top: 1rem;
+  margin-top: 0.875rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--ui-border-muted);
 }
 .source-filter-footer p {
   margin: 0;
 }
 .source-toolbar,
-.source-tools,
-.source-queue-filters {
+.source-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.375rem;
   align-items: center;
 }
 .source-toolbar {
   justify-content: space-between;
-  margin-bottom: 1.25rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--ui-border-muted);
 }
-.source-toolbar [aria-pressed='true'] {
-  background: var(--sage);
-  border-color: var(--green);
+.source-queue-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
 }
-.source-queue-filters span {
-  color: var(--muted);
+.source-queue-filters :deep(button.ui-button) {
+  min-height: 1.875rem;
+  padding-inline: 0.625rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ui-text-muted);
   font-size: var(--font-size-meta);
+  transition:
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
+}
+.source-queue-filters :deep(button.ui-button:hover:not([aria-pressed='true'])) {
+  background: var(--app-fill-hover);
+  color: var(--ui-text);
+}
+.source-queue-filters :deep(button.ui-button[aria-pressed='true']) {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  box-shadow: var(--shadow-card);
+}
+.source-queue-count {
+  color: var(--ui-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+.source-tools :deep(button.ui-button[aria-expanded='true']),
+.source-tools :deep(button.ui-button[aria-pressed='true']) {
+  background: var(--app-selected);
+  color: var(--app-nav-ink);
+}
+.source-control-strip {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
 }
 .source-reading-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: 0.625rem;
+}
+.source-control-subrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ui-border-muted);
+}
+.source-control-subrow p {
+  margin: 0;
+}
+.source-state-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-xs);
+  background: var(--ui-bg);
+  color: var(--ui-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+.source-danger-action {
+  color: var(--ui-error);
 }
 .source-priority-control {
   display: flex;
@@ -3010,22 +3105,42 @@ const readerActions = computed<MenuAction[]>(() => [
 }
 .source-context-panel {
   display: grid;
-  column-gap: 1.5rem;
+  gap: 0.875rem;
   min-width: 0;
-  padding: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
   max-height: 80vh;
   overflow: auto;
   position: sticky;
   top: 1rem;
 }
 .source-list-switch {
-  display: flex;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  margin-bottom: 0.375rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
 }
-.source-list-switch [aria-pressed='true'] {
-  background: var(--sage);
+.source-list-switch :deep(button.ui-button) {
+  justify-content: center;
+  min-height: 1.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
+  transition:
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
+}
+.source-list-switch :deep(button.ui-button[aria-pressed='true']) {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  box-shadow: var(--shadow-card);
 }
 .reading-splitter {
   align-self: stretch;
@@ -3045,8 +3160,8 @@ const readerActions = computed<MenuAction[]>(() => [
   background: var(--ui-border-muted);
   border-radius: 2px;
   transition:
-    background-color var(--motion-fast) var(--ease-standard),
-    width var(--motion-fast) var(--ease-standard);
+    background-color var(--motion-base) ease-out,
+    width var(--motion-base) ease-out;
 }
 .reading-splitter:hover::after,
 .reading-splitter:focus-visible::after {
@@ -3060,9 +3175,9 @@ const readerActions = computed<MenuAction[]>(() => [
 .source-list {
   display: grid;
   gap: 0.25rem;
-  max-height: 70vh;
+  max-height: 75vh;
   overflow: auto;
-  padding: 0.25rem;
+  padding: 0.375rem;
   border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-md);
   background: var(--app-panel-mid);
@@ -3073,24 +3188,38 @@ const readerActions = computed<MenuAction[]>(() => [
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--ui-border-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .source-list-item {
   text-align: left;
   display: grid;
-  gap: 0.375rem;
-  padding: 0.75rem 0.875rem;
+  gap: 0.3rem;
+  padding: 0.625rem 0.75rem;
   color: inherit;
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
-  transition: background-color var(--motion-fast) var(--ease-standard);
+  transition:
+    background-color var(--motion-base) ease-out,
+    border-color var(--motion-base) ease-out;
 }
 .source-list-item:hover {
   background: var(--app-fill-subtle);
 }
 .source-list-item.selected {
+  border-color: var(--app-focus-border);
   background: var(--app-selected);
+}
+.source-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.375rem;
 }
 .source-list-title {
   border: 0;
@@ -3102,7 +3231,35 @@ const readerActions = computed<MenuAction[]>(() => [
   cursor: pointer;
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
-  line-height: 1.5;
+  line-height: 1.4;
+}
+.source-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.source-format-chip {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-xs);
+  background: var(--app-code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ui-text-muted);
+}
+.source-meta-date {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.source-item-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid var(--ui-border-muted);
 }
 .source-continue {
   justify-self: start;
@@ -3112,24 +3269,31 @@ const readerActions = computed<MenuAction[]>(() => [
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+}
+.reading-progress p {
+  margin: 0;
 }
 .source-list-item span {
-  font-size: var(--font-size-meta);
-  color: var(--muted);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .source-list-item .source-priority-badge {
   justify-self: start;
-  padding: 0.125rem 0.5rem;
-  border: 0;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-xs);
   color: var(--green);
   background: var(--app-selected);
 }
 .source-reader {
   min-width: 0;
-  padding: 2rem;
-  background: var(--paper);
+  padding: 1.75rem 2rem;
+  background: var(--ui-bg);
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
@@ -3137,33 +3301,47 @@ const readerActions = computed<MenuAction[]>(() => [
 .source-reader-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.75rem 1.25rem;
+  align-items: flex-start;
   justify-content: space-between;
 }
 .source-reader-heading > div {
   min-width: 0;
 }
 .source-reader h2 {
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.375rem;
+  font-family: var(--font-heading);
   font-size: 1.5rem;
-  line-height: 1.5;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  color: var(--ui-text);
   overflow-wrap: anywhere;
 }
 .source-reader a {
+  font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
 }
 .source-actions {
   display: flex;
-  gap: 0.8rem;
+  gap: 0.5rem;
   align-items: center;
   flex-wrap: wrap;
+}
+.source-header-actions {
+  gap: 0.25rem;
 }
 .source-excerpt-action {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.5rem 0.75rem;
   justify-content: space-between;
   align-items: center;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .source-linked ul {
   padding-left: 1.3rem;

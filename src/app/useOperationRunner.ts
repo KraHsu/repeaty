@@ -34,14 +34,14 @@ export function useOperationRunner({
       refreshClock()
       notice.value = message ? { text: message, error: false } : null
     },
-    failure(error) {
+    failure(error, options) {
       notice.value = {
         text: error instanceof Error ? error : '操作失败，请重试。',
         error: true,
         options: {
           raw: error,
           channel: 'workspace',
-          presentation: 'auto',
+          presentation: options?.presentation ?? 'auto',
         },
       }
     },
