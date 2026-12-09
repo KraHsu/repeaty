@@ -104,4 +104,7 @@ export const logMessages = {
   完整: 'Healthy',
   需要检查: 'Needs attention',
   查看错误详情: 'View error details',
+  自动换行: 'Word wrap',
+  '显示 {shown} / {total} 条': 'Showing {shown} / {total}',
+  '{errors} 错误 · {warnings} 警告': '{errors} errors · {warnings} warnings',
 } as const

@@ -40,6 +40,7 @@ const {
 } = useLogs()
 
 const feedback = shallowRef('')
+const wrapLines = shallowRef(true)
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 
 function showFeedback(message: string) {
@@ -49,6 +50,51 @@ function showFeedback(message: string) {
     feedback.value = ''
   }, 2400)
 }
+
+const channelCounts = computed<Record<LogChannel | 'all', number>>(() => {
+  const counts: Record<LogChannel | 'all', number> = {
+    all: entries.value.length,
+    notifications: 0,
+    workspace: 0,
+    sync: 0,
+    plugins: 0,
+    diagnostics: 0,
+    system: 0,
+  }
+  for (const entry of entries.value) counts[entry.channel]++
+  return counts
+})
+
+const channelErrorCounts = computed<Record<LogChannel, number>>(() => {
+  const counts: Record<LogChannel, number> = {
+    notifications: 0,
+    workspace: 0,
+    sync: 0,
+    plugins: 0,
+    diagnostics: 0,
+    system: 0,
+  }
+  for (const entry of entries.value) {
+    if (entry.level === 'error') counts[entry.channel]++
+  }
+  return counts
+})
+
+const levelCounts = computed<Record<LogLevel | 'all', number>>(() => {
+  const counts: Record<LogLevel | 'all', number> = {
+    all: 0,
+    error: 0,
+    warning: 0,
+    info: 0,
+    debug: 0,
+  }
+  for (const entry of entries.value) {
+    if (activeChannel.value !== 'all' && entry.channel !== activeChannel.value) continue
+    counts.all++
+    counts[entry.level]++
+  }
+  return counts
+})
 
 const filteredEntries = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
@@ -150,10 +196,14 @@ onUnmounted(() => {
       :search-query="searchQuery"
       :total-count="entries.length"
       :filtered-count="filteredEntries.length"
-      :feedback="feedback"
+      :channel-counts="channelCounts"
+      :channel-error-counts="channelErrorCounts"
+      :level-counts="levelCounts"
+      :wrap-lines="wrapLines"
       @update:channel="setLogChannel($event as LogChannel | 'all')"
       @update:level="setLogLevel($event as LogLevel | 'all')"
       @update:search-query="setLogSearchQuery"
+      @update:wrap-lines="wrapLines = $event"
       @copy="copyAll"
       @export="exportAll"
       @clear="clearLogs(activeChannel)"
@@ -167,6 +217,7 @@ onUnmounted(() => {
           :entry="entry"
           :selected="selectedId === entry.id"
           :reveal-tick="revealTick"
+          :wrap-lines="wrapLines"
           @select="selectLogEntry"
         />
       </ul>
@@ -185,6 +236,28 @@ onUnmounted(() => {
         </p>
       </div>
     </div>
+    <footer class="log-status-bar">
+      <div class="log-status-left">
+        <span class="log-status-metric">{{
+          t('显示 {shown} / {total} 条', { shown: filteredEntries.length, total: entries.length })
+        }}</span>
+        <span
+          v-if="levelCounts.error || levelCounts.warning"
+          class="log-status-metric log-status-issues"
+          >{{
+            t('{errors} 错误 · {warnings} 警告', {
+              errors: levelCounts.error,
+              warnings: levelCounts.warning,
+            })
+          }}</span
+        >
+        <span v-if="feedback" class="log-status-feedback" role="status">{{ t(feedback) }}</span>
+      </div>
+      <div class="log-status-shortcuts" aria-hidden="true">
+        <kbd>⌘J / Ctrl+J</kbd>
+        <kbd>Esc</kbd>
+      </div>
+    </footer>
   </section>
 </template>
 
@@ -251,6 +324,7 @@ onUnmounted(() => {
 }
 .log-empty-title {
   margin: 0;
+  font-family: var(--font-heading);
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-medium);
   color: var(--ui-text);
@@ -260,9 +334,56 @@ onUnmounted(() => {
   font-size: var(--font-size-meta);
   color: var(--ui-text-muted);
 }
+.log-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 12px;
+  background: var(--app-code-bg);
+  border-top: 1px solid var(--ui-border-muted);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
+  flex-shrink: 0;
+}
+.log-status-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.log-status-metric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.log-status-issues {
+  color: var(--ui-warning);
+}
+.log-status-feedback {
+  color: var(--green);
+}
+.log-status-shortcuts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.log-status-shortcuts kbd {
+  padding: 0 5px;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-xs);
+  background: var(--app-panel-mid);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ui-text-muted);
+}
 @media (max-width: 720px) {
   .log-panel {
     left: 0;
+  }
+  .log-status-shortcuts {
+    display: none;
   }
 }
 </style>

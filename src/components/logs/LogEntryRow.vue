@@ -4,12 +4,17 @@ import { Check, ChevronDown, ChevronRight, Copy } from '@lucide/vue'
 import { UiButton } from '../ui'
 import { t } from '../../i18n'
 import type { LogChannel, LogEntry } from '../../logs'
+import { tokenizeJsonPayload } from './json-tokens'
 
-const props = defineProps<{
-  entry: LogEntry
-  selected: boolean
-  revealTick: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    entry: LogEntry
+    selected: boolean
+    revealTick: number
+    wrapLines?: boolean
+  }>(),
+  { wrapLines: true },
+)
 
 const emit = defineEmits<{ select: [id: number] }>()
 
@@ -45,6 +50,9 @@ const timeText = computed(() => {
   const pad = (value: number, length = 2) => String(value).padStart(length, '0')
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
 })
+
+const jsonTokens = computed(() => (props.entry.raw ? tokenizeJsonPayload(props.entry.raw) : null))
+const payloadKind = computed(() => (jsonTokens.value ? 'JSON' : props.entry.raw ? 'RAW' : ''))
 
 watch(
   () => [props.selected, props.revealTick] as const,
@@ -105,6 +113,7 @@ onUnmounted(() => {
       <span class="log-entry-level">{{ levelLabel }}</span>
       <span class="log-entry-channel">{{ channelLabel }}</span>
       <span class="log-entry-summary">{{ t(entry.summary) }}</span>
+      <span v-if="payloadKind" class="log-entry-kind">{{ payloadKind }}</span>
       <code v-if="entry.code" class="log-entry-code">{{ entry.code }}</code>
     </div>
     <div v-if="entry.raw && expanded" class="log-entry-detail">
@@ -116,14 +125,25 @@ onUnmounted(() => {
           {{ t(copied ? '已复制' : '复制原始数据') }}
         </UiButton>
       </div>
-      <pre class="log-entry-raw"><code>{{ entry.raw }}</code></pre>
+      <pre class="log-entry-raw" :class="{ 'is-nowrap': !wrapLines }"><code v-if="jsonTokens"><span
+        v-for="(token, index) in jsonTokens"
+        :key="index"
+        :class="`tok-${token.kind}`"
+      >{{ token.text }}</span></code><code v-else>{{ entry.raw }}</code></pre>
     </div>
   </li>
 </template>
 
 <style scoped>
 .log-entry {
-  border-bottom: 1px solid var(--app-soft-line);
+  border-bottom: 1px solid var(--ui-border-muted);
+  border-left: 2px solid transparent;
+}
+.log-level-error {
+  border-left-color: var(--ui-error);
+}
+.log-level-warning {
+  border-left-color: var(--ui-warning);
 }
 .log-entry-selected {
   background: var(--app-selected);
@@ -132,7 +152,7 @@ onUnmounted(() => {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 5px 14px;
+  padding: 5px 12px;
   cursor: pointer;
   font-size: var(--font-size-meta);
   line-height: 1.5;
@@ -215,6 +235,16 @@ onUnmounted(() => {
   flex: 1;
   overflow-wrap: anywhere;
 }
+.log-entry-kind {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--green);
+  background: var(--app-selected);
+  border: 1px solid var(--ui-border-muted);
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
+}
 .log-entry-code {
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
@@ -226,7 +256,7 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .log-entry-detail {
-  margin: 0 14px 8px 40px;
+  margin: 0 12px 8px 38px;
   border-radius: var(--radius-sm);
   background: var(--app-code-bg);
   border: 1px solid var(--ui-border-muted);
@@ -237,6 +267,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 3px 10px;
+  background: var(--app-panel-mid);
   border-bottom: 1px solid var(--ui-border-muted);
 }
 .log-entry-detail-label {
@@ -258,5 +289,26 @@ onUnmounted(() => {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ui-text);
+}
+.log-entry-raw.is-nowrap {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.tok-key {
+  color: var(--ui-text);
+  font-weight: var(--font-weight-medium);
+}
+.tok-string {
+  color: var(--green);
+}
+.tok-number {
+  color: var(--ui-info);
+}
+.tok-boolean,
+.tok-null {
+  color: var(--ui-warning);
+}
+.tok-punct {
+  color: var(--ui-text-muted);
 }
 </style>

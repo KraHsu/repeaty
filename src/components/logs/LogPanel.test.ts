@@ -166,3 +166,64 @@ it('isolates log entries and panel state across independent Pinia instances', ()
   expect(logsB.entries.value).toHaveLength(0)
   expect(logsB.open.value).toBe(false)
 })
+
+it('filters via channel tabs and level pills, tokenizes JSON payloads safely, and toggles word wrap', async () => {
+  const { host, logs } = mountPanel()
+  logs.appendLog({
+    level: 'info',
+    channel: 'workspace',
+    summary: '卡组已保存',
+  })
+  const errId = logs.appendLog({
+    level: 'error',
+    channel: 'sync',
+    summary: '同步失败',
+    code: 'sync-error',
+    raw: { status: 500, detail: '<script>alert(1)</script>', ok: false },
+  })
+  logs.openLogPanel({ entryId: errId })
+  await nextTick()
+
+  // Channel tab shows live count and error indicator dot for sync
+  const syncTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((el) =>
+    el.textContent?.includes('同步'),
+  )!
+  expect(syncTab.querySelector('.log-channel-dot')).not.toBeNull()
+  expect(syncTab.textContent).toContain('1')
+
+  // Click sync channel tab -> filters down to 1 entry
+  syncTab.click()
+  await nextTick()
+  expect(host.querySelectorAll('.log-entry')).toHaveLength(1)
+
+  // Expanded JSON raw payload uses safe tokenized spans and zero script nodes
+  const rawEl = host.querySelector<HTMLElement>('.log-entry-raw')!
+  expect(rawEl.querySelector('.tok-key')?.textContent).toBe('"status"')
+  expect(rawEl.querySelector('.tok-number')?.textContent).toBe('500')
+  expect(rawEl.querySelector('.tok-boolean')?.textContent).toBe('false')
+  expect(rawEl.querySelector('script')).toBeNull()
+
+  // Word wrap toggle switches pre-wrap to nowrap
+  const wrapBtn = host.querySelector<HTMLButtonElement>('button[aria-label="自动换行"]')!
+  expect(wrapBtn.getAttribute('aria-pressed')).toBe('true')
+  wrapBtn.click()
+  await nextTick()
+  expect(wrapBtn.getAttribute('aria-pressed')).toBe('false')
+  expect(rawEl.classList.contains('is-nowrap')).toBe(true)
+
+  // Switch back to all channel and filter by error level pill
+  const allTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((el) =>
+    el.textContent?.includes('全部'),
+  )!
+  allTab.click()
+  await nextTick()
+  expect(host.querySelectorAll('.log-entry')).toHaveLength(2)
+
+  const errPill = [...host.querySelectorAll<HTMLButtonElement>('.log-level-pill')].find((el) =>
+    el.textContent?.includes('错误'),
+  )!
+  errPill.click()
+  await nextTick()
+  expect(host.querySelectorAll('.log-entry')).toHaveLength(1)
+  expect(host.querySelector('.log-status-bar')?.textContent).toContain('1 / 2')
+})
