@@ -5,6 +5,7 @@ import { useOptionalInputCommands } from '../input/controller'
 import { chordFromEvent, normalizeChord } from '../input/shortcuts'
 import { createGestureTracker, gestureLabel, validGesture } from '../input/gestures'
 import { SettingField, SettingGroup, UiButton, UiInput, UiNotice, UiSelect } from './ui'
+import { useOptionalNotifications } from '../notifications'
 import AppModal from './AppModal.vue'
 
 const input = useOptionalInputCommands()
@@ -57,6 +58,7 @@ function capture(event: KeyboardEvent) {
     recording.value = false
   }
 }
+const notifications = useOptionalNotifications()
 async function save(action: () => Promise<unknown>, close = false) {
   if (saving.value) return
   saving.value = true
@@ -65,9 +67,16 @@ async function save(action: () => Promise<unknown>, close = false) {
   try {
     await action()
     feedback.value = t('设置已保存')
+    notifications?.notify('设置已保存', 'info', 'system', { title: '设置已保存', skipLog: true })
     if (close) editing.value = ''
   } catch (issue) {
     error.value = t(issue instanceof Error ? issue : new Error('设置未能保存，请重试。'))
+    notifications?.notify(
+      issue instanceof Error ? issue : '设置未能保存，请重试。',
+      'error',
+      'system',
+      { title: '快捷键设置异常', presentation: 'toast' },
+    )
   } finally {
     saving.value = false
   }
@@ -336,10 +345,10 @@ function removeGesture(shape: string) {
         >
       </details>
     </SettingGroup>
-    <UiNotice v-if="error || input.error.value" tone="error" role="alert">{{
+    <UiNotice v-if="!notifications && (error || input.error.value)" tone="error" role="alert">{{
       error || t(input.error.value)
     }}</UiNotice>
-    <p v-else-if="feedback" role="status" class="muted">{{ feedback }}</p>
+    <p v-else-if="!notifications && feedback" role="status" class="muted">{{ feedback }}</p>
     <AppModal
       v-if="editing && selected"
       :title="t(selected.title)"

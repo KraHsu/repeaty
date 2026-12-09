@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { SettingGroup, SettingField, UiButton } from '../components/ui'
+import { useOptionalNotifications } from '../notifications'
 import {
   mcpStatus,
   mcpBridgeError,
@@ -29,10 +30,22 @@ let alive = true
 onUnmounted(() => {
   alive = false
 })
+const notifications = useOptionalNotifications()
 const working = ref(false),
   configuration = ref(''),
   error = ref(''),
   copied = ref(false)
+watch(
+  () => error.value || mcpBridgeError.value,
+  (value) => {
+    if (value && notifications) {
+      notifications.notify(value, 'error', 'system', {
+        title: 'MCP 连接异常',
+        presentation: 'toast',
+      })
+    }
+  },
+)
 watch([() => mcpStatus.value.enabled, client], () => {
   configuration.value = ''
   copied.value = false
@@ -98,7 +111,7 @@ async function copy() {
     <p v-if="mcpStatus.enabled && !mcpStatus.available" class="form-note" role="status">
       {{ t('学习库正在处理数据，查询暂不可用。') }}
     </p>
-    <p v-if="error || mcpBridgeError" class="import-warning" role="alert">
+    <p v-if="!notifications && (error || mcpBridgeError)" class="import-warning" role="alert">
       {{ t(error || mcpBridgeError) }}
     </p>
     <SettingField

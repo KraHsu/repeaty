@@ -5,6 +5,7 @@ import AppModal from '../components/AppModal.vue'
 import { UiButton, UiInput, UiCheckbox, SettingField } from '../components/ui'
 import { locale, t } from '../i18n'
 import { useOptionalLogs } from '../logs'
+import { useOptionalNotifications } from '../notifications'
 import { currentWorkspace, nativeError, recentWorkspace, workspaceStatus } from './workspaces'
 import { displayFilesystemPath } from './display-path'
 import {
@@ -19,6 +20,7 @@ import WorkspaceAttachments from './WorkspaceAttachments.vue'
 
 const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 const logs = useOptionalLogs()
+const notifications = useOptionalNotifications()
 let client: ReturnType<typeof createWorkspaceBackups> | undefined
 let alive = true
 let initialEpoch: string | undefined
@@ -27,6 +29,22 @@ const token = ref(''),
   error = ref(''),
   message = ref(''),
   job = ref<string>()
+watch(error, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'error', 'workspace', {
+      title: '备份操作失败',
+      presentation: 'toast',
+    })
+  }
+})
+watch(message, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'info', 'workspace', {
+      title: '备份提示',
+      skipLog: true,
+    })
+  }
+})
 const config =
   shallowRef<Awaited<ReturnType<ReturnType<typeof createWorkspaceBackups>['configuration']>>>()
 const policy = ref<BackupPolicy>(),
@@ -286,8 +304,8 @@ const maintain = (vacuum = false) =>
         >
       </div>
     </div>
-    <p v-if="error" role="alert" class="import-warning">{{ error }}</p>
-    <p v-if="message && !preview" role="status">{{ message }}</p>
+    <p v-if="!notifications && error" role="alert" class="import-warning">{{ error }}</p>
+    <p v-if="!notifications && message && !preview" role="status">{{ message }}</p>
     <div v-if="busy" class="recovery-progress" role="status">
       <span>{{ t('正在读取或校验备份…') }}</span
       ><UiButton v-if="job" variant="secondary" @click="client?.cancel(job)">{{

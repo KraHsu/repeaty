@@ -112,38 +112,20 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
     .poll(() => page.evaluate(() => document.scrollingElement!.scrollTop))
     .toBeGreaterThan(0)
   await page.mouse.move(-10, -10)
-  const documentRail = await page.evaluate(() => {
-    const rail = getComputedStyle(document.documentElement, '::-webkit-scrollbar')
-    const track = getComputedStyle(document.documentElement, '::-webkit-scrollbar-track')
-    const thumb = getComputedStyle(document.documentElement, '::-webkit-scrollbar-thumb')
-    return {
-      width: rail.width,
-      track: track.backgroundColor,
-      color: thumb.backgroundColor,
-      radius: thumb.borderRadius,
-    }
-  })
-  expect(documentRail.width).toBe('10px')
-  expect(documentRail.track).toBe('rgba(0, 0, 0, 0)')
-  const themeThumb = await page.evaluate(() => {
-    const sample = document.createElement('span')
-    sample.style.backgroundColor = 'var(--scrollbar-thumb)'
-    document.body.append(sample)
-    const value = getComputedStyle(sample).backgroundColor
-    sample.remove()
-    return value
-  })
-  expect(documentRail.color).toBe(themeThumb)
-  expect(parseFloat(documentRail.radius)).toBeGreaterThan(10)
+  // Zero horizontal compression: native scrollbar takes 0px and floating overlay pill fades in smoothly.
+  const rootMetrics = await page.evaluate(() => ({
+    nativeWidth: getComputedStyle(document.documentElement, '::-webkit-scrollbar').width,
+    gutterLoss: window.innerWidth - document.documentElement.clientWidth,
+  }))
+  expect(rootMetrics.nativeWidth).toBe('0px')
+  expect(rootMetrics.gutterLoss).toBe(0)
+  const rootThumb = page.locator('.mac-scrollbar-thumb.is-vertical.is-visible').first()
+  await expect(rootThumb).toBeVisible()
+  await expect.poll(() => rootThumb.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  const thumbTransition = await rootThumb.evaluate((el) => getComputedStyle(el).transitionProperty)
+  expect(thumbTransition).toContain('opacity')
   await page.screenshot({ path: info.outputPath('settings-document-scrollbar.png') })
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          getComputedStyle(document.documentElement, '::-webkit-scrollbar-thumb').backgroundColor,
-      ),
-    )
-    .toBe('rgba(0, 0, 0, 0)')
+  await expect(page.locator('.mac-scrollbar-thumb.is-visible')).toHaveCount(0, { timeout: 3000 })
 
   await page.setViewportSize({ width: 1280, height: 950 })
   await page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true }).click()
@@ -213,7 +195,20 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
     .locator('.note-sides')
     .evaluate((el) => el.getBoundingClientRect().width)
   expect(Math.abs(sidesWidthAfter - sidesWidthBefore)).toBeLessThanOrEqual(0.5)
+  const editorGutterLoss = await dialog
+    .locator('.editor-scroll')
+    .evaluate((el) => el.getBoundingClientRect().width - el.clientWidth)
+  expect(editorGutterLoss).toBeLessThanOrEqual(1)
   await dialog.locator('.editor-scroll').evaluate((el) => el.scrollTo(0, 120))
+  const modalThumb = page.locator('.mac-scrollbar-thumb.in-modal.is-visible').last()
+  await expect(modalThumb).toBeVisible()
+  await expect.poll(() => modalThumb.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+  // Confirm the overlay thumb actually stacks above the modal and is directly hit-testable for dragging.
+  const hitTarget = await modalThumb.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el
+  })
+  expect(hitTarget).toBe(true)
   await page.screenshot({ path: info.outputPath('editor-scrolling-scrollbar.png') })
   await dialog.getByRole('button', { name: /预览/ }).click()
   await page.setViewportSize({ width: 1280, height: 600 })
@@ -224,18 +219,7 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   await page.mouse.wheel(0, 400)
   await expect.poll(() => textarea.evaluate((el) => el.scrollTop)).toBeGreaterThan(editorStart)
   await page.mouse.move(-10, -10)
-  const editorRail = await textarea.evaluate((el) => {
-    const rail = getComputedStyle(el, '::-webkit-scrollbar')
-    const track = getComputedStyle(el, '::-webkit-scrollbar-track')
-    const thumb = getComputedStyle(el, '::-webkit-scrollbar-thumb')
-    return {
-      width: rail.width,
-      track: track.backgroundColor,
-      color: thumb.backgroundColor,
-      radius: thumb.borderRadius,
-    }
-  })
-  expect(editorRail).toEqual(documentRail)
+  await expect(page.locator('.mac-scrollbar-thumb.in-modal.is-visible').first()).toBeVisible()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await openSettings(page)
 

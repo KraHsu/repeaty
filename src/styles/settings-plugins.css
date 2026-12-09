@@ -271,7 +271,6 @@
   gap: 2px;
   max-height: max(12rem, calc(100dvh - 20rem));
   overflow-y: auto;
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 0.25rem;
   border: 1px solid var(--ui-border-muted);

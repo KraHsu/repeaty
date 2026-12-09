@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { Terminal } from '@lucide/vue'
 import { SettingField, SettingGroup, UiButton, UiNotice } from '../components/ui'
 import { t } from '../i18n'
 import { useOptionalLogs } from '../logs'
+import { useOptionalNotifications } from '../notifications'
 import { createExportFile } from './exports'
 import {
   experienceStatus,
@@ -21,6 +22,7 @@ import {
 } from './experience'
 
 const logs = useOptionalLogs()
+const notifications = useOptionalNotifications()
 const status = shallowRef<DesktopExperienceStatus>()
 const release = shallowRef<DesktopRelease | null>()
 const reportData = shallowRef<Record<string, unknown> | null>(null)
@@ -145,12 +147,28 @@ onMounted(async () => {
     /* A progress listener failure does not bypass download verification. */
   }
 })
+watch(error, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'error', 'system', {
+      title: '桌面设置异常',
+      presentation: 'toast',
+    })
+  }
+})
+watch(feedback, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'info', 'system', {
+      title: '操作提示',
+      skipLog: true,
+    })
+  }
+})
 </script>
 
 <template>
   <div class="desktop-experience" :aria-busy="!!busy">
-    <UiNotice v-if="error" tone="error">{{ t(error) }}</UiNotice>
-    <p v-if="feedback" role="status">{{ t(feedback) }}</p>
+    <UiNotice v-if="!notifications && error" tone="error">{{ t(error) }}</UiNotice>
+    <p v-if="!notifications && feedback" role="status">{{ t(feedback) }}</p>
     <SettingGroup :title="t('启动与后台')" :description="t('这些设置仅保存在当前设备。')">
       <UiNotice v-if="status?.configurationError" tone="warning">{{
         t('桌面设置读取失败，已使用安全默认值；保存新设置前不会覆盖原文件。')

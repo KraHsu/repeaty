@@ -6,9 +6,11 @@ import { ChevronDown, Terminal } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
 import { isValidRelayUrl, syncUiKey, type SyncAction } from '../sync/ui'
 import { useOptionalLogs } from '../logs'
+import { useOptionalNotifications } from '../notifications'
 
 const controller = inject(syncUiKey, undefined)
 const logs = useOptionalLogs()
+const notifications = useOptionalNotifications()
 const lastDiagnosticsLogId = shallowRef<number | null>(null)
 const state = computed(() => controller?.state.value)
 const pendingAction = shallowRef<SyncAction['type'] | null>(null)
@@ -124,6 +126,30 @@ watch(
 )
 
 watch(
+  () => state.value?.message,
+  (message) => {
+    if (message && notifications) {
+      notifications.notify(message, 'info', 'sync', {
+        title: '同步提示',
+        skipLog: true,
+      })
+    }
+  },
+)
+
+watch(
+  () => localError.value || state.value?.error,
+  (errorMessage) => {
+    if (errorMessage && notifications) {
+      notifications.notify(errorMessage, 'error', 'sync', {
+        title: '学习库同步异常',
+        presentation: 'toast',
+      })
+    }
+  },
+)
+
+watch(
   () => state.value?.diagnostics,
   (report) => {
     if (!report) {
@@ -174,7 +200,18 @@ async function run(action: SyncAction): Promise<boolean> {
   else pendingAction.value = action.type
   localError.value = ''
   try {
+    const previousMessage = controller.state.value.message
     await controller.run(action)
+    if (alive && current === generation && notifications) {
+      const nextMessage = controller.state.value.message
+      // Re-notify when repeating the same check produces the same status text.
+      if (nextMessage && nextMessage === previousMessage) {
+        notifications.notify(nextMessage, 'info', 'sync', {
+          title: '同步提示',
+          skipLog: true,
+        })
+      }
+    }
     return alive && current === generation && controller.state.value.phase !== 'error'
   } catch {
     // Transport exceptions may contain tokens or invitation keys. Only render safe copy.
@@ -259,7 +296,10 @@ async function copyInvite() {
   localError.value = ''
   try {
     await navigator.clipboard.writeText(value)
-    if (alive && current === generation && state.value?.invite === value) copied.value = true
+    if (alive && current === generation && state.value?.invite === value) {
+      copied.value = true
+      notifications?.notify('邀请已复制。', 'info', 'sync', { title: '已复制', skipLog: true })
+    }
   } catch {
     if (alive && current === generation) localError.value = '无法复制邀请，请显示后手动复制。'
   }
@@ -350,10 +390,12 @@ function fieldLabel(field: string) {
 
 <template>
   <div class="sync-settings" :aria-busy="busy" :aria-label="t('设备同步')">
-    <UiNotice v-if="localError || state?.error" tone="error">{{
+    <UiNotice v-if="!notifications && (localError || state?.error)" tone="error">{{
       t(localError || state?.error || '')
     }}</UiNotice>
-    <UiNotice v-if="state?.message" tone="info" role="status">{{ t(state.message) }}</UiNotice>
+    <UiNotice v-if="!notifications && state?.message" tone="info" role="status">{{
+      t(state.message)
+    }}</UiNotice>
 
     <SettingGroup
       :title="t('公网中继同步')"

@@ -194,7 +194,6 @@
 .workspace-file-list {
   max-height: 26rem;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .workspace-file {
@@ -469,7 +468,6 @@
 .workspace-retired-list {
   max-height: 24rem;
   overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 .workspace-retired-entry {
   display: flex;

@@ -541,7 +541,6 @@ defineExpose({ show })
   display: grid;
   gap: 1rem;
   overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 .collection-parsers,
 .collection-parsers label {

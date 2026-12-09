@@ -235,23 +235,20 @@ test('an independently built plugin uses shared accessible controls, saves prefe
     })
     root.scrollTo(0, root.scrollHeight)
     await scrolled
-    const track = getComputedStyle(root, '::-webkit-scrollbar-track')
-    const thumb = getComputedStyle(root, '::-webkit-scrollbar-thumb')
+    const overlay = document.querySelector<HTMLElement>(
+      '.mac-scrollbar-thumb.is-vertical.is-visible',
+    )
     return {
-      radius: thumb.borderRadius,
-      color: thumb.backgroundColor,
-      track: track.backgroundColor,
       moved: root.scrollTop > before,
-      supported: CSS.supports('scrollbar-color', 'auto'),
-      webkit: CSS.supports('selector(::-webkit-scrollbar)'),
-      scrollbarColor: getComputedStyle(root).scrollbarColor,
+      gutterLoss: root.getBoundingClientRect().width - root.clientWidth,
+      overlayVisible: Boolean(overlay),
+      transition: overlay ? getComputedStyle(overlay).transitionProperty : '',
     }
   })
   expect(scrollbars.moved).toBe(true)
-  expect(Number.parseFloat(scrollbars.radius)).toBeGreaterThan(0)
-  expect(scrollbars.track).toBe('rgba(0, 0, 0, 0)')
-  expect(scrollbars.color).not.toBe('rgba(0, 0, 0, 0)')
-  if (scrollbars.supported && !scrollbars.webkit) expect(scrollbars.scrollbarColor).not.toBe('auto')
+  expect(scrollbars.gutterLoss).toBeLessThanOrEqual(1)
+  expect(scrollbars.overlayVisible).toBe(true)
+  expect(scrollbars.transition).toContain('opacity')
   await page.screenshot({ path: info.outputPath('settings-controls-scrollbar.png') })
   await demo.getByRole('button', { name: 'Reset defaults', exact: true }).click()
   await expect(name).toHaveValue('Learning desk')

@@ -307,7 +307,6 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  scrollbar-gutter: stable;
 }
 .log-entry-list {
   list-style: none;

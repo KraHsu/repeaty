@@ -4,6 +4,7 @@ import { useApplication } from '../app/context'
 import { studySettings, studySettingsSchema, type StudySettings } from '../core/study-settings'
 import { t } from '../i18n'
 import { SettingField, SettingGroup, UiButton, UiNotice } from './ui'
+import { useOptionalNotifications } from '../notifications'
 
 const props = defineProps<{ section: 'review' | 'queue' | 'reading'; isCurrent: () => boolean }>()
 const { workspace, library } = useApplication()
@@ -179,6 +180,7 @@ function reset() {
   baseline.value = JSON.stringify(studySettings(library.value))
   error.value = ''
 }
+const notifications = useOptionalNotifications()
 async function save() {
   if (saving.value || !dirty.value || !props.isCurrent() || scope !== workspace.scope.value) return
   saving.value = true
@@ -193,8 +195,18 @@ async function save() {
     baseline.value = JSON.stringify(studySettings(library.value))
     Object.assign(form, studySettings(library.value))
     saved.value = true
+    notifications?.notify('学习设置已保存，可使用撤销恢复。', 'info', 'workspace', {
+      title: '学习设置已保存',
+      skipLog: true,
+    })
   } catch (reason) {
-    if (props.isCurrent() && scope === workspace.scope.value) error.value = t(reason as Error)
+    if (props.isCurrent() && scope === workspace.scope.value) {
+      error.value = t(reason as Error)
+      notifications?.notify(reason as Error, 'error', 'workspace', {
+        title: '无法保存学习设置',
+        presentation: 'toast',
+      })
+    }
   } finally {
     saving.value = false
   }
@@ -264,8 +276,8 @@ async function save() {
       <UiNotice v-if="stale" tone="warning">{{
         t('学习设置已在别处变化。继续保存将应用本页选项，也可重新载入。')
       }}</UiNotice>
-      <UiNotice v-if="error" tone="error">{{ error }}</UiNotice>
-      <p v-if="saved" role="status" class="form-note">
+      <UiNotice v-if="!notifications && error" tone="error">{{ error }}</UiNotice>
+      <p v-if="!notifications && saved" role="status" class="form-note">
         {{ t('学习设置已保存，可使用撤销恢复。') }}
       </p>
       <div class="form-actions">

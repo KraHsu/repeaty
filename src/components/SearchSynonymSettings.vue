@@ -2,8 +2,10 @@
 import { onScopeDispose, ref } from 'vue'
 import { t } from '../i18n'
 import { readSynonyms, saveSynonyms } from '../material-search-settings'
+import { useOptionalNotifications } from '../notifications'
 import { UiButton, SettingGroup, SettingField } from './ui'
 const props = defineProps<{ isCurrent?: () => boolean }>()
+const notifications = useOptionalNotifications()
 const text = ref(''),
   error = ref(''),
   saved = ref(false),
@@ -13,6 +15,10 @@ try {
   text.value = readSynonyms().text
 } catch (issue) {
   error.value = t(issue as Error)
+  notifications?.notify(issue as Error, 'error', 'workspace', {
+    title: '无法读取搜索规则',
+    presentation: 'toast',
+  })
 }
 onScopeDispose(() => {
   alive = false
@@ -24,10 +30,21 @@ async function save() {
   saving.value = true
   try {
     await saveSynonyms(text.value)
-    if (alive && props.isCurrent?.() !== false) saved.value = true
+    if (alive && props.isCurrent?.() !== false) {
+      saved.value = true
+      notifications?.notify('同义词规则已保存。', 'info', 'workspace', {
+        title: '搜索规则已保存',
+        skipLog: true,
+      })
+    }
   } catch (issue) {
-    if (alive && props.isCurrent?.() !== false)
+    if (alive && props.isCurrent?.() !== false) {
       error.value = `${t('同义词未能保存，请重试。')} ${t(issue as Error)}`
+      notifications?.notify(error.value, 'error', 'workspace', {
+        title: '无法保存搜索规则',
+        presentation: 'toast',
+      })
+    }
   } finally {
     if (alive) saving.value = false
   }
@@ -63,8 +80,10 @@ function update(value: string | number | boolean | string[]) {
       }}</UiButton>
       <UiButton variant="ghost" :disabled="saving" @click="reset">{{ t('恢复默认规则') }}</UiButton>
     </div>
-    <p v-if="error" role="alert" class="form-note">{{ error }}</p>
-    <p v-else-if="saved" role="status" class="form-note">{{ t('同义词规则已保存。') }}</p>
+    <p v-if="!notifications && error" role="alert" class="form-note">{{ error }}</p>
+    <p v-else-if="!notifications && saved" role="status" class="form-note">
+      {{ t('同义词规则已保存。') }}
+    </p>
   </SettingGroup>
 </template>
 <style scoped>
