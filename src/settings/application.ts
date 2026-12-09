@@ -150,7 +150,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
     }),
   ]
   for (const [id, title, categoryId, categoryTitle, component] of [
-    ['input', '快捷键与鼠标手势', 'input', '操作', InputSettings],
+    ['input', '快捷键', 'input', '操作', InputSettings],
     ['language-packs', '语言与翻译', 'language', '语言', LanguageSettings],
     ['menus', '菜单与工具栏', 'input', '操作', MenuSettings],
     ['material-search', '材料搜索', 'search', '搜索', SearchSynonymSettings],
