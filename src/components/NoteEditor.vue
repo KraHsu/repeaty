@@ -37,12 +37,7 @@ const { enabledEditorPlugins, canReviewCard } = usePlugins()
 const { holdPluginRuntime } = usePluginManager()
 const releasePluginRuntime = holdPluginRuntime()
 const confirmDiscard = shallowRef(false)
-const outsideHint = shallowRef(false)
-let outsideHintTimer: ReturnType<typeof setTimeout> | undefined
-onUnmounted(() => {
-  clearTimeout(outsideHintTimer)
-  releasePluginRuntime()
-})
+onUnmounted(releasePluginRuntime)
 import { insertCloze } from '../core/authoring'
 const props = defineProps<{
   library: Library
@@ -128,17 +123,8 @@ function requestClose(source: 'close-button' | 'escape' | 'cancel' = 'close-butt
   }
   confirmDiscard.value = true
 }
-function notifyOutsideAttempt() {
-  if (props.busy) return
-  outsideHint.value = true
-  clearTimeout(outsideHintTimer)
-  outsideHintTimer = setTimeout(() => {
-    outsideHint.value = false
-  }, 3200)
-}
 defineExpose({
   requestClose,
-  notifyOutsideAttempt,
   isDirty,
 })
 const media = computed(() => [...props.library.media, ...uploads.value.map((item) => item.meta)])
@@ -376,10 +362,9 @@ async function keepDraft() {
                 @change="form.plugin = undefined"
               ></UiSelect>
             </div>
-          </div>
-          <div class="note-meta-subrow">
             <StudyPriorityField
               id="note-study-priority"
+              compact
               v-model="form.studyPriority"
               :inherited-value="inheritedPriority.value"
               :inherited-from="inheritedPriority.from"
@@ -556,9 +541,6 @@ async function keepDraft() {
             {{ t('放弃并关闭') }}
           </UiButton>
         </div>
-      </div>
-      <div v-else-if="outsideHint" class="editor-outside-hint" role="status">
-        {{ t('已开启防误触，点击空白处不会关闭编辑弹窗。') }}
       </div>
       <div class="form-actions editor-actions">
         <UiButton

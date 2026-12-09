@@ -1608,8 +1608,6 @@ export const en = {
     'This card has unsaved changes. Discard them and close?',
   继续编辑: 'Keep editing',
   放弃并关闭: 'Discard and close',
-  '已开启防误触，点击空白处不会关闭编辑弹窗。':
-    'Outside clicks will not close this editor. Use Cancel or Save when ready.',
   '{count} 字': '{count} chars',
   重新读取草稿: 'Reload drafts',
   '无法读取制卡草稿，已有草稿未被覆盖。请重试或重新打开应用。':

@@ -236,6 +236,14 @@ dialog:modal {
   min-height: 0;
   overflow-y: auto;
 }
+.app-modal-body:not(:has(> .note-editor)) {
+  scrollbar-gutter: stable;
+}
+@supports selector(::-webkit-scrollbar) {
+  .app-modal-body:not(:has(> .note-editor)) {
+    padding-right: calc(1.25rem - var(--scrollbar-size));
+  }
+}
 .app-modal-body:has(> .note-editor) {
   display: flex;
   flex-direction: column;

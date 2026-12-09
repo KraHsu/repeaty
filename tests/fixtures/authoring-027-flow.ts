@@ -120,11 +120,10 @@ export async function modal027Flow(page: Page) {
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('正面 · 问题', { exact: true })).toHaveValue('Keep this draft')
   }
-  // Clicking outside the card editor must never discard the draft; it notifies instead.
+  // Clicking outside the card editor silently keeps the draft intact.
   await page.mouse.click(outside.x, outside.y)
   await expect(dialog).toBeVisible()
   await expect(dialog.getByLabel('正面 · 问题', { exact: true })).toHaveValue('Keep this draft')
-  await expect(dialog.locator('.editor-outside-hint')).toBeVisible()
 
   // Accidental Escape or Close on a dirty draft asks for confirmation before discarding.
   await page.keyboard.press('Escape')

@@ -225,16 +225,22 @@ test('an independently built plugin uses shared accessible controls, saves prefe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(await demo.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('settings-controls-500.png') })
-  const scrollbars = await page.evaluate(() => {
+  const scrollbars = await page.evaluate(async () => {
     const root = document.querySelector<HTMLElement>('.main-content')!
     const before = root.scrollTop
-    const thumb = getComputedStyle(root, '::-webkit-scrollbar-thumb')
-    const radius = thumb.borderRadius
-    const color = thumb.backgroundColor
+    const scrolled = new Promise<void>((resolve) => {
+      const done = () => resolve()
+      root.addEventListener('scroll', done, { once: true })
+      setTimeout(done, 250)
+    })
     root.scrollTo(0, root.scrollHeight)
+    await scrolled
+    const track = getComputedStyle(root, '::-webkit-scrollbar-track')
+    const thumb = getComputedStyle(root, '::-webkit-scrollbar-thumb')
     return {
-      radius,
-      color,
+      radius: thumb.borderRadius,
+      color: thumb.backgroundColor,
+      track: track.backgroundColor,
       moved: root.scrollTop > before,
       supported: CSS.supports('scrollbar-color', 'auto'),
       webkit: CSS.supports('selector(::-webkit-scrollbar)'),
@@ -243,6 +249,7 @@ test('an independently built plugin uses shared accessible controls, saves prefe
   })
   expect(scrollbars.moved).toBe(true)
   expect(Number.parseFloat(scrollbars.radius)).toBeGreaterThan(0)
+  expect(scrollbars.track).toBe('rgba(0, 0, 0, 0)')
   expect(scrollbars.color).not.toBe('rgba(0, 0, 0, 0)')
   if (scrollbars.supported && !scrollbars.webkit) expect(scrollbars.scrollbarColor).not.toBe('auto')
   await page.screenshot({ path: info.outputPath('settings-controls-scrollbar.png') })

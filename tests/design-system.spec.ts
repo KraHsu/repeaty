@@ -114,10 +114,17 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   await page.mouse.move(-10, -10)
   const documentRail = await page.evaluate(() => {
     const rail = getComputedStyle(document.documentElement, '::-webkit-scrollbar')
+    const track = getComputedStyle(document.documentElement, '::-webkit-scrollbar-track')
     const thumb = getComputedStyle(document.documentElement, '::-webkit-scrollbar-thumb')
-    return { width: rail.width, color: thumb.backgroundColor, radius: thumb.borderRadius }
+    return {
+      width: rail.width,
+      track: track.backgroundColor,
+      color: thumb.backgroundColor,
+      radius: thumb.borderRadius,
+    }
   })
   expect(documentRail.width).toBe('10px')
+  expect(documentRail.track).toBe('rgba(0, 0, 0, 0)')
   const themeThumb = await page.evaluate(() => {
     const sample = document.createElement('span')
     sample.style.backgroundColor = 'var(--scrollbar-thumb)'
@@ -129,14 +136,49 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   expect(documentRail.color).toBe(themeThumb)
   expect(parseFloat(documentRail.radius)).toBeGreaterThan(10)
   await page.screenshot({ path: info.outputPath('settings-document-scrollbar.png') })
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          getComputedStyle(document.documentElement, '::-webkit-scrollbar-thumb').backgroundColor,
+      ),
+    )
+    .toBe('rgba(0, 0, 0, 0)')
 
+  await page.setViewportSize({ width: 1280, height: 950 })
   await page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
+  const metaBoxes = await dialog
+    .locator('.note-metadata > .form-field')
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+  expect(metaBoxes).toHaveLength(4)
+  for (const top of metaBoxes) expect(Math.abs(top - metaBoxes[0]!)).toBeLessThanOrEqual(2)
+  expect(
+    await dialog.locator('.editor-scroll').evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+  ).toBe(true)
+  const sidesWidthBefore = await dialog
+    .locator('.note-sides')
+    .evaluate((el) => el.getBoundingClientRect().width)
   const textarea = dialog.getByLabel('正面 · 问题', { exact: true })
   await textarea.fill(
     Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行：验证内嵌编辑区仍可滚动。`).join('\n'),
   )
+  // Expand the preview collapsible so .editor-scroll overflows vertically and verify 0px content narrowing.
+  await dialog.getByRole('button', { name: /预览/ }).click()
+  await expect
+    .poll(() =>
+      dialog.locator('.editor-scroll').evaluate((el) => el.scrollHeight > el.clientHeight),
+    )
+    .toBe(true)
+  const sidesWidthAfter = await dialog
+    .locator('.note-sides')
+    .evaluate((el) => el.getBoundingClientRect().width)
+  expect(Math.abs(sidesWidthAfter - sidesWidthBefore)).toBeLessThanOrEqual(0.5)
+  await dialog.locator('.editor-scroll').evaluate((el) => el.scrollTo(0, 120))
+  await page.screenshot({ path: info.outputPath('editor-scrolling-scrollbar.png') })
+  await dialog.getByRole('button', { name: /预览/ }).click()
+  await page.setViewportSize({ width: 1280, height: 600 })
   await textarea.press('Control+Home')
   const editorStart = await textarea.evaluate((el) => el.scrollTop)
   expect(editorStart).toBeLessThan(await textarea.evaluate((el) => el.clientHeight / 2))
@@ -146,8 +188,14 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   await page.mouse.move(-10, -10)
   const editorRail = await textarea.evaluate((el) => {
     const rail = getComputedStyle(el, '::-webkit-scrollbar')
+    const track = getComputedStyle(el, '::-webkit-scrollbar-track')
     const thumb = getComputedStyle(el, '::-webkit-scrollbar-thumb')
-    return { width: rail.width, color: thumb.backgroundColor, radius: thumb.borderRadius }
+    return {
+      width: rail.width,
+      track: track.backgroundColor,
+      color: thumb.backgroundColor,
+      radius: thumb.borderRadius,
+    }
   })
   expect(editorRail).toEqual(documentRail)
   await dialog.getByRole('button', { name: '取消', exact: true }).click()

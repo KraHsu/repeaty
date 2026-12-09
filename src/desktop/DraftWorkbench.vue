@@ -307,7 +307,6 @@ async function discard(id: string) {
     :busy="workspace.busy.value || saving"
     :error="error ? t(error) : undefined"
     @close="draftEditor ? draftEditor.requestClose('close-button') : closeEditor()"
-    @outside-attempt="draftEditor?.notifyOutsideAttempt()"
   >
     <NoteEditor
       ref="draftEditor"

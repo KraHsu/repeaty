@@ -166,7 +166,6 @@ const {
     :title="editingId ? t('编辑卡片') : t('添加卡片')"
     :busy="busy"
     @close="noteEditor ? noteEditor.requestClose('close-button') : (modal = null)"
-    @outside-attempt="noteEditor?.notifyOutsideAttempt()"
     ><NoteEditor
       ref="noteEditor"
       :library="library"

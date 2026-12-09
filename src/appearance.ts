@@ -259,7 +259,7 @@ export function appearanceVariables(
     '--app-stack-near': palette.canvas,
     '--app-stack-far': palette.sidebar,
     '--app-code-bg': palette.sidebar,
-    '--scrollbar-track': palette.sidebar,
+    '--scrollbar-track': 'transparent',
     '--scrollbar-thumb': `color-mix(in srgb, ${palette.text} ${dark ? 18 : 22}%, transparent)`,
     '--scrollbar-thumb-hover': `color-mix(in srgb, ${palette.text} ${dark ? 28 : 36}%, transparent)`,
     '--scrollbar-thumb-active': `color-mix(in srgb, ${palette.text} ${dark ? 40 : 50}%, transparent)`,

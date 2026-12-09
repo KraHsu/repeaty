@@ -33,7 +33,9 @@ import { SIDEBAR_MIN_WIDTH, useSidebarLayout } from './app/useSidebarLayout'
 import { useLogPanelLayout } from './composables/useLogPanelLayout'
 import { useLogs } from './logs'
 import { useColorTheme } from './app/useColorTheme'
+import { useAutoHideScrollbars } from './composables/useAutoHideScrollbars'
 useColorTheme()
+useAutoHideScrollbars()
 onScopeDispose(connectSystemLanguage())
 const componentLocales = {
   en,

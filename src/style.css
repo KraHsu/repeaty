@@ -58,37 +58,46 @@
     background: var(--app-selection);
   }
 
-  /* Keep native scrolling and drag behavior in documents, dialogs, editors and plugins. */
+  /* Keep native macOS-style trackless scrollbars that stay hidden while idle
+     and appear on scroll or thumb hover without shifting surrounding content. */
   @media (forced-colors: none) {
-    * {
-      scrollbar-width: thin;
-      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    @supports not selector(::-webkit-scrollbar) {
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: transparent transparent;
+      }
+      *[data-scrolling] {
+        scrollbar-color: var(--scrollbar-thumb) transparent;
+      }
     }
     @supports selector(::-webkit-scrollbar) {
-      * {
-        scrollbar-width: auto;
-        scrollbar-color: auto;
-      }
       ::-webkit-scrollbar {
         width: var(--scrollbar-size);
         height: var(--scrollbar-size);
       }
       ::-webkit-scrollbar-track,
       ::-webkit-scrollbar-corner {
-        background: var(--scrollbar-track);
+        background: transparent;
       }
       ::-webkit-scrollbar-thumb {
-        background: var(--scrollbar-thumb);
+        background-color: transparent;
         background-clip: padding-box;
-        border: 2px solid transparent;
+        border: 3px solid transparent;
         border-radius: var(--radius-lg);
         min-height: 32px;
       }
-      ::-webkit-scrollbar-thumb:hover {
-        background-color: var(--scrollbar-thumb-hover);
+      [data-scrolling]::-webkit-scrollbar-thumb {
+        background-color: var(--scrollbar-thumb);
       }
-      ::-webkit-scrollbar-thumb:active {
+      ::-webkit-scrollbar-thumb:hover,
+      [data-scrolling]::-webkit-scrollbar-thumb:hover {
+        background-color: var(--scrollbar-thumb-hover);
+        border-width: 2px;
+      }
+      ::-webkit-scrollbar-thumb:active,
+      [data-scrolling]::-webkit-scrollbar-thumb:active {
         background-color: var(--scrollbar-thumb-active);
+        border-width: 2px;
       }
       ::-webkit-scrollbar-button {
         display: none;
@@ -1988,9 +1997,15 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
     scroll-padding: 16px;
     padding: 16px 24px 20px;
+  }
+  @supports selector(::-webkit-scrollbar) {
+    .editor-scroll {
+      padding-right: calc(24px - var(--scrollbar-size));
+    }
   }
   .editor-status {
     padding: 8px 12px;
@@ -2015,12 +2030,8 @@
   }
   .note-metadata {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-  }
-  .note-meta-subrow {
-    padding-top: 10px;
-    border-top: 1px solid var(--ui-border-muted);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
   }
   .form-field {
     display: flex;
@@ -2100,6 +2111,7 @@
     display: block;
     min-height: 190px;
     resize: vertical;
+    scrollbar-gutter: stable;
     background: var(--ui-bg);
   }
   .media-attachments {
@@ -2149,14 +2161,6 @@
     gap: 8px;
     flex-shrink: 0;
   }
-  .editor-outside-hint {
-    flex-shrink: 0;
-    padding: 7px 24px;
-    border-top: 1px solid var(--ui-border-muted);
-    background: var(--app-code-bg);
-    color: var(--ui-text-muted);
-    font-size: var(--font-size-caption);
-  }
   .editor-actions {
     flex-shrink: 0;
     margin: 0;
@@ -2183,15 +2187,17 @@
     .editor-scroll {
       padding: 14px 16px;
     }
+    @supports selector(::-webkit-scrollbar) {
+      .editor-scroll {
+        padding-right: calc(16px - var(--scrollbar-size));
+      }
+    }
     .note-meta-panel {
       padding: 12px;
     }
     .note-metadata {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
-    }
-    .note-metadata > :last-child {
-      grid-column: 1 / -1;
     }
     .note-sides,
     .leetcode-source {
@@ -2203,8 +2209,7 @@
     .note-side textarea {
       min-height: 160px;
     }
-    .editor-discard-guard,
-    .editor-outside-hint {
+    .editor-discard-guard {
       padding-inline: 16px;
     }
     .editor-actions {
