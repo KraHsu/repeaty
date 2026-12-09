@@ -8,6 +8,7 @@ import { t, locale } from '../i18n'
 import type { AttemptRecord } from '../core/practice-data'
 import type { PracticeHistoryProps } from '../plugins/types'
 import AttemptBody from './AttemptBody.vue'
+
 const props = defineProps<PracticeHistoryProps>()
 const emit = defineEmits<{ reveal: [practiceId: string] }>()
 const opened = ref(new Set<string>())
@@ -50,6 +51,12 @@ function timestamp(value: string) {
     new Date(value),
   )
 }
+function attemptTone(attempt: AttemptRecord): 'accepted' | 'rejected' | 'unconfirmed' {
+  if (['unknown', 'submitting', 'pending'].includes(attempt.status)) return 'unconfirmed'
+  if (attempt.result?.outcome === 'accepted') return 'accepted'
+  if (attempt.result?.outcome === 'rejected' || attempt.status === 'failed') return 'rejected'
+  return 'unconfirmed'
+}
 </script>
 <template>
   <UCard v-if="sessions.length" class="practice-history-list" :class="{ standalone }">
@@ -76,47 +83,59 @@ function timestamp(value: string) {
           :key="practice.id"
           class="practice-history"
         >
-          <header>
-            <strong>{{
+          <header class="practice-history-head">
+            <strong class="practice-history-time">{{
               practice.id === activeId ? t('本次练习') : timestamp(practice.startedAt)
             }}</strong>
-            <span v-if="practice.ratingUndoneAt">{{ t('评分已撤销') }}</span>
-            <span v-else-if="practice.rating">{{
-              t('复习评分：{grade}', { grade: t(gradeNames[practice.rating]) })
-            }}</span>
-            <span v-else-if="practice.completion === 'practice'">{{ t('仅练习') }}</span>
-            <span v-else>{{ t('尚未评分') }}</span>
+            <span
+              class="practice-history-grade"
+              :data-rated="!!practice.rating && !practice.ratingUndoneAt"
+            >
+              <template v-if="practice.ratingUndoneAt">{{ t('评分已撤销') }}</template>
+              <template v-else-if="practice.rating">{{
+                t('复习评分：{grade}', { grade: t(gradeNames[practice.rating]) })
+              }}</template>
+              <template v-else-if="practice.completion === 'practice'">{{ t('仅练习') }}</template>
+              <template v-else>{{ t('尚未评分') }}</template>
+            </span>
           </header>
-          <p>{{ practice.question.front }}</p>
+          <p class="practice-history-title">{{ practice.question.front }}</p>
           <slot name="question" :practice="practice" />
           <p v-if="!attempts.length" class="form-note">{{ t('暂无提交记录。') }}</p>
-          <UCollapsible
-            v-for="(attempt, index) in attempts"
-            :key="attempt.id"
-            class="attempt-history"
-            :open="opened.has(attempt.id)"
-            @update:open="
-              (value) => {
-                if (value) opened.add(attempt.id)
-                else opened.delete(attempt.id)
-              }
-            "
-          >
-            <UiButton variant="ghost" class="attempt-history-trigger">
-              <strong>{{ t('第 {count} 次提交', { count: index + 1 }) }}</strong>
-              <span>{{ t(attempt.result?.status ?? statusNames[attempt.status]) }}</span>
-              <span class="muted">{{ attempt.language }}</span>
-            </UiButton>
-            <template #content>
-              <p class="form-note">{{ timestamp(attempt.submittedAt) }}</p>
-              <AttemptBody
-                v-if="opened.has(attempt.id)"
-                :attempt="attempt"
-                :get-attempt="getAttempt"
-                @loaded="emit('reveal', practice.id)"
-              />
-            </template>
-          </UCollapsible>
+          <div v-else class="attempt-history-list">
+            <UCollapsible
+              v-for="(attempt, index) in attempts"
+              :key="attempt.id"
+              class="attempt-history"
+              :open="opened.has(attempt.id)"
+              @update:open="
+                (value) => {
+                  if (value) opened.add(attempt.id)
+                  else opened.delete(attempt.id)
+                }
+              "
+            >
+              <UiButton variant="ghost" class="attempt-history-trigger">
+                <span class="attempt-dot" :data-tone="attemptTone(attempt)" aria-hidden="true" />
+                <strong>{{ t('第 {count} 次提交', { count: index + 1 }) }}</strong>
+                <span class="attempt-status" :data-tone="attemptTone(attempt)">{{
+                  t(attempt.result?.status ?? statusNames[attempt.status])
+                }}</span>
+                <span class="attempt-lang">{{ attempt.language }}</span>
+              </UiButton>
+              <template #content>
+                <div class="attempt-detail-panel">
+                  <p class="form-note attempt-timestamp">{{ timestamp(attempt.submittedAt) }}</p>
+                  <AttemptBody
+                    v-if="opened.has(attempt.id)"
+                    :attempt="attempt"
+                    :get-attempt="getAttempt"
+                    @loaded="emit('reveal', practice.id)"
+                  />
+                </div>
+              </template>
+            </UCollapsible>
+          </div>
         </section>
         <nav v-if="!standalone && pages > 1" class="pagination" :aria-label="t('练习历史分页')">
           <UPagination
@@ -140,7 +159,7 @@ function timestamp(value: string) {
 </template>
 <style scoped>
 .practice-history-list {
-  margin: 1.5rem 0;
+  margin: 1.25rem 0;
   font-size: var(--font-size-body);
 }
 .standalone {
@@ -155,22 +174,104 @@ function timestamp(value: string) {
   line-height: var(--line-height-ui);
 }
 .practice-history {
-  padding: 1rem 0;
+  padding: 0.25rem 0;
 }
 .practice-history + .practice-history {
-  border-top: 1px solid var(--line);
+  margin-top: 0.75rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--ui-border-muted);
 }
-.practice-history header {
+.practice-history-head {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.45rem;
+}
+.practice-history-time {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.practice-history-grade {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-xs);
+  background: var(--app-fill-subtle);
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
+}
+.practice-history-grade[data-rated='true'] {
+  color: var(--ui-text);
+}
+.practice-history-title {
+  margin: 0 0 0.625rem;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text);
+  line-height: 1.45;
+}
+.attempt-history-list {
+  display: grid;
+  gap: 0.25rem;
 }
 .attempt-history {
-  padding: 0.5rem 0;
+  padding: 0.125rem 0;
 }
-.attempt-history-trigger > * {
-  margin-right: 0.75rem;
+.attempt-history-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.attempt-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background: var(--ui-warning);
+}
+.attempt-dot[data-tone='accepted'] {
+  background: var(--ui-success);
+}
+.attempt-dot[data-tone='rejected'] {
+  background: var(--ui-error);
+}
+.attempt-status {
+  font-size: var(--font-size-meta);
+  color: var(--ui-text-muted);
+}
+.attempt-status[data-tone='accepted'] {
+  color: var(--ui-success);
+}
+.attempt-status[data-tone='rejected'] {
+  color: var(--ui-error);
+}
+.attempt-status[data-tone='unconfirmed'] {
+  color: var(--ui-warning);
+}
+.attempt-lang {
+  padding: 0.0625rem 0.4375rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-xs);
+  background: var(--app-code-bg);
+  color: var(--ui-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+}
+.attempt-detail-panel {
+  margin-top: 0.45rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--ui-border-muted);
+}
+.attempt-timestamp {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
 }
 </style>

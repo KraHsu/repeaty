@@ -1542,6 +1542,13 @@ export const en = {
   判题结果: 'Judge result',
   '有未完成的同题练习时，查看往次代码会计为查看答案。':
     'Viewing past code counts as revealing the answer for unfinished practices of the same problem.',
+  总练习: 'Total practices',
+  通过率: 'Pass rate',
+  练习检查器: 'Practice inspector',
+  '选择左侧练习查看提交代码与判题详情。':
+    'Select a practice session to inspect submitted code and judge results.',
+  仍要查看代码: 'Reveal code anyway',
+  提交记录: 'Submissions',
   '{count} 次练习': '{count} practices',
   '没有符合筛选条件的练习。': 'No practices match these filters.',
   '还没有练习记录。提交题目后可在这里查看。':
