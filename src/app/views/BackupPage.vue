@@ -59,6 +59,10 @@ function bindUpload(instance: unknown) {
           <dt>{{ t('卡片') }}</dt>
           <dd>{{ library.cards.length }}</dd>
         </div>
+        <div>
+          <dt>{{ t('学习材料') }}</dt>
+          <dd>{{ library.sources.length }}</dd>
+        </div>
       </dl>
     </section>
     <component :is="WorkspaceBackupTools" v-if="WorkspaceBackupTools" />
@@ -71,8 +75,10 @@ function bindUpload(instance: unknown) {
     </div>
     <div class="backup-grid">
       <section class="backup-card">
-        <span class="stat-icon sage"><ArrowDownToLine :size="22" /></span>
-        <h2>{{ t('导出学习库') }}</h2>
+        <div class="backup-card-head">
+          <span class="stat-icon sage"><ArrowDownToLine :size="18" /></span>
+          <h2>{{ t('导出学习库') }}</h2>
+        </div>
         <p>{{ t('导出全部学习数据，包含卡组、卡片、复习记录、图片和音频。') }}</p>
         <p v-if="library.sources.length" class="form-note">
           {{
@@ -124,45 +130,50 @@ function bindUpload(instance: unknown) {
         </p>
       </section>
       <section class="backup-card">
-        <span class="stat-icon lavender"><ArrowUpFromLine :size="22" /></span>
-        <h2>{{ t('导入学习库') }}</h2>
+        <div class="backup-card-head">
+          <span class="stat-icon lavender"><ArrowUpFromLine :size="18" /></span>
+          <h2>{{ t('导入学习库') }}</h2>
+        </div>
         <p>{{ t('支持 .repeaty 备份包和旧版 JSON。检查完成并确认后才会替换当前数据。') }}</p>
         <div class="backup-meta">{{ t('.repeaty 最大 2 GB · 旧版 JSON 最大 100 MB') }}</div>
-        <input
-          :ref="bindUpload"
-          class="sr-only"
-          type="file"
-          accept=".repeaty,.zip,.json,application/zip,application/json"
-          :aria-label="t('导入备份文件')"
-          @change="importData"
-        /><UiButton
-          variant="secondary"
-          type="submit"
-          :disabled="busy || !!transfer"
-          @click="upload?.click()"
-        >
-          <ArrowUpFromLine :size="16" />{{ t('选择备份文件') }}
-        </UiButton>
+        <div class="backup-actions">
+          <input
+            :ref="bindUpload"
+            class="sr-only"
+            type="file"
+            accept=".repeaty,.zip,.json,application/zip,application/json"
+            :aria-label="t('导入备份文件')"
+            @change="importData"
+          /><UiButton
+            variant="secondary"
+            type="submit"
+            :disabled="busy || !!transfer"
+            @click="upload?.click()"
+          >
+            <ArrowUpFromLine :size="16" />{{ t('选择备份文件') }}
+          </UiButton>
+        </div>
       </section>
     </div>
-    <section class="storage-banner">
-      <BookOpen :size="24" />
-      <div>
+    <section class="storage-banner data-sample-row">
+      <BookOpen :size="20" />
+      <div class="data-sample-copy">
         <h2>{{ t('FSRS 与 Repeaty 入门') }}</h2>
         <p>
           {{
             t('通过 24 条笔记学习评分、复习和制卡。按当前界面语言添加一份，已有卡片和进度会保留。')
           }}
         </p>
-        <UiButton
-          variant="secondary"
-          type="submit"
-          :disabled="busy || !!transfer"
-          @click="run(workspace.addSample, '入门卡组已添加')"
-        >
-          {{ t('添加入门卡组') }}
-        </UiButton>
       </div>
+      <UiButton
+        variant="secondary"
+        type="submit"
+        class="data-sample-action"
+        :disabled="busy || !!transfer"
+        @click="run(workspace.addSample, '入门卡组已添加')"
+      >
+        {{ t('添加入门卡组') }}
+      </UiButton>
     </section>
     <section class="snapshot-section app-section-divider">
       <div class="section-heading">

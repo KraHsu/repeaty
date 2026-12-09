@@ -288,6 +288,12 @@ onUnmounted(cancel)
 .workspace-attachments {
   display: grid;
   gap: 1rem;
+  margin-top: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  background: var(--ui-bg);
+  box-shadow: var(--shadow-card);
 }
 .attachment-heading,
 .attachment-toolbar,
@@ -296,7 +302,7 @@ onUnmounted(cancel)
 .attachment-totals {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.625rem;
   flex-wrap: wrap;
 }
 .attachment-heading > div {
@@ -307,17 +313,39 @@ onUnmounted(cancel)
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  margin: 0 0 0.25rem;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-section);
+  font-weight: var(--font-weight-semibold);
 }
 .attachment-heading p,
 .attachment-hint,
 .attachment-table small {
-  color: var(--muted);
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-meta);
 }
 .attachment-totals {
-  gap: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.625rem;
+}
+.attachment-totals > span {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .attachment-totals strong {
-  margin-inline-start: 0.4rem;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
 }
 .attachment-search {
   flex: 1;
@@ -325,6 +353,8 @@ onUnmounted(cancel)
 }
 .attachment-table-wrap {
   overflow-x: auto;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
 }
 .attachment-table {
   width: 100%;
@@ -333,13 +363,18 @@ onUnmounted(cancel)
 }
 .attachment-table th,
 .attachment-table td {
-  padding: 0.8rem 0.6rem;
-  border-bottom: 1px solid var(--line);
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--ui-border-muted);
   vertical-align: top;
 }
+.attachment-table tbody tr:last-child td {
+  border-bottom: 0;
+}
 .attachment-table th {
-  font-weight: 500;
-  color: var(--muted);
+  background: var(--app-panel-mid);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text-muted);
 }
 .attachment-table td:first-child {
   width: 3rem;
@@ -347,21 +382,34 @@ onUnmounted(cancel)
 .attachment-table td:nth-child(2) {
   max-width: 24rem;
 }
+.attachment-table td:nth-child(3) {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
 .attachment-table code,
 .attachment-table small {
   display: block;
+  font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
+}
+.attachment-table code {
+  font-family: var(--font-mono);
+  color: var(--ui-text-muted);
 }
 .attachment-table strong {
   display: block;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
 .attachment-table small {
-  margin-top: 0.25rem;
+  margin-top: 0.2rem;
 }
 .attachment-pagination {
   justify-content: flex-end;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .attachment-pagination > span:first-child {
   margin-right: auto;
@@ -371,5 +419,10 @@ onUnmounted(cancel)
   overflow: auto;
   padding-left: 1.3rem;
   overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .workspace-attachments {
+    padding: 1rem;
+  }
 }
 </style>
