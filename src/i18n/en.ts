@@ -392,8 +392,12 @@ export const en = {
   '本轮材料已处理完，当前没有可复习卡片。':
     'You have finished this round of materials. No cards are due right now.',
   返回学习概览: 'Back to overview',
+  全库卡片与今日阅读材料交替学习:
+    'Interleave due cards from all decks with today’s reading materials',
   '按现有复习额度安排卡片，在其中穿插今天待阅读的材料。':
     'Use your current review limits and include materials ready to read today.',
+  '按现有复习额度安排全库各卡组卡片，在其中穿插今天待阅读的材料。':
+    'Schedule due cards across all decks using your current review limits, interleaved with materials ready to read today.',
   '每篇材料之间复习几张卡片？': 'How many cards between materials?',
   '其中一类处理完后继续另一类。结束或刷新页面后，下次重新开始一轮。':
     'Continue with the remaining type when one runs out. Ending or reloading starts a new round next time.',

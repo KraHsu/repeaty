@@ -13,7 +13,6 @@ import {
   Ellipsis,
   Layers,
   Plus,
-  Shuffle,
 } from '@lucide/vue'
 import { useApplication } from '../context'
 import '../../styles/review-deck.css'
@@ -118,11 +117,8 @@ function addToFocused() {
           <span class="b-mobile-hero-unit">{{ t('张') }} · {{ t('今日可学') }}</span>
         </div>
         <p class="b-mobile-hero-meta">
-          {{ focusedDueCount }} {{ t('待复习') }} · {{ focusedState.newReady }} {{ t('新卡')
-          }}<template v-if="readyReading.length">
-            · {{ t('待阅读 {count} 篇', { count: readyReading.length }) }}</template
-          >
-          · {{ t('今日已复习 {count} 次', { count: todayReviews.length }) }}
+          {{ focusedDueCount }} {{ t('待复习') }} · {{ focusedState.newReady }} {{ t('新卡') }} ·
+          {{ t('今日已复习 {count} 次', { count: todayReviews.length }) }}
         </p>
         <dl class="b-focus-counts" :aria-label="t('今日可学')">
           <div class="b-focus-count-due">
@@ -163,27 +159,6 @@ function addToFocused() {
           </UiButton>
         </div>
         <div class="b-focus-secondary-row">
-          <UiButton
-            variant="secondary"
-            class="b-mobile-chip"
-            :disabled="busy || (!due.length && !readyReading.length)"
-            @click="modal = 'mixed'"
-          >
-            <Shuffle :size="15" aria-hidden="true" />{{ t('混合学习') }}
-          </UiButton>
-          <UiButton
-            v-if="library.sources.length"
-            variant="secondary"
-            class="b-mobile-chip"
-            :disabled="busy"
-            @click="readyReading.length ? startReading() : navigate('sources')"
-          >
-            <BookOpen :size="15" aria-hidden="true" />{{
-              readyReading.length
-                ? t('待阅读 {count} 篇', { count: readyReading.length })
-                : t('今日阅读')
-            }}
-          </UiButton>
           <UiButton
             variant="ghost"
             class="b-browse-deck"
@@ -305,6 +280,7 @@ function addToFocused() {
             <UiButton
               variant="secondary"
               :disabled="busy || (!due.length && !readyReading.length)"
+              :title="t('全库卡片与今日阅读材料交替学习')"
               @click="modal = 'mixed'"
               >{{ t('开始混合学习') }}</UiButton
             >
