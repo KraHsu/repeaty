@@ -221,3 +221,68 @@ it('auto-drills into a requested focusCategory on mobile and filters categories 
   expect(host.querySelector('[data-category-key="study.review"]')).not.toBeNull()
   expect(host.querySelector('[data-category-key="general.appearance"]')).toBeNull()
 })
+
+it('preserves the active category detail when resizing from desktop to mobile viewport', async () => {
+  let mobile = false
+  const listeners = new Map<string, Set<(event: MediaQueryListEvent) => void>>()
+  const lists = new Map<string, { matches: boolean; media: string }>()
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => {
+      const state = {
+        matches: query.includes('max-width: 720px') ? mobile : !mobile,
+        media: query,
+      }
+      lists.set(query, state)
+      const queryListeners = listeners.get(query) ?? new Set()
+      listeners.set(query, queryListeners)
+      return {
+        get matches() {
+          return state.matches
+        },
+        media: query,
+        onchange: null,
+        addListener: vi.fn((fn: (event: MediaQueryListEvent) => void) => queryListeners.add(fn)),
+        removeListener: vi.fn((fn: (event: MediaQueryListEvent) => void) =>
+          queryListeners.delete(fn),
+        ),
+        addEventListener: vi.fn((event: string, fn: (event: MediaQueryListEvent) => void) => {
+          if (event === 'change') queryListeners.add(fn)
+        }),
+        removeEventListener: vi.fn((event: string, fn: (event: MediaQueryListEvent) => void) => {
+          if (event === 'change') queryListeners.delete(fn)
+        }),
+        dispatchEvent: vi.fn(),
+      }
+    }),
+  })
+  function resizeTo(nextMobile: boolean) {
+    mobile = nextMobile
+    for (const [query, state] of lists) {
+      state.matches = query.includes('max-width: 720px') ? mobile : !mobile
+      const event = { matches: state.matches, media: query } as MediaQueryListEvent
+      for (const listener of listeners.get(query) ?? []) listener(event)
+    }
+  }
+
+  mount()
+  await nextTick()
+  expect(host.querySelector('[role=tree]')).not.toBeNull()
+  category('general.appearance').click()
+  await nextTick()
+  expect(category('general.appearance').getAttribute('aria-selected')).toBe('true')
+
+  resizeTo(true)
+  await nextTick()
+  await nextTick()
+  expect(host.querySelector('[role=tree]')).toBeNull()
+  expect(host.querySelector('.settings-mobile-detail')).not.toBeNull()
+  expect(host.querySelector('.settings-mobile-root')).toBeNull()
+  expect(host.querySelector<HTMLInputElement>('.settings-panel input')?.value).toBe('app')
+
+  host.querySelector<HTMLButtonElement>('.settings-mobile-back')!.click()
+  await nextTick()
+  expect(host.querySelector('.settings-mobile-root')).not.toBeNull()
+  expect(host.querySelector('.settings-mobile-detail')).toBeNull()
+})

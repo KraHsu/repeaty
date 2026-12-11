@@ -1549,7 +1549,7 @@ function runMobileAction(action: () => unknown) {
       </UiButton>
     </template>
     <MaterialSections
-      v-if="collection && !session && !inRound"
+      v-if="collection && !session && !inRound && !mobileReaderActive"
       :model-value="section"
       :inbox-count="inboxCount"
       :connections="!!$slots.connections"
@@ -4054,6 +4054,13 @@ function runMobileAction(action: () => unknown) {
   .sources-page.source-mobile-list-active .source-item-reading {
     display: none;
   }
+  .sources-page.source-mobile-list-active .source-list-switch :deep(button.ui-button),
+  .sources-page.source-mobile-list-active .source-queue-filters :deep(button.ui-button),
+  .sources-page.source-mobile-list-active .source-tools :deep(button.ui-button),
+  .sources-page.source-mobile-list-active .source-list-pages :deep(button.ui-button) {
+    min-height: var(--touch-min, 44px);
+    white-space: nowrap;
+  }
   .sources-page.source-mobile-reader-active {
     padding-top: 0;
     padding-bottom: calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 48px);
@@ -4084,6 +4091,9 @@ function runMobileAction(action: () => unknown) {
     overflow: visible;
     font-size: var(--font-size-reading, 1.0625rem);
     line-height: var(--line-height-reading, 1.75);
+  }
+  .sources-page.source-mobile-reader-active :deep(.source-markdown-preview blockquote) {
+    border-left-width: 1px;
   }
   .sources-page.source-mobile-reader-active :deep(.source-text) {
     font-size: var(--font-size-reading, 1.0625rem);

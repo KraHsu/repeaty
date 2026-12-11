@@ -257,10 +257,14 @@ watch(navigation, (items) => {
     mobileDetailOpen.value = false
   }
 })
-watch(isMobile, (mobile) => {
+watch(isMobile, (mobile, wasMobile) => {
   if (!mobile) {
     mobileDetailOpen.value = false
     mobileSearch.value = ''
+    return
+  }
+  if (wasMobile === false && active.value) {
+    mobileDetailOpen.value = true
   }
 })
 watch(

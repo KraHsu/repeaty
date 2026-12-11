@@ -757,6 +757,15 @@
   min-height: 48px;
   padding: 0.75rem 1rem;
 }
+.settings-page .settings-mobile-detail summary {
+  min-height: var(--touch-min, 44px);
+  padding-block: 0.75rem;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+.settings-page .settings-mobile-detail button.ui-button {
+  min-height: var(--touch-min, 44px);
+}
 .plugin-directory-chev {
   margin-left: auto;
   flex-shrink: 0;
@@ -798,7 +807,17 @@
     padding-bottom: calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 28px);
   }
   .app-layout:not(.desktop-window) .plugins-page .app-page-header__actions > .ui-button {
-    min-height: 44px;
+    min-height: var(--touch-min, 44px);
+  }
+  .app-layout:not(.desktop-window) .settings-page summary,
+  .app-layout:not(.desktop-window) .plugins-page summary {
+    min-height: var(--touch-min, 44px);
+    padding-block: 0.75rem;
+    line-height: 1.4;
+    box-sizing: border-box;
+  }
+  .app-layout:not(.desktop-window) .plugin-mobile-detail-active .plugin-readme-trigger {
+    min-height: var(--touch-min, 44px);
   }
   .app-layout:not(.desktop-window) .plugins-page.plugin-mobile-list-active .plugin-workbench,
   .app-layout:not(.desktop-window) .settings-plugins.plugin-mobile-list-active .plugin-workbench {
@@ -876,6 +895,13 @@
   .settings-mobile-stack select,
   .plugin-mobile-list-active input {
     font-size: max(16px, 1em);
+  }
+  .settings-page summary,
+  .plugins-page summary {
+    min-height: var(--touch-min, 44px);
+    padding-block: 0.75rem;
+    line-height: 1.4;
+    box-sizing: border-box;
   }
 }
 @media (prefers-reduced-motion: reduce) {
