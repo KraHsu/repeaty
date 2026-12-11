@@ -1,0 +1,366 @@
+import 'fake-indexeddb/auto'
+import { describe, expect, it } from 'vitest'
+import { createRepository } from '../core/storage'
+import { emptyLibrary, saveNote, type Deck, type MediaUpload } from '../core/model'
+import { createBrowserDeviceSync } from './device-sync'
+import { CHUNK_SIZE, PROTOCOL_VERSION } from './sync-crypto'
+
+function createInMemoryRelay(accessToken = 'relay-secret-token') {
+  const groups = new Map<
+    string,
+    {
+      auth: string
+      events: { deviceId: string; sequence: number; nonce: string; ciphertext: string }[]
+      objects: Map<
+        string,
+        {
+          metaNonce: string
+          metaCiphertext: string
+          complete: boolean
+          chunks: Map<number, { offset: number; nonce: string; ciphertext: string }>
+        }
+      >
+    }
+  >()
+
+  function receivedClock(events: { deviceId: string; sequence: number }[]) {
+    const byDevice = new Map<string, number[]>()
+    for (const ev of events) {
+      const list = byDevice.get(ev.deviceId) ?? []
+      list.push(ev.sequence)
+      byDevice.set(ev.deviceId, list)
+    }
+    const clock: Record<string, number> = {}
+    for (const [dev, seqs] of byDevice) {
+      seqs.sort((a, b) => a - b)
+      let c = 0
+      for (const s of seqs) if (s === c + 1) c = s
+      if (c > 0) clock[dev] = c
+    }
+    return clock
+  }
+
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input))
+    const headers = new Headers(init?.headers)
+    if (headers.get('X-Repeaty-Protocol') !== String(PROTOCOL_VERSION)) {
+      return new Response(JSON.stringify({ error: 'bad_protocol' }), { status: 400 })
+    }
+    if (accessToken && headers.get('Authorization') !== `Bearer ${accessToken}`) {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
+    }
+    if (url.pathname === '/v1/health') {
+      return new Response(JSON.stringify({ protocol: PROTOCOL_VERSION, status: 'ok' }), {
+        status: 200,
+      })
+    }
+    const match = url.pathname.match(/^\/v1\/groups\/([^/]+)(\/.*)$/)
+    if (!match) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+    const groupId = decodeURIComponent(match[1]!)
+    const rest = match[2]!
+    const auth = headers.get('X-Repeaty-Group-Auth') ?? ''
+    let group = groups.get(groupId)
+    if (!group) {
+      group = { auth, events: [], objects: new Map() }
+      groups.set(groupId, group)
+    } else if (group.auth !== auth) {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
+    }
+
+    if (rest === '/status' && init?.method === 'GET') {
+      return new Response(
+        JSON.stringify({
+          protocol: PROTOCOL_VERSION,
+          groupId,
+          receivedClock: receivedClock(group.events),
+        }),
+        { status: 200 },
+      )
+    }
+    if (rest === '/events' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as {
+        events: { deviceId: string; sequence: number; nonce: string; ciphertext: string }[]
+      }
+      for (const ev of body.events) {
+        const existing = group.events.find(
+          (item) => item.deviceId === ev.deviceId && item.sequence === ev.sequence,
+        )
+        if (existing) {
+          if (existing.nonce !== ev.nonce || existing.ciphertext !== ev.ciphertext) {
+            return new Response(JSON.stringify({ error: 'equivocation' }), { status: 409 })
+          }
+        } else {
+          group.events.push(ev)
+        }
+      }
+      return new Response(JSON.stringify({ receivedClock: receivedClock(group.events) }), {
+        status: 200,
+      })
+    }
+    if (rest === '/events/pull' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as {
+        clock: Record<string, number>
+        limit: number
+      }
+      const events = group.events
+        .filter((ev) => ev.sequence > (body.clock[ev.deviceId] ?? 0))
+        .sort((a, b) => a.deviceId.localeCompare(b.deviceId) || a.sequence - b.sequence)
+        .slice(0, body.limit)
+      return new Response(JSON.stringify({ events }), { status: 200 })
+    }
+    if (rest === '/objects' && init?.method === 'GET') {
+      const objects = [...group.objects.entries()].map(([objectKey, obj]) => ({
+        objectKey,
+        metaNonce: obj.metaNonce,
+        metaCiphertext: obj.metaCiphertext,
+        complete: obj.complete,
+      }))
+      return new Response(JSON.stringify({ chunkSize: CHUNK_SIZE, objects }), { status: 200 })
+    }
+    const initMatch = rest.match(/^\/objects\/([^/]+)\/init$/)
+    if (initMatch && init?.method === 'POST') {
+      const key = decodeURIComponent(initMatch[1]!)
+      const body = JSON.parse(String(init.body)) as { metaNonce: string; metaCiphertext: string }
+      let obj = group.objects.get(key)
+      if (!obj) {
+        obj = {
+          metaNonce: body.metaNonce,
+          metaCiphertext: body.metaCiphertext,
+          complete: false,
+          chunks: new Map(),
+        }
+        group.objects.set(key, obj)
+      }
+      return new Response(
+        JSON.stringify({
+          complete: obj.complete,
+          received: [...obj.chunks.keys()].map((offset) => offset / CHUNK_SIZE),
+          chunkSize: CHUNK_SIZE,
+        }),
+        { status: 200 },
+      )
+    }
+    const chunkMatch = rest.match(/^\/objects\/([^/]+)\/chunks\/(\d+)$/)
+    if (chunkMatch) {
+      const key = decodeURIComponent(chunkMatch[1]!)
+      const offset = Number(chunkMatch[2]!)
+      const obj = group.objects.get(key)
+      if (!obj) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          offset: number
+          nonce: string
+          ciphertext: string
+        }
+        obj.chunks.set(offset, body)
+        return new Response(
+          JSON.stringify({
+            complete: obj.complete,
+            received: [...obj.chunks.keys()].map((off) => off / CHUNK_SIZE),
+            chunkSize: CHUNK_SIZE,
+          }),
+          { status: 200 },
+        )
+      }
+      if (init?.method === 'GET') {
+        const chunk = obj.chunks.get(offset)
+        if (!chunk) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+        return new Response(JSON.stringify(chunk), { status: 200 })
+      }
+    }
+    const finishMatch = rest.match(/^\/objects\/([^/]+)\/finish$/)
+    if (finishMatch && init?.method === 'POST') {
+      const key = decodeURIComponent(finishMatch[1]!)
+      const obj = group.objects.get(key)
+      if (!obj) return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+      obj.complete = true
+      return new Response(JSON.stringify({ complete: true }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+  }
+
+  return { fetchImpl: fetchImpl as unknown as typeof fetch, groups }
+}
+
+describe('browser E2EE device sync end-to-end', () => {
+  it('syncs notes, media blobs, and bidirectional incremental edits between two IndexedDB repositories through an encrypted relay', async () => {
+    const relay = createInMemoryRelay('tok-private-123')
+    const repoA = createRepository(`sync-a-${crypto.randomUUID()}`, undefined, {
+      compactHistory: true,
+    })
+    const repoB = createRepository(`sync-b-${crypto.randomUUID()}`, undefined, {
+      compactHistory: true,
+    })
+
+    let snapA = await repoA.load()
+    let snapB = await repoB.load()
+
+    // Populate repo A with a deck, a note, and a PNG image attachment
+    const deck: Deck = {
+      id: 'deck-sync-1',
+      name: '跨端同步测试',
+      description: '',
+      color: 'sage',
+      newLimit: 20,
+      reviewLimit: 200,
+      burySiblings: true,
+      leechThreshold: 8,
+      desiredRetention: 0.9,
+      createdAt: '2026-12-11T00:00:00.000Z',
+    }
+    const imageBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6])
+    const upload: MediaUpload = {
+      meta: {
+        id: 'media-sync-1',
+        name: 'diagram.png',
+        type: 'image/png',
+        size: imageBytes.byteLength,
+        createdAt: '2026-12-11T00:00:00.000Z',
+      },
+      blob: new Blob([imageBytes], { type: 'image/png' }),
+    }
+    const libWithNote = saveNote(
+      { ...emptyLibrary(), decks: [deck], media: [upload.meta] },
+      {
+        deckId: deck.id,
+        type: 'basic',
+        format: 'markdown',
+        front: '端到端加密问题',
+        back: '',
+        tags: ['sync'],
+        frontMedia: [],
+        backMedia: [upload.meta.id],
+      },
+    )
+    snapA = await repoA.save(libWithNote, snapA.revision, { assets: [upload] })
+
+    const syncA = await createBrowserDeviceSync(
+      {
+        scope: repoA.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async (_scope, rev, next, opts) => {
+          snapA = await repoA.save(next, rev, { retired: opts.retired, sync: opts.sync })
+        },
+      },
+      repoA,
+      relay.fetchImpl,
+    )
+    const syncB = await createBrowserDeviceSync(
+      {
+        scope: repoB.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async (_scope, rev, next, opts) => {
+          snapB = await repoB.save(next, rev, { retired: opts.retired, sync: opts.sync })
+        },
+      },
+      repoB,
+      relay.fetchImpl,
+    )
+
+    // Device A configures relay, checks health, starts sync group, generates v2 invite, and pushes
+    await syncA.run({
+      type: 'configure',
+      relayUrl: 'https://repeaty.krahsu.top',
+      accessToken: 'tok-private-123',
+    })
+    await syncA.run({ type: 'check' })
+    expect(syncA.state.value.error).toBeNull()
+    await syncA.run({ type: 'start' })
+    await syncA.run({ type: 'invite' })
+    const inviteJson = syncA.state.value.invite
+    expect(inviteJson).toBeTruthy()
+    await syncA.run({ type: 'exchange' })
+    expect(syncA.state.value.error).toBeNull()
+
+    // Ensure relay only holds opaque ciphertexts (no plaintext leak)
+    const relayDump = JSON.stringify([...relay.groups.values()])
+    expect(relayDump).not.toContain('端到端加密问题')
+    expect(relayDump).not.toContain('diagram.png')
+
+    // Device B joins via invite, exchanges, previews, and applies
+    await syncB.run({ type: 'join', invite: inviteJson! })
+    await syncB.run({ type: 'exchange' })
+    expect(syncB.state.value.pending).toBeGreaterThan(0)
+    await syncB.run({ type: 'preview' })
+    expect(syncB.state.value.conflicts).toHaveLength(0)
+    expect(syncB.state.value.preview).toBeTruthy()
+    await syncB.run({ type: 'apply' })
+    expect(syncB.state.value.error).toBeNull()
+    expect(snapB.library.notes).toHaveLength(1)
+    expect(snapB.library.notes[0]!.front).toBe('端到端加密问题')
+    const syncedBlob = await repoB.getMedia('media-sync-1')
+    expect(syncedBlob).toBeTruthy()
+    expect(new Uint8Array(await syncedBlob!.arrayBuffer())).toEqual(imageBytes)
+
+    // Device B edits the note locally -> syncs back to Device A
+    const editedOnB = saveNote(
+      snapB.library,
+      { ...snapB.library.notes[0]!, back: '来自浏览器的补充答案' },
+      snapB.library.notes[0]!.id,
+    )
+    snapB = await repoB.save(editedOnB, snapB.revision)
+    await syncB.run({ type: 'exchange' })
+
+    await syncA.run({ type: 'exchange' })
+    await syncA.run({ type: 'preview' })
+    await syncA.run({ type: 'apply' })
+    expect(snapA.library.notes[0]!.back).toBe('来自浏览器的补充答案')
+
+    // Concurrent conflicting edits on A and B -> conflict detected, resolved with 'theirs', synced back
+    snapA = await repoA.save(
+      saveNote(
+        snapA.library,
+        { ...snapA.library.notes[0]!, front: 'A 端修改' },
+        snapA.library.notes[0]!.id,
+      ),
+      snapA.revision,
+    )
+    snapB = await repoB.save(
+      saveNote(
+        snapB.library,
+        { ...snapB.library.notes[0]!, front: 'B 端修改' },
+        snapB.library.notes[0]!.id,
+      ),
+      snapB.revision,
+    )
+    await syncA.run({ type: 'exchange' })
+    await syncB.run({ type: 'exchange' })
+    await syncB.run({ type: 'preview' })
+    expect(syncB.state.value.conflicts.length).toBeGreaterThan(0)
+    const conflictId = syncB.state.value.conflicts[0]!.id
+    await syncB.run({ type: 'resolve', id: conflictId, choice: 'remote' })
+    await syncB.run({ type: 'apply' })
+    expect(snapB.library.notes[0]!.front).toBe('A 端修改')
+
+    // Leaving sync preserves local data and clears group binding
+    await syncB.run({ type: 'leave' })
+    expect(syncB.state.value.groupId).toBeNull()
+    expect(syncB.state.value.enabled).toBe(false)
+    expect((await repoB.load()).library.notes).toHaveLength(1)
+
+    await syncA.dispose()
+    await syncB.dispose()
+    await repoA.close()
+    await repoB.close()
+  })
+
+  it('stays strictly unavailable when scope belongs to a read-only local workspace trial', async () => {
+    const repo = createRepository(`sync-ro-${crypto.randomUUID()}`)
+    const controller = await createBrowserDeviceSync(
+      {
+        scope: 'local:web-workspace:1234',
+        current: () => true,
+        blockedReason: () => null,
+        apply: async () => {},
+      },
+      repo,
+    )
+    expect(controller.state.value.available).toBe(false)
+    await controller.refresh()
+    expect(controller.state.value.available).toBe(false)
+    await controller.dispose()
+    await repo.close()
+  })
+})
