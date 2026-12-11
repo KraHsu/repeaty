@@ -431,3 +431,59 @@ it.each([4, 5, 18])(
     await repo.close()
   },
 )
+
+it('allocates a single sync device identity atomically across concurrent callers', async () => {
+  const name = `sync-identity-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  await repo.load()
+  const first = 'a'.repeat(64)
+  const second = 'b'.repeat(64)
+  const third = 'c'.repeat(64)
+  const [id1, id2, id3] = await Promise.all([
+    repo.ensureSyncIdentity(() => first),
+    repo.ensureSyncIdentity(() => second),
+    repo.ensureSyncIdentity(() => third),
+  ])
+  expect(id1).toBe(first)
+  expect(id2).toBe(first)
+  expect(id3).toBe(first)
+  expect(await repo.readSyncConfig<{ id: string }>('identity')).toEqual({ id: first })
+  await repo.close()
+})
+
+it('rejects objects/write and objects/finish after leave without leaving orphaned sync chunks or blobs (R8)', async () => {
+  const name = `sync-tx-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  await repo.load()
+  const groupId = '11111111-2222-4333-8444-555555555555'
+  const deviceId = 'a'.repeat(64)
+  await repo.syncRequest('start', { groupId, deviceId })
+
+  const bytes = new TextEncoder().encode('hello-sync-chunk')
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const hash = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const data = btoa(String.fromCharCode(...bytes))
+  const object = {
+    kind: 'media',
+    id: 'media-tx-1',
+    mime: 'text/plain',
+    hash,
+    size: bytes.byteLength,
+  }
+
+  // Write chunk while active, then leave sync before finish.
+  await repo.syncRequest('objects/write', { object, offset: 0, data, chunkHash: hash })
+  await repo.syncRequest('leave')
+
+  // Writing or finishing after leave must fail cleanly without creating orphaned rows.
+  await expect(
+    repo.syncRequest('objects/write', { object, offset: 0, data, chunkHash: hash }),
+  ).rejects.toThrow('sync-not-enabled')
+  await expect(repo.syncRequest('objects/finish', { object })).rejects.toThrow()
+
+  const db = await openDB(name)
+  expect(await db.getAll('syncChunks')).toHaveLength(0)
+  expect(await db.getAll('syncMediaBlobs')).toHaveLength(0)
+  db.close()
+  await repo.close()
+})

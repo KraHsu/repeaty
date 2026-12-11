@@ -240,6 +240,7 @@ it('translates an already visible backup error and legacy snapshot labels withou
   )
   button('Data & backups').click()
   await nextTick()
+  await vi.waitFor(() => expect(button('Choose backup file').disabled).toBe(false))
   const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!
   Object.defineProperty(fileInput, 'files', {
     value: [new File(['{'], 'invalid.json', { type: 'application/json' })],

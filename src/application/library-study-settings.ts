@@ -114,47 +114,59 @@ export function createStudySettingsCommands(context: LibraryContext) {
       )
     },
     async beginStudyStatistics(expectedScope: string, now = new Date()) {
-      await context.savingDone
-      current(expectedScope)
-      if (studySettings(library.value).statisticsSince) return
-      await commit(
-        (base) => {
+      const stale = () => new Error('stale-workspace-session')
+      await context.withExclusive(
+        async ({ commit }) => {
           current(expectedScope)
-          if (studySettings(base).statisticsSince) return base
-          return {
-            ...base,
-            studySettings: [{ ...studySettings(base), statisticsSince: now.toISOString() }],
-          }
+          if (studySettings(library.value).statisticsSince) return
+          await commit(
+            (base) => {
+              current(expectedScope)
+              if (studySettings(base).statisticsSince) return base
+              return {
+                ...base,
+                studySettings: [{ ...studySettings(base), statisticsSince: now.toISOString() }],
+              }
+            },
+            { undoLabel: false, backgroundMetadata: true },
+          )
         },
-        { undoLabel: false, backgroundMetadata: true },
+        { queue: true, staleError: stale },
       )
     },
     async recordStudyActivity(input: StudyActivity[], expectedScope: string) {
-      await context.savingDone
-      current(expectedScope)
+      const stale = () => new Error('stale-workspace-session')
       if (input.length > 100) throw new Error('activity-batch-too-large')
       const rows = input.map((entry) => studyActivitySchema.parse(entry))
-      await commit(
-        (base) => {
+      await context.withExclusive(
+        async ({ commit }) => {
           current(expectedScope)
-          const updates = new Map(rows.map((entry) => [entry.id, entry]))
-          const existing = new Set(base.studyActivity.map((entry) => entry.id))
-          const studyActivity = base.studyActivity.map((entry) => {
-            const next = updates.get(entry.id)
-            if (!next) return entry
-            if (
-              next.kind !== entry.kind ||
-              next.studyDay !== entry.studyDay ||
-              next.startedAt !== entry.startedAt
-            )
-              throw new Error('activity-identity-conflict')
-            return next.activeMs >= entry.activeMs && next.endedAt >= entry.endedAt ? next : entry
-          })
-          studyActivity.push(...rows.filter((entry) => !existing.has(entry.id)))
-          if (studyActivity.length > 500_000) throw new Error('activity-limit')
-          return { ...base, studyActivity }
+          await commit(
+            (base) => {
+              current(expectedScope)
+              const updates = new Map(rows.map((entry) => [entry.id, entry]))
+              const existing = new Set(base.studyActivity.map((entry) => entry.id))
+              const studyActivity = base.studyActivity.map((entry) => {
+                const next = updates.get(entry.id)
+                if (!next) return entry
+                if (
+                  next.kind !== entry.kind ||
+                  next.studyDay !== entry.studyDay ||
+                  next.startedAt !== entry.startedAt
+                )
+                  throw new Error('activity-identity-conflict')
+                return next.activeMs >= entry.activeMs && next.endedAt >= entry.endedAt
+                  ? next
+                  : entry
+              })
+              studyActivity.push(...rows.filter((entry) => !existing.has(entry.id)))
+              if (studyActivity.length > 500_000) throw new Error('activity-limit')
+              return { ...base, studyActivity }
+            },
+            { undoLabel: false, backgroundMetadata: true },
+          )
         },
-        { undoLabel: false, backgroundMetadata: true },
+        { queue: true, staleError: stale },
       )
     },
     studyApi(owner: StudyPluginIdentity, environment: StudyEnvironment): StudyHostApi {

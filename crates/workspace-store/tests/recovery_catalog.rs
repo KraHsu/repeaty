@@ -358,3 +358,63 @@ fn utc_buckets_are_identical_for_beijing_timestamps_across_month_and_iso_week_bo
         HashSet::from([0, 1, 2])
     );
 }
+
+#[test]
+fn split_phase_off_lock_backup_verifies_and_prunes_while_sessions_remains_usable() {
+    let f = Fixture::new();
+    f.catalog.target(&f.id, &f.library, 1, None).unwrap();
+    f.catalog
+        .set_policy(
+            &f.id,
+            Policy {
+                enabled: true,
+                hourly: 0,
+                daily: 0,
+                weekly: 0,
+                monthly: 0,
+                ..Policy::default()
+            },
+        )
+        .unwrap();
+    let cancel = AtomicBool::new(false);
+    // Create an older archive that should be pruned by the second run.
+    let first = f
+        .catalog
+        .run(&f.sessions, &f.token, &f.id, false, &cancel)
+        .unwrap();
+    let older = first[0].backup.as_ref().unwrap();
+    retime_archive(
+        &older.archive_path,
+        Utc::now() - chrono::Duration::days(1),
+        false,
+    );
+
+    // Phase 1: plan & record attempt off-lock.
+    let plan_catalog = Catalog::open(&f.state).unwrap();
+    let (policy, targets, now) = plan_catalog.due_targets(&f.id, false).unwrap();
+    assert_eq!(targets.len(), 1);
+    plan_catalog
+        .record_attempt(&f.id, &targets[0], now)
+        .unwrap();
+    let prepared = Catalog::prepare_target(&f.id, &targets[0], &policy, now).unwrap();
+
+    // Phase 2: brief Sessions lock for snapshot write only.
+    let created = f
+        .sessions
+        .backup_with_cancel(&f.token, &prepared.output, &cancel)
+        .unwrap();
+
+    // Phase 3: Sessions is free (can read status concurrently) while finalize_target verifies & prunes.
+    let status = f.sessions.status().unwrap();
+    assert_eq!(status["active"]["token"].as_str(), Some(f.token.as_str()));
+    let finalize_catalog = Catalog::open(&f.state).unwrap();
+    let result = finalize_catalog.finalize_target(&f.id, &prepared, &created, &cancel);
+    assert!(result.error.is_none());
+    assert!(result.backup.as_ref().unwrap().verified);
+    assert_eq!(result.pruned, 1);
+    assert!(!PathBuf::from(&older.archive_path).exists());
+
+    // Automatic schedule now respects the recorded `succeeded` timestamp.
+    let (_, due_after, _) = plan_catalog.due_targets(&f.id, true).unwrap();
+    assert!(due_after.is_empty());
+}

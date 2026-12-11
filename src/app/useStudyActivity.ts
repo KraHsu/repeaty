@@ -8,12 +8,14 @@ import { createStudyActivityRecorder } from '../application/study-activity'
 export function useStudyActivity(
   workspace: ReturnType<typeof useLibrary>,
   kind: Readonly<Ref<StudyActivity['kind']>>,
+  options?: { paused?: Readonly<Ref<boolean>> },
 ) {
   const recorder = createStudyActivityRecorder()
   const listeners = new Set<() => void>()
   const subscriptions = new Set<() => void>()
   let pending: Promise<void> | undefined
   let disposed = false
+  let deferredFlush = false
   let activityKey = ''
   let sampledScope = ''
   function sample(interacted = false) {
@@ -47,6 +49,7 @@ export function useStudyActivity(
     if (workspace.scope.value === expectedScope) recorder.acknowledge(rows)
   }
   function flush() {
+    deferredFlush = false
     if (!disposed) sample()
     const expectedScope = sampledScope
     if (!expectedScope) return pending ?? Promise.resolve()
@@ -63,9 +66,17 @@ export function useStudyActivity(
     pending = result
     return result
   }
+  function autoFlush() {
+    if (disposed) return
+    if (options?.paused?.value) {
+      deferredFlush = true
+      return
+    }
+    void flush().catch(() => {})
+  }
   const tick = useIntervalFn(() => sample(), 1000)
   const timer = useIntervalFn(() => {
-    void flush().catch(() => {})
+    autoFlush()
   }, 30_000)
   const stops = [
     useEventListener(
@@ -74,23 +85,28 @@ export function useStudyActivity(
       () => sample(true),
       { passive: true },
     ),
-    useEventListener(window, ['focus', 'blur'], () => {
+    useEventListener(window, 'focus', () => {
       sample()
-      void flush().catch(() => {})
+    }),
+    useEventListener(window, 'blur', () => {
+      sample()
+      autoFlush()
     }),
     useEventListener(document, 'visibilitychange', () => {
       sample()
-      void flush().catch(() => {})
+      if (document.visibilityState === 'hidden') autoFlush()
     }),
     watch(
-      [workspace.scope, workspace.ready, workspace.busy],
+      [workspace.scope, workspace.ready, workspace.busy, () => options?.paused?.value ?? false],
       () => {
         sample()
         if (
+          !disposed &&
           workspace.ready.value &&
           !workspace.busy.value &&
           !pending &&
-          !studySettings(workspace.library.value).statisticsSince
+          !options?.paused?.value &&
+          (deferredFlush || !studySettings(workspace.library.value).statisticsSince)
         )
           void flush().catch(() => {})
       },

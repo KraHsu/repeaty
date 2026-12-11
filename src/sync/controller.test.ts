@@ -685,3 +685,58 @@ it('invalidates in-flight replies on cancellation and disposes native resources 
   expect(test.request.mock.calls.filter(([method]) => method === 'deactivate')).toHaveLength(1)
   expect(test.controller.state.value.available).toBe(false)
 })
+
+it('drains a cancelled in-flight task and an active refresh before executing the next command (R8)', async () => {
+  const test = harness()
+  const original = test.request.getMockImplementation()!
+  const calls: string[] = []
+  let finishFirstStatus!: (value: unknown) => void
+  let finishRefreshStatus!: (value: unknown) => void
+  let statusCall = 0
+  test.request.mockImplementation((method, payload) => {
+    calls.push(method)
+    if (method === 'status') {
+      statusCall += 1
+      if (statusCall === 1) {
+        return new Promise((resolve) => {
+          finishFirstStatus = resolve
+        })
+      }
+      if (statusCall === 2) {
+        return new Promise((resolve) => {
+          finishRefreshStatus = resolve
+        })
+      }
+    }
+    return original(method, payload)
+  })
+
+  // 1. Start a command, cancel it while still pending, and immediately invoke the next command.
+  const first = test.controller.run({ type: 'refresh' })
+  await test.controller.run({ type: 'cancel' })
+  const second = test.controller.run({ type: 'pause' })
+  await Promise.resolve()
+  // `pause` must not execute until the cancelled task finishes unwinding.
+  expect(calls.includes('pause')).toBe(false)
+
+  finishFirstStatus({
+    transport: test.transport,
+    journal: { groupId: null, clock: {}, pending: 0 },
+  })
+  await first
+  await second
+  expect(calls.includes('pause')).toBe(true)
+
+  // 2. Start a background refresh(), then invoke `resume` while refresh() is still awaiting status.
+  const background = test.controller.refresh()
+  const next = test.controller.run({ type: 'resume' })
+  await Promise.resolve()
+  expect(calls.includes('resume')).toBe(false)
+
+  finishRefreshStatus({
+    transport: test.transport,
+    journal: { groupId: null, clock: {}, pending: 0 },
+  })
+  await Promise.all([background, next])
+  expect(calls.includes('resume')).toBe(true)
+})

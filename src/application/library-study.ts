@@ -41,7 +41,7 @@ export function createStudyCommands(context: LibraryContext) {
           })
           return { ...base, studyEvents: [...base.studyEvents, event] }
         },
-        { undoLabel: false, backgroundMetadata: true },
+        { undoLabel: false, backgroundMetadata: true, queue: true },
       )
     },
     undoPlainPractice(id: string, expectedScope: string) {
@@ -56,7 +56,7 @@ export function createStudyCommands(context: LibraryContext) {
             ),
           }
         },
-        { undoLabel: false, backgroundMetadata: true },
+        { undoLabel: false, backgroundMetadata: true, queue: true },
       )
     },
     changeCards(ids: Set<string>, action: CardAction) {
@@ -73,36 +73,43 @@ export function createStudyCommands(context: LibraryContext) {
       })
     },
     async recordAttempt(practice: Practice, attempt: Attempt, expectedScope: string) {
-      if (expectedScope !== context.scope.value || !expectedScope)
-        throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
-      await context.savingDone
-      if (expectedScope !== context.scope.value)
-        throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
-      const previous = context.library.value.attempts.find((entry) => entry.id === attempt.id)
-      const expectedRevision = context.revision
-      const full =
-        previous && !hasAttemptBody(previous) ? await context.getAttempt(previous.id) : undefined
-      if (expectedScope !== context.scope.value || (full && expectedRevision !== context.revision))
-        throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
-      await context.commit(
-        (current) => {
-          if (full) {
-            const prior = current.attempts.find((entry) => entry.id === full.id)
-            if (!prior || !sameAttemptSummary(prior, full))
-              throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
-          }
-          return recordAttempt(
-            full
-              ? {
-                  ...current,
-                  attempts: current.attempts.map((entry) => (entry.id === full.id ? full : entry)),
-                }
-              : current,
-            practice,
-            attempt,
+      const stale = () => new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
+      if (expectedScope !== context.scope.value || !expectedScope) throw stale()
+      await context.withExclusive(
+        async ({ commit, getAttempt }) => {
+          if (expectedScope !== context.scope.value) throw stale()
+          const previous = context.library.value.attempts.find((entry) => entry.id === attempt.id)
+          const expectedRevision = context.revision
+          const full =
+            previous && !hasAttemptBody(previous) ? await getAttempt(previous.id) : undefined
+          if (
+            expectedScope !== context.scope.value ||
+            (full && expectedRevision !== context.revision)
+          )
+            throw stale()
+          await commit(
+            (current) => {
+              if (full) {
+                const prior = current.attempts.find((entry) => entry.id === full.id)
+                if (!prior || !sameAttemptSummary(prior, full)) throw stale()
+              }
+              return recordAttempt(
+                full
+                  ? {
+                      ...current,
+                      attempts: current.attempts.map((entry) =>
+                        entry.id === full.id ? full : entry,
+                      ),
+                    }
+                  : current,
+                practice,
+                attempt,
+              )
+            },
+            { undoLabel: false, undoBarrier: !previous },
           )
         },
-        { undoLabel: false, undoBarrier: !previous },
+        { queue: true, staleError: stale },
       )
     },
     revealPracticeHistory(practiceId: string, expectedScope: string) {
@@ -112,11 +119,13 @@ export function createStudyCommands(context: LibraryContext) {
         return Promise.resolve()
       return context.commit((current) => revealPracticeHistory(current, practiceId), {
         undoLabel: false,
+        queue: true,
       })
     },
     finishPractice(id: string, cardId: string, assessment?: Assessment) {
       return context.commit((current) => finishPractice(current, id, cardId, assessment), {
         undoLabel: false,
+        queue: true,
       })
     },
     review(
@@ -138,7 +147,7 @@ export function createStudyCommands(context: LibraryContext) {
             context.canReviewCard,
             practiceId,
           ),
-        { backgroundMetadata: true, undoLabel: '评分', undoKind: 'review' },
+        { backgroundMetadata: true, undoLabel: '评分', undoKind: 'review', queue: true },
       )
     },
     undo: context.undoRating,

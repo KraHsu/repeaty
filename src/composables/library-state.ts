@@ -17,5 +17,6 @@ export function createLibraryState() {
     readingUndo: shallowRef<ReadingUndo>(),
     operations: shallowRef<UndoEntry[]>([]),
     redoOperations: shallowRef<UndoEntry[]>([]),
+    pendingPlans: ref(0),
   } satisfies LibraryState
 }

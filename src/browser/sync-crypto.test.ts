@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
+  canonicalJson,
   decodeGroupKey,
   decryptBytes,
   deriveAuthToken,
@@ -8,6 +9,7 @@ import {
   deriveObjectKey,
   encodeGroupKey,
   encryptBytes,
+  encryptBytesDeterministic,
   eventAad,
   generateDeviceId,
   generateGroupKey,
@@ -134,5 +136,35 @@ describe('browser E2EE sync crypto', () => {
       decipher.final(),
     ])
     expect(openedByNode).toEqual(plain)
+  })
+
+  it('produces cross-platform deterministic SIV-style nonces and canonical JSON matching Rust byte-for-byte', async () => {
+    const groupKey = Uint8Array.from({ length: 32 }, (_, i) => i)
+    const groupId = '11111111-2222-4333-8444-555555555555'
+    const encKey = await deriveEncKey(groupKey, groupId)
+    const aad = eventAad(groupId, 'devA', 7)
+
+    const payloadA = { z: 1, nested: { b: true, a: null, skipped: undefined }, a: '你好' }
+    const payloadB = { a: '你好', z: 1, nested: { a: null, b: true } }
+    const canonical = canonicalJson(payloadA)
+    expect(canonical).toBe('{"a":"你好","nested":{"a":null,"b":true},"z":1}')
+    expect(canonicalJson(payloadB)).toBe(canonical)
+
+    const bytes = new TextEncoder().encode(canonical)
+    const sealed1 = await encryptBytesDeterministic(encKey, aad, bytes)
+    const sealed2 = await encryptBytesDeterministic(encKey, aad, bytes)
+    expect(sealed1).toEqual(sealed2)
+    // Golden cross-platform vector shared with src-tauri/src/device_sync/tests.rs
+    expect(sealed1.nonce).toBe('2wrPWdGxwYYfzfjX')
+    expect(sealed1.ciphertext).toBe(
+      'ItRcMbfYbAEk8JssmphYiq7rhZ0ddludD9TkKH8JkePUPAx7Q+rkqf99T/I8W2gETPqQZdq84I+/QrccRRs6FvI=',
+    )
+    expect(await decryptBytes(encKey, aad, sealed1.nonce, sealed1.ciphertext)).toEqual(bytes)
+
+    // Different plaintext under the same AAD must yield a different nonce (no GCM nonce reuse)
+    const modified = new TextEncoder().encode(canonicalJson({ ...payloadB, z: 2 }))
+    const sealedDiff = await encryptBytesDeterministic(encKey, aad, modified)
+    expect(sealedDiff.nonce).not.toBe(sealed1.nonce)
+    expect(sealedDiff.ciphertext).not.toBe(sealed1.ciphertext)
   })
 })

@@ -225,3 +225,34 @@ it('keeps reading priority persisted on failure and resets adaptive feedback to 
   await choose(host.querySelector<HTMLElement>('#reading-schedule-mode')!, 'adaptive')
   expect(feedback('good').getAttribute('aria-checked')).toBe('true')
 })
+
+it('prevents duplicate NoteEditor submissions before parent busy propagates (R6)', async () => {
+  let finishSubmit!: (value: boolean) => void
+  const submit = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finishSubmit = resolve
+      }),
+  )
+  const host = mount(NoteEditor, {
+    library: fixture(),
+    busy: false,
+    submit,
+    getMedia: async () => undefined,
+    initial: { front: 'Question', back: 'Answer' },
+  })
+  await nextTick()
+  const form = host.querySelector('form')!
+  vi.spyOn(form, 'reportValidity').mockReturnValue(true)
+
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await nextTick()
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(host.querySelector<HTMLFieldSetElement>('fieldset')!.disabled).toBe(true)
+
+  finishSubmit(false)
+  await nextTick()
+  await nextTick()
+  expect(host.querySelector<HTMLFieldSetElement>('fieldset')!.disabled).toBe(false)
+})

@@ -40,9 +40,11 @@ export function useNativeCollection(
     saving = ref(false)
   let alive = true,
     epoch = 0,
+    draining = false,
     stop: (() => void) | undefined,
     ready: Promise<void> = Promise.resolve()
-  async function savePending() {
+  const queued: { scope: string; id: string }[] = []
+  async function savePending(): Promise<boolean> {
     const captured = pending.value,
       api = collection.value
     if (
@@ -53,7 +55,7 @@ export function useNativeCollection(
       !api ||
       captured.scope !== workspace.scope.value
     )
-      return
+      return false
     const current = epoch
     saving.value = true
     error.value = ''
@@ -75,9 +77,10 @@ export function useNativeCollection(
         operationId: crypto.randomUUID(),
       })
       if (alive && current === epoch) {
-        pending.value = undefined
+        if (pending.value === captured) pending.value = undefined
         notify('已收集到收件箱。', 'info', 'collection')
       }
+      return true
     } catch (reason) {
       if (alive && current === epoch) {
         const detail = captureMessage(reason)
@@ -94,9 +97,53 @@ export function useNativeCollection(
           },
         )
       }
+      return false
     } finally {
       if (planId) api.discardCollection(planId)
       if (current === epoch) saving.value = false
+    }
+  }
+  async function drainQueue(current: number) {
+    if (draining) return
+    draining = true
+    try {
+      while (alive && current === epoch && queued.length > 0 && !pending.value) {
+        await ready
+        if (!alive || current !== epoch) break
+        const next = queued.shift()
+        if (!next || workspace.scope.value !== next.scope) continue
+        try {
+          const payload = await platform.takeCapture(next.scope, next.id)
+          if (!alive || current !== epoch || workspace.scope.value !== next.scope) break
+          pending.value = { scope: next.scope, payload }
+          const saved = await savePending()
+          if (!saved) break
+        } catch (reason) {
+          if (alive && current === epoch) {
+            const detail = captureMessage(reason)
+            error.value = detail
+            notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection', {
+              title: '快捷收集失败',
+              channel: 'system',
+              raw: reason,
+              presentation: 'toast',
+            })
+          }
+        }
+      }
+    } catch (reason) {
+      if (alive && current === epoch) {
+        const detail = captureMessage(reason)
+        error.value = detail
+        notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection', {
+          title: '快捷收集失败',
+          channel: 'system',
+          raw: reason,
+          presentation: 'toast',
+        })
+      }
+    } finally {
+      if (current === epoch) draining = false
     }
   }
   if (platform.nativeCollection) {
@@ -104,6 +151,8 @@ export function useNativeCollection(
       [workspace.scope, workspace.ready],
       ([scope, isReady]) => {
         const current = ++epoch
+        queued.length = 0
+        draining = false
         pending.value = undefined
         error.value = ''
         saving.value = false
@@ -129,30 +178,12 @@ export function useNativeCollection(
           })
           return
         }
-        if (pending.value || saving.value) {
+        if (pending.value && !saving.value && !draining) {
           notify('上一条收集尚未保存，请先在设置中处理。', 'warning', 'collection')
           return
         }
-        const current = epoch
-        void (async () => {
-          await ready
-          if (!alive || current !== epoch || workspace.scope.value !== event.scope) return
-          const payload = await platform.takeCapture(event.scope, event.id)
-          if (!alive || current !== epoch || workspace.scope.value !== event.scope) return
-          pending.value = { scope: event.scope, payload }
-          await savePending()
-        })().catch((reason) => {
-          if (alive && current === epoch) {
-            const detail = captureMessage(reason)
-            error.value = detail
-            notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection', {
-              title: '快捷收集失败',
-              channel: 'system',
-              raw: reason,
-              presentation: 'toast',
-            })
-          }
-        })
+        queued.push({ scope: event.scope, id: event.id })
+        void drainQueue(epoch)
       })
       .then((dispose) => {
         if (!alive) dispose()
@@ -167,6 +198,8 @@ export function useNativeCollection(
   onScopeDispose(() => {
     alive = false
     epoch++
+    queued.length = 0
+    draining = false
     stop?.()
     pending.value = undefined
     if (platform.nativeCollection) void platform.bindCollectionScope('').catch(() => {})
@@ -198,11 +231,15 @@ export function useNativeCollection(
     pending,
     error,
     saving,
-    retry: savePending,
+    retry: async () => {
+      const saved = await savePending()
+      if (saved && queued.length > 0) void drainQueue(epoch)
+    },
     discard: () => {
       if (!saving.value) {
         pending.value = undefined
         error.value = ''
+        if (queued.length > 0) void drainQueue(epoch)
       }
     },
   }

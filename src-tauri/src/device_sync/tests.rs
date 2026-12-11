@@ -506,6 +506,48 @@ fn crypto_e2ee_roundtrip_domain_separation_and_tamper_rejection() {
         crypto::decrypt(&enc_a, &aad, &nonce1, &tampered).unwrap_err(),
         "sync-decryption-failed"
     );
+
+    // Deterministic SIV-style encryption matches the Browser WebCrypto golden vector byte-for-byte
+    let mut vec_key = [0u8; 32];
+    for (i, slot) in vec_key.iter_mut().enumerate() {
+        *slot = i as u8;
+    }
+    let vec_group = "11111111-2222-4333-8444-555555555555";
+    let vec_enc = crypto::derive_enc_key(&vec_key, vec_group);
+    let vec_aad = crypto::event_aad(vec_group, "devA", 7);
+    let canonical = crypto::canonical_json(&json!({
+        "z": 1,
+        "nested": { "b": true, "a": null },
+        "a": "你好"
+    }));
+    assert_eq!(
+        canonical,
+        "{\"a\":\"你好\",\"nested\":{\"a\":null,\"b\":true},\"z\":1}"
+    );
+    let (det_nonce_1, det_ct_1) =
+        crypto::encrypt_deterministic(&vec_enc, &vec_aad, canonical.as_bytes()).unwrap();
+    let (det_nonce_2, det_ct_2) =
+        crypto::encrypt_deterministic(&vec_enc, &vec_aad, canonical.as_bytes()).unwrap();
+    assert_eq!(det_nonce_1, det_nonce_2);
+    assert_eq!(det_ct_1, det_ct_2);
+    assert_eq!(det_nonce_1, "2wrPWdGxwYYfzfjX");
+    assert_eq!(
+        det_ct_1,
+        "ItRcMbfYbAEk8JssmphYiq7rhZ0ddludD9TkKH8JkePUPAx7Q+rkqf99T/I8W2gETPqQZdq84I+/QrccRRs6FvI="
+    );
+    assert_eq!(
+        crypto::decrypt(&vec_enc, &vec_aad, &det_nonce_1, &det_ct_1).unwrap(),
+        canonical.as_bytes()
+    );
+    let diff_canonical = crypto::canonical_json(&json!({
+        "z": 2,
+        "nested": { "b": true, "a": null },
+        "a": "你好"
+    }));
+    let (diff_nonce, diff_ct) =
+        crypto::encrypt_deterministic(&vec_enc, &vec_aad, diff_canonical.as_bytes()).unwrap();
+    assert_ne!(diff_nonce, det_nonce_1);
+    assert_ne!(diff_ct, det_ct_1);
 }
 
 #[tokio::test]

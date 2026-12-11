@@ -161,6 +161,8 @@ onUnmounted(() => {
   viewport.removeEventListener('scroll', updateKeyboardInset)
 })
 const notifications = useOptionalNotifications()
+const submitting = shallowRef(false)
+const isLocked = computed(() => props.busy || submitting.value)
 const savedCount = ref(0)
 const continuousMode = computed(() => !props.note && !props.initial?.excerpt && !props.draft)
 const sessionNoteIds = ref<string[]>([])
@@ -368,7 +370,7 @@ function restoreNewCardSlot(resetBlank = false) {
   backHistory.reset(form.back)
 }
 async function navigateSession(step: -1 | 1) {
-  if (props.busy || !continuousMode.value || !sessionNoteIds.value.length) return
+  if (isLocked.value || !continuousMode.value || !sessionNoteIds.value.length) return
   const nextIndex = sessionIndex.value + step
   if (nextIndex < 0 || nextIndex > sessionNoteIds.value.length) return
   if (isReviewingSessionNote.value && isDirty.value) {
@@ -396,7 +398,7 @@ async function navigateSession(step: -1 | 1) {
   else frontInput.value?.textareaRef?.focus()
 }
 function requestClose(source: 'close-button' | 'escape' | 'cancel' = 'close-button') {
-  if (props.busy) return
+  if (isLocked.value) return
   if (source === 'cancel' || !hasUnsavedChanges.value) {
     confirmDiscard.value = false
     emit('close')
@@ -452,7 +454,7 @@ function notifyEditor(
   }
 }
 async function formatMarkdown(action: MarkdownFormatAction, explicitSide?: 'front' | 'back') {
-  if (props.busy || form.format !== 'markdown') return
+  if (isLocked.value || form.format !== 'markdown') return
   const side = explicitSide ?? (form.type === 'plugin' ? 'back' : activeSide.value)
   const textarea = side === 'front' ? frontInput.value?.textareaRef : backInput.value?.textareaRef
   if (!textarea) return
@@ -476,7 +478,7 @@ async function formatMarkdown(action: MarkdownFormatAction, explicitSide?: 'fron
   textarea.setSelectionRange(result.selectionStart, result.selectionEnd)
 }
 function runTextHistory(action: 'undo' | 'redo', explicitSide?: 'front' | 'back') {
-  if (props.busy) return
+  if (isLocked.value) return
   const side = explicitSide ?? (form.type === 'plugin' ? 'back' : activeSide.value)
   const history = side === 'front' ? frontHistory : backHistory
   if (action === 'undo') history.undo()
@@ -496,7 +498,7 @@ const markdownToolbar = [
   { action: 'math', icon: Sigma, label: '数学公式 · Ctrl / ⌘ + Shift + M' },
 ] as const
 function attachFiles(files: File[], side: 'frontMedia' | 'backMedia') {
-  if (props.busy) return
+  if (isLocked.value) return
   try {
     if (files.length + form[side].length > 8)
       throw new LocalizedError(msg('每一面最多添加 8 个媒体文件。'))
@@ -517,7 +519,7 @@ function paste(event: ClipboardEvent, side: 'frontMedia' | 'backMedia') {
   attachFiles(files, side)
 }
 async function addCloze() {
-  if (props.busy || !frontInput.value?.textareaRef) return
+  if (isLocked.value || !frontInput.value?.textareaRef) return
   try {
     const start = frontInput.value.textareaRef.selectionStart
     const end = frontInput.value.textareaRef.selectionEnd
@@ -600,7 +602,7 @@ function remove(id: string, side: 'frontMedia' | 'backMedia') {
   uploads.value = uploads.value.filter((entry) => entry.meta.id !== id)
 }
 async function save(continueAdding = false) {
-  if (props.busy || !editor.value?.reportValidity()) return
+  if (isLocked.value || !editor.value?.reportValidity()) return
   if (removed.value.length && !allowRemove.value) return
   error.value = ''
   if (form.type === 'plugin' && (!selectedPlugin.value || (form.plugin && !canReviewCard(form)))) {
@@ -651,54 +653,59 @@ async function save(continueAdding = false) {
     return
   }
   const targetNoteId = activeSessionNoteId.value
-  const result = await props.submit(
-    { ...form, plugin: form.type === 'plugin' ? form.plugin : undefined, tags },
-    uploads.value,
-    allowRemove.value,
-    targetNoteId,
-  )
-  if (result) {
-    if (targetNoteId && continuousMode.value) {
-      const updatedIndex = sessionIndex.value + 1
-      uploads.value = []
-      allowRemove.value = false
-      confirmDiscard.value = false
-      baseline.value = formSnapshot()
-      if (continueAdding) {
-        sessionIndex.value = sessionNoteIds.value.length
-        restoreNewCardSlot()
-        notifyEditor(
-          msg('已保存对第 {p0} 张卡片的修改。', { p0: updatedIndex }),
-          'info',
-          '卡片已保存',
-        )
+  submitting.value = true
+  try {
+    const result = await props.submit(
+      { ...form, plugin: form.type === 'plugin' ? form.plugin : undefined, tags },
+      uploads.value,
+      allowRemove.value,
+      targetNoteId,
+    )
+    if (result) {
+      if (targetNoteId && continuousMode.value) {
+        const updatedIndex = sessionIndex.value + 1
+        uploads.value = []
+        allowRemove.value = false
+        confirmDiscard.value = false
+        baseline.value = formSnapshot()
+        if (continueAdding) {
+          sessionIndex.value = sessionNoteIds.value.length
+          restoreNewCardSlot()
+          notifyEditor(
+            msg('已保存对第 {p0} 张卡片的修改。', { p0: updatedIndex }),
+            'info',
+            '卡片已保存',
+          )
+          await nextTick()
+          if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
+          else frontInput.value?.textareaRef?.focus()
+        } else {
+          notifyEditor(
+            msg('已保存对第 {p0} 张卡片的修改。', { p0: updatedIndex }),
+            'info',
+            '卡片已保存',
+          )
+        }
+        return
+      }
+      if (continueAdding && !props.note) {
+        savedCount.value++
+        if (continuousMode.value && typeof result === 'string') {
+          sessionNoteIds.value = [...sessionNoteIds.value, result]
+          sessionIndex.value = sessionNoteIds.value.length
+        }
+        restoreNewCardSlot(true)
+        notifyEditor(msg('已保存 {p0} 条笔记。', { p0: savedCount.value }), 'info', '卡片已保存')
         await nextTick()
-        if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
-        else frontInput.value?.textareaRef?.focus()
-      } else {
-        notifyEditor(
-          msg('已保存对第 {p0} 张卡片的修改。', { p0: updatedIndex }),
-          'info',
-          '卡片已保存',
-        )
-      }
-      return
+        frontInput.value?.textareaRef?.focus()
+      } else emit('close')
     }
-    if (continueAdding && !props.note) {
-      savedCount.value++
-      if (continuousMode.value && typeof result === 'string') {
-        sessionNoteIds.value = [...sessionNoteIds.value, result]
-        sessionIndex.value = sessionNoteIds.value.length
-      }
-      restoreNewCardSlot(true)
-      notifyEditor(msg('已保存 {p0} 条笔记。', { p0: savedCount.value }), 'info', '卡片已保存')
-      await nextTick()
-      frontInput.value?.textareaRef?.focus()
-    } else emit('close')
+  } finally {
+    submitting.value = false
   }
 }
 async function keepDraft() {
-  if (props.busy || !props.saveDraft) return
+  if (isLocked.value || !props.saveDraft) return
   const tags = [
     ...new Set(
       tagsText.value
@@ -712,7 +719,12 @@ async function keepDraft() {
     return
   }
   error.value = ''
-  if (await props.saveDraft({ ...form, tags }, uploads.value)) emit('close')
+  submitting.value = true
+  try {
+    if (await props.saveDraft({ ...form, tags }, uploads.value)) emit('close')
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 <template>
@@ -723,7 +735,7 @@ async function keepDraft() {
     @submit.prevent="save(false)"
     @keydown="shortcut"
   >
-    <fieldset class="editor-fields note-fields" :disabled="busy">
+    <fieldset class="editor-fields note-fields" :disabled="isLocked">
       <div
         v-if="continuousMode && sessionNoteIds.length"
         class="editor-session-bar"
@@ -734,7 +746,7 @@ async function keepDraft() {
           variant="ghost"
           type="button"
           class="editor-session-nav"
-          :disabled="busy || sessionIndex <= 0"
+          :disabled="isLocked || sessionIndex <= 0"
           @click="navigateSession(-1)"
         >
           <ChevronLeft :size="15" aria-hidden="true" />
@@ -1163,7 +1175,7 @@ async function keepDraft() {
           variant="secondary"
           v-if="saveDraft"
           type="button"
-          :disabled="busy"
+          :disabled="isLocked"
           @click="keepDraft"
         >
           {{ t('保存草稿') }}
@@ -1173,7 +1185,7 @@ async function keepDraft() {
           v-if="!note && !initial?.excerpt"
           type="button"
           class="save-continue"
-          :disabled="busy"
+          :disabled="isLocked"
           @click="save(true)"
         >
           {{ t(isReviewingSessionNote ? '保存并返回新建' : '保存并继续') }}
@@ -1182,14 +1194,14 @@ async function keepDraft() {
           variant="secondary"
           type="button"
           class="editor-cancel"
-          :disabled="busy"
+          :disabled="isLocked"
           @click="requestClose('cancel')"
         >
           {{ t('取消') }}
         </UiButton>
-        <UiButton variant="primary" type="submit" :disabled="busy">
+        <UiButton variant="primary" type="submit" :disabled="isLocked">
           {{
-            busy
+            isLocked
               ? t('保存中…')
               : t(draft ? '确认并保存卡片' : isReviewingSessionNote ? '保存修改' : '保存卡片')
           }}

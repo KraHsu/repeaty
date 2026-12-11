@@ -149,6 +149,80 @@ export function objectChunkAad(groupId: string, objectKey: string, offset: numbe
   return textEncoder.encode(`repeaty-sync-obj-chunk/v1\0${groupId}\0${objectKey}\0${offset}`)
 }
 
+export function canonicalJson(value: unknown): string {
+  if (value === null) return 'null'
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value)
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error('sync-invalid-data')
+    return JSON.stringify(value)
+  }
+  if (Array.isArray(value)) {
+    return (
+      '[' + value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',') + ']'
+    )
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+    return (
+      '{' +
+      keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',') +
+      '}'
+    )
+  }
+  throw new Error('sync-invalid-data')
+}
+
+export async function deriveDeterministicNonce(
+  encKey: Uint8Array,
+  aad: Uint8Array,
+  plaintext: Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (encKey.byteLength !== 32) throw new Error('sync-crypto-error')
+  const plaintextHash = await sha256Bytes(plaintext)
+  const input = concatBytes([
+    textEncoder.encode('repeaty-sync-nonce/v1\0'),
+    encKey,
+    textEncoder.encode('\0'),
+    aad,
+    textEncoder.encode('\0'),
+    plaintextHash,
+  ])
+  const digest = await sha256Bytes(input)
+  const nonce = new Uint8Array(new ArrayBuffer(NONCE_LEN))
+  nonce.set(digest.subarray(0, NONCE_LEN))
+  return nonce
+}
+
+export async function encryptBytesDeterministic(
+  encKey: Uint8Array,
+  aad: Uint8Array,
+  plaintext: Uint8Array,
+): Promise<{ nonce: string; ciphertext: string }> {
+  const key = await importAesKey(encKey, ['encrypt'])
+  const nonce = await deriveDeterministicNonce(encKey, aad, plaintext)
+  try {
+    const sealed = await crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv: nonce,
+        additionalData: toArrayBufferView(aad),
+        tagLength: 128,
+      },
+      key,
+      toArrayBufferView(plaintext),
+    )
+    return {
+      nonce: encodeBase64(nonce),
+      ciphertext: encodeBase64(new Uint8Array(sealed)),
+    }
+  } catch {
+    throw new Error('sync-crypto-error')
+  }
+}
+
 async function importAesKey(encKey: Uint8Array, usages: KeyUsage[]): Promise<CryptoKey> {
   if (encKey.byteLength !== 32) throw new Error('sync-crypto-error')
   try {

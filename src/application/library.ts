@@ -23,6 +23,7 @@ import type {
   LibraryContext,
   LibraryRepository,
   CommitOptions,
+  ExclusiveTransaction,
 } from './library-context'
 import { createCollectionsCommands } from './library-collections'
 import { createReadingCommands } from './library-reading'
@@ -49,6 +50,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     operations,
     redoOperations,
   } = state
+  const pendingPlans = state.pendingPlans ?? { value: 0 }
   const { createWorkspaceRepository, desktopEdition, canReviewCard } = dependencies
 
   const backupListWarning = '修改已保存，但暂时无法读取快照列表。'
@@ -83,6 +85,10 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
   let revision = 0
   let repository: LibraryRepository
   let savingDone: Promise<void> = Promise.resolve()
+  let writeQueue: Promise<void> = Promise.resolve()
+  let writeQueueDepth = 0
+  let exclusiveOwner = 0
+  let exclusiveActive = 0
   let backupRead = 0
   let epoch = 0
   let initialization: Promise<void> | undefined
@@ -95,6 +101,16 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       closing.set(target, pending)
     }
     return pending
+  }
+  function holdPendingPlan() {
+    const owner = epoch
+    let released = false
+    pendingPlans.value += 1
+    return () => {
+      if (released) return
+      released = true
+      if (owner === epoch) pendingPlans.value = Math.max(0, pendingPlans.value - 1)
+    }
   }
   async function refreshBackups() {
     const target = repository,
@@ -113,6 +129,9 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
   }
   async function load() {
     const owner = ++epoch
+    exclusiveOwner = owner
+    exclusiveActive = 0
+    pendingPlans.value = 0
     const owns = () => owner === epoch
     busy.value = true
     ready.value = false
@@ -162,8 +181,26 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     busy.value = true
     const previous = repository
     let owner = epoch
+    if (exclusiveOwner !== owner) {
+      exclusiveOwner = owner
+      exclusiveActive = 0
+    }
+    exclusiveActive++
+    const previousQueue = writeQueue
+    let releaseQueue!: () => void
+    writeQueue = new Promise<void>((resolve) => {
+      releaseQueue = resolve
+    })
+    writeQueueDepth++
+    const previousDone = savingDone
+    let finishReplace!: () => void
+    const replaceDone = new Promise<void>((resolve) => {
+      finishReplace = resolve
+    })
+    savingDone = previousDone.then(() => replaceDone)
     try {
-      await savingDone
+      await previousQueue
+      await previousDone
       // A failed candidate must not close or replace the user's current library.
       const saved = await next.load()
       const entries = await next.listBackups()
@@ -172,6 +209,9 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
         throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
       }
       owner = ++epoch
+      exclusiveOwner = owner
+      exclusiveActive = 1
+      pendingPlans.value = 0
       repository = next
       ++backupRead
       library.value = saved.library
@@ -187,14 +227,19 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       if (repository !== next) await release(next)
       throw error
     } finally {
-      if (owner === epoch) busy.value = false
+      writeQueueDepth = Math.max(0, writeQueueDepth - 1)
+      if (exclusiveOwner === owner) {
+        exclusiveActive = Math.max(0, exclusiveActive - 1)
+        if (exclusiveActive === 0 && owner === epoch) busy.value = false
+      }
+      finishReplace()
+      releaseQueue()
     }
   }
-  async function commit(
+  async function commitLocked(
     update: (current: Library) => Library | Promise<Library>,
     options: CommitOptions = {},
   ) {
-    if (busy.value) throw new LocalizedError(msg('正在保存，请稍候。'))
     if (!ready.value) throw new LocalizedError(msg('本地数据库尚未准备好。'))
     const owner = epoch,
       targetRepository = repository,
@@ -202,11 +247,6 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       ownerRevision = revision
     const owns = () =>
       owner === epoch && targetRepository === repository && ownerScope === scope.value
-    busy.value = true
-    let finishSave!: () => void
-    savingDone = new Promise((resolve) => {
-      finishSave = resolve
-    })
     try {
       const before = library.value,
         next = await update(before),
@@ -269,23 +309,106 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       )
         throw new LocalizedError(msg('本地数据库版本已更新，请刷新当前页面后重试。'))
       throw error
-    } finally {
-      if (owns()) busy.value = false
-      finishSave()
     }
   }
-  async function undoRating() {
+  function withExclusive<T>(
+    task: (tx: ExclusiveTransaction) => Promise<T>,
+    options: { queue?: boolean; staleError?: () => Error } = {},
+  ): Promise<T> {
+    const queue = options.queue === true
+    if (!queue && busy.value) return Promise.reject(new LocalizedError(msg('正在保存，请稍候。')))
+    if (!ready.value)
+      return Promise.reject(
+        options.staleError?.() ?? new LocalizedError(msg('本地数据库尚未准备好。')),
+      )
+    const owner = epoch,
+      targetRepository = repository,
+      ownerScope = scope.value
+    const owns = () =>
+      owner === epoch && targetRepository === repository && ownerScope === scope.value
+    const wait = queue || writeQueueDepth > 0
+    const previous = writeQueue
+    let releaseQueue!: () => void
+    writeQueue = new Promise<void>((resolve) => {
+      releaseQueue = resolve
+    })
+    writeQueueDepth++
+    let acquiredBusy = false
+    let finishSave: (() => void) | undefined
+    const acquireActive = () => {
+      if (exclusiveOwner !== owner) {
+        exclusiveOwner = owner
+        exclusiveActive = 0
+      }
+      if (!acquiredBusy) {
+        acquiredBusy = true
+        exclusiveActive++
+        busy.value = true
+      }
+      if (!finishSave) {
+        const previousDone = savingDone
+        let done!: () => void
+        const currentDone = new Promise<void>((resolve) => {
+          done = resolve
+        })
+        savingDone = previousDone.then(() => currentDone)
+        finishSave = done
+      }
+    }
+    if (!queue) {
+      if (exclusiveOwner !== owner) {
+        exclusiveOwner = owner
+        exclusiveActive = 0
+      }
+      acquiredBusy = true
+      exclusiveActive++
+      busy.value = true
+      if (!wait) {
+        let done!: () => void
+        savingDone = new Promise<void>((resolve) => {
+          done = resolve
+        })
+        finishSave = done
+      }
+    }
+    return (async () => {
+      try {
+        if (wait) await previous
+        if (!owns() || !ready.value)
+          throw options.staleError?.() ?? new LocalizedError(msg('学习库内容已变化，请重新载入。'))
+        acquireActive()
+        return await task(exclusiveTx)
+      } finally {
+        writeQueueDepth = Math.max(0, writeQueueDepth - 1)
+        if (acquiredBusy && exclusiveOwner === owner) {
+          exclusiveActive = Math.max(0, exclusiveActive - 1)
+          if (exclusiveActive === 0 && owns()) busy.value = false
+        }
+        finishSave?.()
+        releaseQueue()
+      }
+    })()
+  }
+  function commit(
+    update: (current: Library) => Library | Promise<Library>,
+    options: CommitOptions = {},
+  ) {
+    return withExclusive(({ commit }) => commit(update, options), { queue: options.queue })
+  }
+  const staleUndo = () =>
+    new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
+  async function undoRatingLocked() {
     const reviewId = library.value.reviews.at(-1)?.id
     const entry = operations.value.find((entry) => entry.reviewId === reviewId)
     if (entry) {
-      await undoRecordedOperation(entry.id)
+      await undoRecordedOperationLocked(entry.id)
       return
     }
     if (!legacyUndo) throw new LocalizedError(msg('没有可撤销的操作。'))
     const before = library.value
     const next = undoReview(before)
     const replay = operationFor(next, before, scope.value, '评分', 'review')!
-    await commit(() => next, {
+    await commitLocked(() => next, {
       backgroundMetadata: true,
       undoLabel: false,
       operationHistory: operationHistory(operations.value, [
@@ -294,10 +417,12 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       ]),
     })
   }
-  async function undoRecordedOperation(id: string): Promise<Operation> {
+  function undoRating() {
+    return withExclusive(() => undoRatingLocked(), { queue: true, staleError: staleUndo })
+  }
+  async function undoRecordedOperationLocked(id: string): Promise<Operation> {
     const target = repository,
       expectedScope = scope.value
-    await savingDone
     const entry = operations.value.find((entry) => entry.id === id)
     if (
       !ready.value ||
@@ -307,10 +432,10 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       !entry ||
       entry.scope !== expectedScope
     )
-      throw new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
+      throw staleUndo()
     const expectedRevision = revision
     if (entry.kind === 'review' && entry.reviewId !== library.value.reviews.at(-1)?.id)
-      throw new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
+      throw staleUndo()
     const before = library.value
     // Judge-aware rating undo preserves completed practice, while redo stores the
     // exact inverse of this result and never invokes a judge or reruns FSRS.
@@ -337,8 +462,8 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       revision !== expectedRevision ||
       !operations.value.includes(entry)
     )
-      throw new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
-    await commit(() => next, {
+      throw staleUndo()
+    await commitLocked(() => next, {
       undoLabel: false,
       reason: '撤销操作前',
       backgroundMetadata: true,
@@ -349,64 +474,73 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     })
     return entry
   }
-  async function undoLastOperation(): Promise<Operation> {
-    const target = repository,
-      expectedScope = scope.value
-    await savingDone
-    if (!ready.value || target !== repository || !expectedScope || expectedScope !== scope.value)
-      throw new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
-    const entry = operations.value.at(-1)
-    if (entry) return undoRecordedOperation(entry.id)
-    const review = library.value.reviews.at(-1)
-    if (!legacyUndo || !review?.previous) throw new LocalizedError(msg('没有可撤销的操作。'))
-    await undoRating()
-    return redoOperations.value.at(-1)!
-  }
-  async function redoLastOperation(): Promise<Operation> {
-    const target = repository,
-      expectedScope = scope.value
-    await savingDone
-    const entry = redoOperations.value.at(-1)
-    if (
-      !ready.value ||
-      target !== repository ||
-      !expectedScope ||
-      expectedScope !== scope.value ||
-      !entry ||
-      entry.scope !== expectedScope
-    )
-      throw new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
-    const expectedRevision = revision
-    const next = replayOperation(library.value, entry)
-    for (const change of entry.changes)
-      if (
-        change.store === 'media' &&
-        change.after &&
-        !change.before &&
-        !(await target.getMedia(change.id))
-      )
-        throw new LocalizedError(msg('撤销所需的媒体已不存在，请从快照恢复。'))
-    if (
-      scope.value !== expectedScope ||
-      repository !== target ||
-      revision !== expectedRevision ||
-      redoOperations.value.at(-1) !== entry
-    )
-      throw new LocalizedError(msg('操作涉及的内容已变化，无法撤销。请刷新后检查学习库。'))
-    await commit(() => next, {
-      undoLabel: false,
-      backgroundMetadata: true,
-      operationHistory: operationHistory(
-        [...operations.value.slice(-19), entry],
-        redoOperations.value.slice(0, -1),
-      ),
+  function undoRecordedOperation(id: string): Promise<Operation> {
+    return withExclusive(() => undoRecordedOperationLocked(id), {
+      queue: true,
+      staleError: staleUndo,
     })
-    return entry
   }
-  async function getAttempt(id: string, signal?: AbortSignal): Promise<Attempt> {
+  function undoLastOperation(): Promise<Operation> {
+    return withExclusive(
+      async () => {
+        const entry = operations.value.at(-1)
+        if (entry) return undoRecordedOperationLocked(entry.id)
+        const review = library.value.reviews.at(-1)
+        if (!legacyUndo || !review?.previous) throw new LocalizedError(msg('没有可撤销的操作。'))
+        await undoRatingLocked()
+        return redoOperations.value.at(-1)!
+      },
+      { queue: true, staleError: staleUndo },
+    )
+  }
+  function redoLastOperation(): Promise<Operation> {
+    return withExclusive(
+      async () => {
+        const target = repository,
+          expectedScope = scope.value
+        const entry = redoOperations.value.at(-1)
+        if (
+          !ready.value ||
+          target !== repository ||
+          !expectedScope ||
+          expectedScope !== scope.value ||
+          !entry ||
+          entry.scope !== expectedScope
+        )
+          throw staleUndo()
+        const expectedRevision = revision
+        const next = replayOperation(library.value, entry)
+        for (const change of entry.changes)
+          if (
+            change.store === 'media' &&
+            change.after &&
+            !change.before &&
+            !(await target.getMedia(change.id))
+          )
+            throw new LocalizedError(msg('撤销所需的媒体已不存在，请从快照恢复。'))
+        if (
+          scope.value !== expectedScope ||
+          repository !== target ||
+          revision !== expectedRevision ||
+          redoOperations.value.at(-1) !== entry
+        )
+          throw staleUndo()
+        await commitLocked(() => next, {
+          undoLabel: false,
+          backgroundMetadata: true,
+          operationHistory: operationHistory(
+            [...operations.value.slice(-19), entry],
+            redoOperations.value.slice(0, -1),
+          ),
+        })
+        return entry
+      },
+      { queue: true, staleError: staleUndo },
+    )
+  }
+  async function readAttemptLocked(id: string, signal?: AbortSignal): Promise<Attempt> {
     const target = repository,
       targetScope = scope.value
-    await savingDone
     signal?.throwIfAborted()
     if (target !== repository || !ready.value || targetScope !== scope.value)
       throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
@@ -424,10 +558,18 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
     return attempt
   }
-  async function getSource(id: string, signal?: AbortSignal, mediaId?: string) {
+  async function getAttempt(id: string, signal?: AbortSignal): Promise<Attempt> {
+    const target = repository,
+      targetScope = scope.value
+    await savingDone
+    signal?.throwIfAborted()
+    if (target !== repository || !ready.value || targetScope !== scope.value)
+      throw new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))
+    return readAttemptLocked(id, signal)
+  }
+  async function readSourceLocked(id: string, signal?: AbortSignal, mediaId?: string) {
     const target = repository,
       expectedScope = scope.value
-    await savingDone
     signal?.throwIfAborted()
     const entry = library.value.sources.find((entry) => entry.id === id)
     const source = entry && sourceAtVersion(entry, mediaId)
@@ -445,6 +587,21 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     )
       throw new LocalizedError(msg('材料已不存在，请刷新后重试。'))
     return content
+  }
+  async function getSource(id: string, signal?: AbortSignal, mediaId?: string) {
+    const target = repository,
+      expectedScope = scope.value
+    await savingDone
+    signal?.throwIfAborted()
+    if (!expectedScope || expectedScope !== scope.value || target !== repository)
+      throw new LocalizedError(msg('材料已不存在，请刷新后重试。'))
+    return readSourceLocked(id, signal, mediaId)
+  }
+  const exclusiveTx: ExclusiveTransaction = {
+    commit: commitLocked,
+    getSource: readSourceLocked,
+    getAttempt: readAttemptLocked,
+    undoRecordedOperation: undoRecordedOperationLocked,
   }
   function localLearningSnapshot(expectedScope: string) {
     if (
@@ -472,12 +629,14 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
 
   const context: LibraryContext = {
     ...state,
+    withExclusive,
     commit,
     getSource,
     getAttempt,
     undoRecordedOperation,
     undoRating,
     refreshBackups,
+    holdPendingPlan,
     draftRepository,
     canReviewCard,
     get repository() {
@@ -561,6 +720,9 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       },
       close() {
         ++epoch
+        exclusiveOwner = epoch
+        exclusiveActive = 0
+        pendingPlans.value = 0
         ++backupRead
         initialization = undefined
         ready.value = false

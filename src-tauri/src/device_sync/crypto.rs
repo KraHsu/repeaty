@@ -80,6 +80,74 @@ pub(super) fn object_chunk_aad(group_id: &str, object_key: &str, offset: u64) ->
     format!("repeaty-sync-obj-chunk/v1\0{group_id}\0{object_key}\0{offset}").into_bytes()
 }
 
+/// Canonical JSON serialization with UTF-16 code unit key ordering matching JS `Array.prototype.sort()`.
+pub(super) fn canonical_json(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+            let mut out = String::from("{");
+            for (index, key) in keys.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).expect("json key string"));
+                out.push(':');
+                out.push_str(&canonical_json(&map[key]));
+            }
+            out.push('}');
+            out
+        }
+        serde_json::Value::Array(items) => {
+            let mut out = String::from("[");
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&canonical_json(item));
+            }
+            out.push(']');
+            out
+        }
+        _ => serde_json::to_string(value).expect("json scalar"),
+    }
+}
+
+pub(super) fn derive_deterministic_nonce(
+    enc_key: &[u8; 32],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> [u8; NONCE_LEN] {
+    let plaintext_hash = Sha256::digest(plaintext);
+    let mut hasher = Sha256::new();
+    hasher.update(b"repeaty-sync-nonce/v1\0");
+    hasher.update(enc_key);
+    hasher.update(b"\0");
+    hasher.update(aad);
+    hasher.update(b"\0");
+    hasher.update(plaintext_hash);
+    let digest = hasher.finalize();
+    let mut nonce = [0u8; NONCE_LEN];
+    nonce.copy_from_slice(&digest[..NONCE_LEN]);
+    nonce
+}
+
+pub(super) fn encrypt_deterministic(
+    enc_key: &[u8; 32],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Result<(String, String)> {
+    let unbound = UnboundKey::new(&AES_256_GCM, enc_key).map_err(|_| "sync-crypto-error")?;
+    let key = LessSafeKey::new(unbound);
+    let nonce_bytes = derive_deterministic_nonce(enc_key, aad, plaintext);
+    let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+    let mut in_out = plaintext.to_vec();
+    key.seal_in_place_append_tag(nonce, Aad::from(aad), &mut in_out)
+        .map_err(|_| "sync-crypto-error")?;
+    Ok((STANDARD.encode(nonce_bytes), STANDARD.encode(in_out)))
+}
+
+#[cfg(test)]
 pub(super) fn encrypt(
     enc_key: &[u8; 32],
     aad: &[u8],

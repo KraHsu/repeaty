@@ -200,6 +200,7 @@ type ImportPlan = {
   sources: PlannedSource[]
   importer: MaterialImporterContribution
   expiresAt: number
+  release: () => void
 }
 
 /** Library-owned transaction facade. Views and plugins never acquire the repository write port. */
@@ -214,7 +215,11 @@ export function createMaterialCommands(context: LibraryContext) {
       if (existing) return existing
       const plans = new Map<string, ImportPlan>()
       const checkPlanCapacity = () => {
-        for (const [id, plan] of plans) if (plan.expiresAt < Date.now()) plans.delete(id)
+        for (const [id, plan] of plans)
+          if (plan.expiresAt < Date.now()) {
+            plan.release()
+            plans.delete(id)
+          }
         if (plans.size >= 4) throw new Error('待确认的导入过多，请先确认或取消。')
       }
       let target: LibraryContext['repository'] | undefined
@@ -310,7 +315,10 @@ export function createMaterialCommands(context: LibraryContext) {
           throw new Error('摘录与原文不一致，请重新选取。')
         return { ...data, excerpt: { ...excerpt, locator } }
       }
-      const clear = () => plans.clear()
+      const clear = () => {
+        for (const plan of plans.values()) plan.release()
+        plans.clear()
+      }
       plugin.signal.addEventListener('abort', clear, { once: true })
       const api: MaterialHostApi = {
         capabilities() {
@@ -552,187 +560,194 @@ export function createMaterialCommands(context: LibraryContext) {
             throw new Error('关联文件路径或大小无效；每批总大小不得超过128 MB。')
           const startRevision = context.revision
           const files = [...request.files]
-          return plugin.runTask(
-            { id: `import-${crypto.randomUUID()}`, title: importer.title, signal },
-            async (task) => {
-              const prepared: PlannedSource[] = []
-              const fingerprints: unknown[] = []
-              const resourceAssets = new Map<string, MediaUpload>()
-              const resourceDigests = new WeakMap<Blob, Promise<string>>()
-              let preparedBytes = files.reduce((sum, file) => sum + file.size, 0)
-              const imported = new Map(
-                context.library.value.sources.flatMap((source) =>
-                  source.document?.importKey
-                    ? [[source.document.importKey, source.id] as const]
-                    : [],
-                ),
-              )
-              for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
-                assertCurrent()
-                task.signal.throwIfAborted()
-                const file = files[fileIndex]!
-                const fileHash = await digest(file)
-                const candidates = z
-                  .array(candidateSchema)
-                  .max(MAX_CANDIDATES)
-                  .parse(await importer.parse(file, { ...task, files: relatedFiles }))
-                assertCurrent()
-                task.signal.throwIfAborted()
-                if (importerFor(importerId) !== importer) throw new Error('材料导入器已变化。')
-                validateTree(candidates)
-                if (!candidates.length || prepared.length + candidates.length > MAX_CANDIDATES)
-                  throw new Error('每批应包含1至1000份材料。')
-                const original: MediaUpload = {
-                  blob: new Blob([file], { type: originalType(file) }),
-                  meta: mediaSchema.parse({
-                    id: crypto.randomUUID(),
-                    name: file.name,
-                    size: file.size,
-                    type: originalType(file),
-                    createdAt: new Date().toISOString(),
-                  }),
-                }
-                const group: PlannedSource[] = []
-                for (const candidate of candidates) {
-                  const resources: MediaUpload[] = []
-                  const resourceRefs: { path: string; mediaId: string }[] = []
-                  const resourceHashes: { path: string; hash: string; type: string }[] = []
-                  for (const resource of candidate.resources ?? []) {
-                    if (!resource.blob.size || resource.blob.size > MAX_MEDIA_BYTES)
-                      throw new Error('文档关联资源不能超过10 MB。')
-                    let hashing = resourceDigests.get(resource.blob)
-                    if (!hashing) {
-                      hashing = digest(resource.blob)
-                      resourceDigests.set(resource.blob, hashing)
-                    }
-                    const hash = await hashing
-                    const key = `${resource.blob.type}:${hash}`
-                    let asset = resourceAssets.get(key)
-                    if (!asset) {
-                      preparedBytes += resource.blob.size
-                      if (preparedBytes > MAX_BATCH_BYTES)
-                        throw new Error('文档原件与关联资源每批总大小不能超过128 MB。')
-                      asset = {
-                        blob: resource.blob,
-                        meta: mediaSchema.parse({
-                          id: crypto.randomUUID(),
-                          name: resource.path.split('/').at(-1),
-                          size: resource.blob.size,
-                          type: resource.blob.type,
-                          createdAt: new Date().toISOString(),
-                        }),
-                      }
-                      resourceAssets.set(key, asset)
-                    }
-                    resources.push(asset)
-                    resourceRefs.push({ path: resource.path, mediaId: asset.meta.id })
-                    resourceHashes.push({ path: resource.path, hash, type: resource.blob.type })
-                    await task.yield()
-                  }
-                  const snapshot = prepareSource({
-                    title: candidate.title,
-                    url: candidate.url ?? '',
-                    format: candidate.format,
-                    content: candidate.text,
-                  })
-                  const importKey = await digest(
-                    canonical({
-                      provider: plugin.pluginId,
-                      fileHash,
-                      candidate: {
-                        ...candidate,
-                        resources: resourceHashes.sort((a, b) => a.path.localeCompare(b.path)),
-                        studySequence: candidate.studySequence
-                          ? { ...candidate.studySequence, mode: undefined }
-                          : undefined,
-                      },
+          const releasePrepare = context.holdPendingPlan()
+          try {
+            return await plugin.runTask(
+              { id: `import-${crypto.randomUUID()}`, title: importer.title, signal },
+              async (task) => {
+                const prepared: PlannedSource[] = []
+                const fingerprints: unknown[] = []
+                const resourceAssets = new Map<string, MediaUpload>()
+                const resourceDigests = new WeakMap<Blob, Promise<string>>()
+                let preparedBytes = files.reduce((sum, file) => sum + file.size, 0)
+                const imported = new Map(
+                  context.library.value.sources.flatMap((source) =>
+                    source.document?.importKey
+                      ? [[source.document.importKey, source.id] as const]
+                      : [],
+                  ),
+                )
+                for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
+                  assertCurrent()
+                  task.signal.throwIfAborted()
+                  const file = files[fileIndex]!
+                  const fileHash = await digest(file)
+                  const candidates = z
+                    .array(candidateSchema)
+                    .max(MAX_CANDIDATES)
+                    .parse(await importer.parse(file, { ...task, files: relatedFiles }))
+                  assertCurrent()
+                  task.signal.throwIfAborted()
+                  if (importerFor(importerId) !== importer) throw new Error('材料导入器已变化。')
+                  validateTree(candidates)
+                  if (!candidates.length || prepared.length + candidates.length > MAX_CANDIDATES)
+                    throw new Error('每批应包含1至1000份材料。')
+                  const original: MediaUpload = {
+                    blob: new Blob([file], { type: originalType(file) }),
+                    meta: mediaSchema.parse({
+                      id: crypto.randomUUID(),
+                      name: file.name,
+                      size: file.size,
+                      type: originalType(file),
+                      createdAt: new Date().toISOString(),
                     }),
-                  )
-                  const duplicateId = imported.get(importKey)
-                  snapshot.source.document = {
-                    schemaVersion: 1,
-                    providerId: plugin.pluginId,
-                    readerId: candidate.readerId,
-                    format: candidate.documentFormat,
-                    originalMediaId: original.meta.id,
-                    importKey,
-                    path: candidate.documentPath,
-                    data: candidate.documentData,
-                    container: candidate.container,
-                    resources: resourceRefs.length ? resourceRefs : undefined,
                   }
-                  group.push({
-                    ...snapshot,
-                    original,
-                    importKey,
-                    key: `${fileIndex}:${candidate.key}`,
-                    duplicateId,
-                    resources,
-                  })
-                  if (!duplicateId) imported.set(importKey, snapshot.source.id)
-                }
-                candidates.forEach((candidate, index) => {
-                  if (candidate.studySequence) {
-                    const root =
-                      group[
-                        candidates.findIndex(
-                          (item) => item.key === candidate.studySequence!.groupKey,
-                        )
-                      ]
-                    if (
-                      !root ||
-                      !root.source.document?.container ||
-                      candidate.parentKey !== candidate.studySequence.groupKey
-                    )
-                      throw new Error('章节必须属于同批导入的书籍。')
-                    group[index]!.source.studySequence = {
-                      groupId: root.duplicateId ?? root.source.id,
-                      index: candidate.studySequence.index,
-                      mode: candidate.studySequence.mode,
-                      completed: false,
+                  const group: PlannedSource[] = []
+                  for (const candidate of candidates) {
+                    const resources: MediaUpload[] = []
+                    const resourceRefs: { path: string; mediaId: string }[] = []
+                    const resourceHashes: { path: string; hash: string; type: string }[] = []
+                    for (const resource of candidate.resources ?? []) {
+                      if (!resource.blob.size || resource.blob.size > MAX_MEDIA_BYTES)
+                        throw new Error('文档关联资源不能超过10 MB。')
+                      let hashing = resourceDigests.get(resource.blob)
+                      if (!hashing) {
+                        hashing = digest(resource.blob)
+                        resourceDigests.set(resource.blob, hashing)
+                      }
+                      const hash = await hashing
+                      const key = `${resource.blob.type}:${hash}`
+                      let asset = resourceAssets.get(key)
+                      if (!asset) {
+                        preparedBytes += resource.blob.size
+                        if (preparedBytes > MAX_BATCH_BYTES)
+                          throw new Error('文档原件与关联资源每批总大小不能超过128 MB。')
+                        asset = {
+                          blob: resource.blob,
+                          meta: mediaSchema.parse({
+                            id: crypto.randomUUID(),
+                            name: resource.path.split('/').at(-1),
+                            size: resource.blob.size,
+                            type: resource.blob.type,
+                            createdAt: new Date().toISOString(),
+                          }),
+                        }
+                        resourceAssets.set(key, asset)
+                      }
+                      resources.push(asset)
+                      resourceRefs.push({ path: resource.path, mediaId: asset.meta.id })
+                      resourceHashes.push({ path: resource.path, hash, type: resource.blob.type })
+                      await task.yield()
                     }
+                    const snapshot = prepareSource({
+                      title: candidate.title,
+                      url: candidate.url ?? '',
+                      format: candidate.format,
+                      content: candidate.text,
+                    })
+                    const importKey = await digest(
+                      canonical({
+                        provider: plugin.pluginId,
+                        fileHash,
+                        candidate: {
+                          ...candidate,
+                          resources: resourceHashes.sort((a, b) => a.path.localeCompare(b.path)),
+                          studySequence: candidate.studySequence
+                            ? { ...candidate.studySequence, mode: undefined }
+                            : undefined,
+                        },
+                      }),
+                    )
+                    const duplicateId = imported.get(importKey)
+                    snapshot.source.document = {
+                      schemaVersion: 1,
+                      providerId: plugin.pluginId,
+                      readerId: candidate.readerId,
+                      format: candidate.documentFormat,
+                      originalMediaId: original.meta.id,
+                      importKey,
+                      path: candidate.documentPath,
+                      data: candidate.documentData,
+                      container: candidate.container,
+                      resources: resourceRefs.length ? resourceRefs : undefined,
+                    }
+                    group.push({
+                      ...snapshot,
+                      original,
+                      importKey,
+                      key: `${fileIndex}:${candidate.key}`,
+                      duplicateId,
+                      resources,
+                    })
+                    if (!duplicateId) imported.set(importKey, snapshot.source.id)
                   }
-                  if (!candidate.parentKey) return
-                  const parent =
-                    group[candidates.findIndex((item) => item.key === candidate.parentKey)]!
-                  group[index]!.source.parentSourceId = parent.duplicateId ?? parent.source.id
+                  candidates.forEach((candidate, index) => {
+                    if (candidate.studySequence) {
+                      const root =
+                        group[
+                          candidates.findIndex(
+                            (item) => item.key === candidate.studySequence!.groupKey,
+                          )
+                        ]
+                      if (
+                        !root ||
+                        !root.source.document?.container ||
+                        candidate.parentKey !== candidate.studySequence.groupKey
+                      )
+                        throw new Error('章节必须属于同批导入的书籍。')
+                      group[index]!.source.studySequence = {
+                        groupId: root.duplicateId ?? root.source.id,
+                        index: candidate.studySequence.index,
+                        mode: candidate.studySequence.mode,
+                        completed: false,
+                      }
+                    }
+                    if (!candidate.parentKey) return
+                    const parent =
+                      group[candidates.findIndex((item) => item.key === candidate.parentKey)]!
+                    group[index]!.source.parentSourceId = parent.duplicateId ?? parent.source.id
+                  })
+                  fingerprints.push({ fileHash, candidates: group.map((entry) => entry.importKey) })
+                  prepared.push(...group)
+                  task.progress({ completed: fileIndex + 1, total: files.length })
+                  await task.yield()
+                }
+                revision(startRevision)
+                task.signal.throwIfAborted()
+                const id = crypto.randomUUID()
+                const visible: MaterialImportPlan = {
+                  id,
+                  revision: startRevision,
+                  candidates: prepared.map((item) => ({
+                    key: item.key,
+                    title: item.source.title,
+                    duplicate: !!item.duplicateId,
+                  })),
+                }
+                const fingerprint = await digest(
+                  canonical({ importer: importerId, files: fingerprints }),
+                )
+                revision(startRevision)
+                task.signal.throwIfAborted()
+                // Other preparations may have finished while this parser or digest was pending.
+                checkPlanCapacity()
+                plans.set(id, {
+                  public: visible,
+                  fingerprint,
+                  sources: prepared,
+                  importer,
+                  expiresAt: Date.now() + 15 * 60_000,
+                  release: context.holdPendingPlan(),
                 })
-                fingerprints.push({ fileHash, candidates: group.map((entry) => entry.importKey) })
-                prepared.push(...group)
-                task.progress({ completed: fileIndex + 1, total: files.length })
-                await task.yield()
-              }
-              revision(startRevision)
-              task.signal.throwIfAborted()
-              const id = crypto.randomUUID()
-              const visible: MaterialImportPlan = {
-                id,
-                revision: startRevision,
-                candidates: prepared.map((item) => ({
-                  key: item.key,
-                  title: item.source.title,
-                  duplicate: !!item.duplicateId,
-                })),
-              }
-              const fingerprint = await digest(
-                canonical({ importer: importerId, files: fingerprints }),
-              )
-              revision(startRevision)
-              task.signal.throwIfAborted()
-              // Other preparations may have finished while this parser or digest was pending.
-              checkPlanCapacity()
-              plans.set(id, {
-                public: visible,
-                fingerprint,
-                sources: prepared,
-                importer,
-                expiresAt: Date.now() + 15 * 60_000,
-              })
-              return structuredClone(visible)
-            },
-          )
+                return structuredClone(visible)
+              },
+            )
+          } finally {
+            releasePrepare()
+          }
         },
         discardImport(id) {
+          plans.get(id)?.release()
           plans.delete(id)
         },
         async commitImport(request) {
@@ -745,8 +760,10 @@ export function createMaterialCommands(context: LibraryContext) {
             throw new Error('材料导入器已变化，请重新预览。')
           const id = await receiptId(request.operationId)
           const completed = prior(id, plan.fingerprint, 'import')
-          if (completed)
+          if (completed) {
+            plan.release()
             return { sourceIds: [...completed.result.sourceIds], revision: context.revision }
+          }
           revision(request.expectedRevision)
           if (request.expectedRevision !== plan.public.revision)
             throw new Error('导入预览已过期，请重新选择文件。')
@@ -778,6 +795,7 @@ export function createMaterialCommands(context: LibraryContext) {
               undoLabel: additions.length ? '导入材料' : false,
             },
           )
+          plan.release()
           assertCurrent()
           return { sourceIds, revision: context.revision }
         },

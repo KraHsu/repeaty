@@ -30,6 +30,7 @@ export interface BrowserSyncStorage {
   readSyncConfig<T = unknown>(key: string): Promise<T | undefined>
   writeSyncConfig(key: string, value: unknown): Promise<void>
   deleteSyncConfig(key: string): Promise<void>
+  ensureSyncIdentity?(generate: () => string): Promise<string>
   syncRequest(method: string, payload?: Record<string, unknown>): Promise<unknown>
 }
 export interface DeviceSyncOptions {
@@ -192,6 +193,8 @@ export function createSyncController(
     refreshing = false
   let committing = false
   let closing: Promise<void> | undefined
+  let activeTask: Promise<void> | undefined
+  let refreshTask: Promise<void> | undefined
   let stagedToken = ''
   let preview:
     | {
@@ -806,34 +809,51 @@ export function createSyncController(
     if (active) return
     active = true
     const generation = ++epoch
+    const previousActive = activeTask
+    const previousRefresh = refreshTask
     update({ phase: 'busy', error: null, ...(action.type === 'refresh' ? {} : { message: null }) })
-    try {
-      await execute(action, request(generation), generation)
-    } catch (issue) {
-      if (alive && generation === epoch && options.current())
-        update({ phase: 'error', error: syncErrorMessage(issue) })
-    } finally {
-      if (alive && generation === epoch) {
-        active = false
-        if (data.value.phase === 'busy') update({ phase: 'idle' })
+    let task!: Promise<void>
+    task = (async () => {
+      try {
+        if (previousActive) await previousActive.catch(() => {})
+        if (previousRefresh) await previousRefresh.catch(() => {})
+        if (!alive || generation !== epoch || !options.current()) return
+        await execute(action, request(generation), generation)
+      } catch (issue) {
+        if (alive && generation === epoch && options.current())
+          update({ phase: 'error', error: syncErrorMessage(issue) })
+      } finally {
+        if (activeTask === task) activeTask = undefined
+        if (alive && generation === epoch) {
+          active = false
+          if (data.value.phase === 'busy') update({ phase: 'idle' })
+        }
       }
-    }
+    })()
+    activeTask = task
+    return task
   }
   return {
     state,
     run,
     async refresh() {
-      if (!alive || active || refreshing || !options.current()) return
+      if (!alive || active || activeTask || refreshing || !options.current()) return
       const generation = epoch
       refreshing = true
-      try {
-        await status(request(generation))
-      } catch (issue) {
-        if (alive && generation === epoch && options.current())
-          update({ error: syncErrorMessage(issue) })
-      } finally {
-        refreshing = false
-      }
+      let task!: Promise<void>
+      task = (async () => {
+        try {
+          await status(request(generation))
+        } catch (issue) {
+          if (alive && generation === epoch && options.current())
+            update({ error: syncErrorMessage(issue) })
+        } finally {
+          refreshing = false
+          if (refreshTask === task) refreshTask = undefined
+        }
+      })()
+      refreshTask = task
+      return task
     },
     dispose() {
       if (closing) return closing
