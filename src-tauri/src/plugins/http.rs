@@ -181,7 +181,7 @@ pub(super) fn prepare(
         revision = Some(snapshot.revision);
     }
     let mut request = host
-        .client
+        .http_client()?
         .request(
             Method::from_bytes(method.as_bytes()).map_err(|_| "invalid-data")?,
             url,
@@ -433,7 +433,8 @@ mod tests {
             .unwrap();
         *request.url_mut() = Url::parse(&format!("http://{address}/")).unwrap();
         assert!(
-            host.client
+            host.http_client()
+                .unwrap()
                 .execute(request)
                 .await
                 .unwrap()
@@ -521,7 +522,7 @@ mod tests {
             axum::serve(listener, router).await.unwrap();
         });
         let prepared = Prepared {
-            request: host.client.get(format!("http://{addr}/")),
+            request: host.http_client().unwrap().get(format!("http://{addr}/")),
             plugin: "sample".into(),
             slot: Some("account".into()),
             revision: Some(1),
@@ -558,7 +559,7 @@ mod tests {
                 axum::serve(listener, router).await.unwrap();
             });
             let prepared = Prepared {
-                request: host.client.get(format!("http://{addr}/")),
+                request: host.http_client().unwrap().get(format!("http://{addr}/")),
                 plugin: "sample".into(),
                 slot: None,
                 revision: None,

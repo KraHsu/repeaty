@@ -47,6 +47,7 @@ struct Client {
 struct OwnedClient {
     binding: Binding,
     profile: String,
+    proxy_version: u64,
     client: Arc<Client>,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -58,6 +59,7 @@ struct ThreadOwner {
 }
 pub(super) struct Manager {
     directory: PathBuf,
+    proxy: Arc<crate::proxy::ProxyManager>,
     clients: Mutex<HashMap<String, OwnedClient>>,
     starting: AsyncMutex<()>,
     threads: Mutex<HashMap<String, ThreadOwner>>,
@@ -144,7 +146,12 @@ pub(super) fn resolve_executable(explicit: Option<&str>) -> Result<PathBuf> {
         .find(|path| native_file(path))
         .ok_or_else(|| "model-codex-missing".into())
 }
-fn command(executable: &Path, home: &Path, cwd: &Path) -> Command {
+fn command(
+    executable: &Path,
+    home: &Path,
+    cwd: &Path,
+    proxy: &crate::proxy::ProxyManager,
+) -> Command {
     let mut command = Command::new(executable);
     command
         .env_clear()
@@ -153,20 +160,12 @@ fn command(executable: &Path, home: &Path, cwd: &Path) -> Command {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    for name in [
-        "SYSTEMROOT",
-        "WINDIR",
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "ALL_PROXY",
-        "NO_PROXY",
-        "SSL_CERT_FILE",
-        "SSL_CERT_DIR",
-    ] {
+    for name in ["SYSTEMROOT", "WINDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"] {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
         }
     }
+    proxy.apply_to_command(&mut command);
     for name in [
         "HOME",
         "USERPROFILE",
@@ -210,10 +209,15 @@ fn isolated_config(features: &[String]) -> Vec<String> {
     );
     values
 }
-async fn discover_features(executable: &Path, home: &Path, cwd: &Path) -> Result<Vec<String>> {
+async fn discover_features(
+    executable: &Path,
+    home: &Path,
+    cwd: &Path,
+    proxy: &crate::proxy::ProxyManager,
+) -> Result<Vec<String>> {
     let output = tokio::time::timeout(
         Duration::from_secs(15),
-        command(executable, home, cwd)
+        command(executable, home, cwd, proxy)
             .args(["features", "list"])
             .output(),
     )
@@ -249,8 +253,9 @@ impl Client {
         cwd: PathBuf,
         binding: Binding,
         identity: ActiveIdentity,
+        proxy: &crate::proxy::ProxyManager,
     ) -> Result<Arc<Self>> {
-        Self::start_configured(executable, home, cwd, binding, identity, &[]).await
+        Self::start_configured(executable, home, cwd, binding, identity, proxy, &[]).await
     }
     async fn start_configured(
         executable: &Path,
@@ -258,11 +263,12 @@ impl Client {
         cwd: PathBuf,
         binding: Binding,
         identity: ActiveIdentity,
+        proxy: &crate::proxy::ProxyManager,
         provider_overrides: &[String],
     ) -> Result<Arc<Self>> {
-        let features = discover_features(executable, home, &cwd).await?;
+        let features = discover_features(executable, home, &cwd, proxy).await?;
         check_scope(&binding, &identity)?;
-        let mut command = command(executable, home, &cwd);
+        let mut command = command(executable, home, &cwd, proxy);
         for value in isolated_config(&features) {
             command.args(["-c", &value]);
         }
@@ -545,7 +551,14 @@ impl Drop for Manager {
     }
 }
 impl Manager {
+    #[cfg(test)]
     pub fn new(directory: PathBuf) -> Result<Self> {
+        Self::new_with_proxy(directory, crate::proxy::ProxyManager::default_in_memory())
+    }
+    pub fn new_with_proxy(
+        directory: PathBuf,
+        proxy: Arc<crate::proxy::ProxyManager>,
+    ) -> Result<Self> {
         std::fs::create_dir_all(&directory).map_err(|_| "model-storage-error")?;
         let path = directory.join("owned-threads.json");
         let threads: HashMap<String, ThreadOwner> = if path.exists() {
@@ -566,6 +579,7 @@ impl Manager {
         }
         Ok(Self {
             directory,
+            proxy,
             clients: Mutex::new(HashMap::new()),
             starting: AsyncMutex::new(()),
             threads: Mutex::new(threads),
@@ -708,16 +722,29 @@ impl Manager {
             return Err("model-activation-ended".into());
         }
         check_scope(binding, &identity)?;
+        let proxy_version = self.proxy.snapshot().0;
         self.clients
             .lock()
             .map_err(|_| "model-failed")?
             .retain(|_, entry| !entry.client.stopped.load(Ordering::Acquire));
+        if let Some(stale) = self
+            .clients
+            .lock()
+            .map_err(|_| "model-failed")?
+            .get(&key)
+            .filter(|value| value.proxy_version != proxy_version)
+            .map(|value| value.client.clone())
+        {
+            stale.cancel.cancel();
+        }
         if let Some(client) = self
             .clients
             .lock()
             .map_err(|_| "model-failed")?
             .get(&key)
-            .filter(|value| !value.client.cancel.is_cancelled())
+            .filter(|value| {
+                value.proxy_version == proxy_version && !value.client.cancel.is_cancelled()
+            })
             .map(|value| value.client.clone())
         {
             return Ok(client);
@@ -749,8 +776,15 @@ impl Manager {
         let cwd = home.join("isolated-workdir");
         std::fs::create_dir_all(&cwd).map_err(|_| "model-storage-error")?;
         let executable = resolve_executable(profile.executable.as_deref())?;
-        let client =
-            Client::start(&executable, &home, cwd, binding.clone(), identity.clone()).await?;
+        let client = Client::start(
+            &executable,
+            &home,
+            cwd,
+            binding.clone(),
+            identity.clone(),
+            &self.proxy,
+        )
+        .await?;
         // Publish under the same generation lock as dispose/remove invalidation.
         // Otherwise cancellation can scan clients immediately before this insert.
         let generations = self.generations.lock().map_err(|_| "model-failed")?;
@@ -775,6 +809,7 @@ impl Manager {
             OwnedClient {
                 binding: binding.clone(),
                 profile: profile.id.clone(),
+                proxy_version,
                 client: client.clone(),
             },
         );
@@ -1300,12 +1335,14 @@ mod tests {
                 "model_providers.fixture={{name=\"Fixture\",base_url=\"http://{address}\",wire_api=\"responses\",requires_openai_auth=false,supports_websockets=false}}"
             ),
         ];
+        let proxy = crate::proxy::ProxyManager::default_in_memory();
         let client = Client::start_configured(
             &resolve_executable(None).unwrap(),
             root.path(),
             cwd.clone(),
             binding,
             identity,
+            &proxy,
             &overrides,
         )
         .await

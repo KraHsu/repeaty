@@ -488,25 +488,44 @@ fn plugin_file(root: &Dir, id: &str, payload: Value) -> Result<Value> {
 #[derive(Clone)]
 pub struct Plugins {
     secrets: Arc<Mutex<secrets::Secrets>>,
-    client: reqwest::Client,
+    clients: Arc<crate::proxy::ProxyClientCache>,
     models: Arc<models::Models>,
     network: Arc<network::Network>,
 }
 impl Plugins {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(directory: &Path) -> Result<Self> {
+        Self::new_with_proxy(directory, crate::proxy::ProxyManager::default_in_memory())
+    }
+    pub fn new_with_proxy(
+        directory: &Path,
+        proxy: Arc<crate::proxy::ProxyManager>,
+    ) -> Result<Self> {
         let secrets = Arc::new(Mutex::new(secrets::Secrets::open(
             &directory.join("plugin-secrets.sqlite3"),
         )?));
+        let clients = Arc::new(crate::proxy::ProxyClientCache::new(
+            proxy.clone(),
+            |builder| {
+                builder
+                    .timeout(std::time::Duration::from_secs(20))
+                    .redirect(reqwest::redirect::Policy::none())
+            },
+        ));
+        let _ = clients.client("plugin-network-error")?;
         Ok(Self {
-            models: Arc::new(models::Models::new(directory, secrets.clone())?),
+            models: Arc::new(models::Models::new_with_proxy(
+                directory,
+                secrets.clone(),
+                proxy,
+            )?),
             network: Arc::new(network::Network::default()),
             secrets,
-            client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(20))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|_| "plugin-network-error")?,
+            clients,
         })
+    }
+    pub(super) fn http_client(&self) -> Result<reqwest::Client> {
+        self.clients.client("plugin-network-error")
     }
     fn trusted(&self, package: &Package) -> Result<()> {
         if self
