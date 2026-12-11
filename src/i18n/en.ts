@@ -1967,4 +1967,8 @@ export const en = {
     'Reset {count} selected cards to new? Their review progress, memory stability, and leech flags will be reset. Review history is kept, and you can undo this action.',
   卡片已恢复为新卡: 'Card reset to new',
   '已将 {count} 张卡片恢复为新卡': 'Reset {count} cards to new',
+  '公式过长，可左右滑动查看 →': 'Formula overflows — scroll horizontally →',
+  '← 左右均有未显示内容 →': '← More on both sides →',
+  '← 已滑动至末尾': '← Reached end of formula',
+  '公式过长，可左右滑动查看完整内容': 'Wide formula — scroll horizontally to view all',
 } as const
