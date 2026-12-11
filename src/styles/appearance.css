@@ -23,6 +23,74 @@
 .plain-paragraph {
   margin-block: 0 var(--reading-paragraph-spacing, 0.75em);
 }
+.markdown-content li > :where(ul, ol) {
+  margin-block: 0.25em 0;
+}
+.markdown-content li > p {
+  margin-block: 0 0.45em;
+}
+.markdown-content li > p:last-child {
+  margin-bottom: 0;
+}
+.markdown-content .katex-display[data-math-overflow='true'] {
+  position: relative;
+  padding: 10px 0 4px;
+  margin-block: 0.75em;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(28, 28, 30, 0.025);
+  text-align: left;
+  transition:
+    border-color 200ms ease-out,
+    background-color 200ms ease-out;
+}
+:root.dark .markdown-content .katex-display[data-math-overflow='true'] {
+  background: rgba(255, 255, 255, 0.03);
+}
+.markdown-content .katex-display[data-math-overflow='true'][data-math-overflow-right='true'] {
+  border-right: 2px solid var(--ui-primary);
+}
+.markdown-content .katex-display[data-math-overflow='true'][data-math-overflow-left='true'] {
+  border-left: 2px solid var(--ui-primary);
+}
+.markdown-content .katex-display[data-math-overflow='true']:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
+.markdown-content .katex-display[data-math-overflow='true'] > .katex {
+  display: inline-block;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding-inline: 14px;
+  text-align: left;
+}
+.markdown-content .katex-display[data-math-overflow='true']::after {
+  content: attr(data-math-hint);
+  display: block;
+  position: sticky;
+  left: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 4px 12px 12px;
+  border-top: 1px solid var(--ui-border-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-meta, 12px);
+  line-height: 1.4;
+  color: var(--ui-text-muted);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+}
+.markdown-content
+  .katex-display[data-math-overflow='true'][data-math-overflow-left='true']:not(
+    [data-math-overflow-right='true']
+  )::after {
+  text-align: left;
+}
 .markdown-content mark,
 .source-original mark {
   background: var(--reading-highlight) !important;

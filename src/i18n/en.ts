@@ -392,8 +392,12 @@ export const en = {
   '本轮材料已处理完，当前没有可复习卡片。':
     'You have finished this round of materials. No cards are due right now.',
   返回学习概览: 'Back to overview',
+  全库卡片与今日阅读材料交替学习:
+    'Interleave due cards from all decks with today’s reading materials',
   '按现有复习额度安排卡片，在其中穿插今天待阅读的材料。':
     'Use your current review limits and include materials ready to read today.',
+  '按现有复习额度安排全库各卡组卡片，在其中穿插今天待阅读的材料。':
+    'Schedule due cards across all decks using your current review limits, interleaved with materials ready to read today.',
   '每篇材料之间复习几张卡片？': 'How many cards between materials?',
   '其中一类处理完后继续另一类。结束或刷新页面后，下次重新开始一轮。':
     'Continue with the remaining type when one runs out. Ending or reloading starts a new round next time.',
@@ -1967,4 +1971,8 @@ export const en = {
     'Reset {count} selected cards to new? Their review progress, memory stability, and leech flags will be reset. Review history is kept, and you can undo this action.',
   卡片已恢复为新卡: 'Card reset to new',
   '已将 {count} 张卡片恢复为新卡': 'Reset {count} cards to new',
+  '公式过长，可左右滑动查看 →': 'Formula overflows — scroll horizontally →',
+  '← 左右均有未显示内容 →': '← More on both sides →',
+  '← 已滑动至末尾': '← Reached end of formula',
+  '公式过长，可左右滑动查看完整内容': 'Wide formula — scroll horizontally to view all',
 } as const

@@ -1602,8 +1602,41 @@
   }
   .markdown-content ul,
   .markdown-content ol {
-    padding-left: 1.5em;
+    padding-inline-start: 1.75em;
     text-align: left;
+  }
+  .markdown-content ul {
+    list-style-type: disc;
+  }
+  .markdown-content ul ul {
+    list-style-type: circle;
+  }
+  .markdown-content ul ul ul {
+    list-style-type: square;
+  }
+  .markdown-content ol {
+    list-style-type: decimal;
+  }
+  .markdown-content ol ol {
+    list-style-type: lower-alpha;
+  }
+  .markdown-content ol ol ol {
+    list-style-type: lower-roman;
+  }
+  .markdown-content li {
+    padding-inline-start: 0.15em;
+  }
+  .markdown-content li + li {
+    margin-top: 0.25em;
+  }
+  .markdown-content li::marker {
+    color: var(--ui-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .markdown-content li:has(> .reading-task-toggle),
+  .markdown-content li:has(> p:first-child > .reading-task-toggle) {
+    list-style-type: none;
+    padding-inline-start: 0;
   }
   .markdown-content pre {
     text-align: left;
@@ -2250,9 +2283,6 @@
     body:has(.app-layout.desktop-window) .leetcode-source {
       grid-template-columns: minmax(0, 1fr);
     }
-    body:has(.app-layout.desktop-window) .editor-layout-toggle {
-      display: none;
-    }
     body:has(.app-layout.desktop-window) .note-side {
       padding: 10px 12px 12px;
     }
@@ -2496,7 +2526,8 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  body:not(:has(.app-layout.desktop-window)) .editor-layout-toggle {
+  /* Unlayered so display:none overrides Nuxt UI @layer utilities (.inline-flex) on narrow desktop too. */
+  .editor-layout-toggle {
     display: none;
   }
   body:not(:has(.app-layout.desktop-window)) .note-side {

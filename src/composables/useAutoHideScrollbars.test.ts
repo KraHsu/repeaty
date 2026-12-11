@@ -170,4 +170,37 @@ describe('useAutoHideScrollbars (zero-width macOS overlay)', () => {
 
     stop()
   })
+
+  it('reveals the horizontal overlay thumb when hovering anywhere over an overflowing display formula', () => {
+    vi.useFakeTimers()
+    const raf = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        cb(0)
+        return 1
+      })
+    const stop = installAutoHideScrollbars(window, 600)
+
+    const math = document.createElement('span')
+    math.className = 'katex-display'
+    math.style.display = 'block'
+    math.style.overflowX = 'auto'
+    math.style.overflowY = 'hidden'
+    mockScrollMetrics(math, {
+      clientWidth: 320,
+      clientHeight: 80,
+      scrollWidth: 680,
+      scrollHeight: 80,
+    })
+    document.body.append(math)
+
+    math.dispatchEvent(new MouseEvent('pointermove', { clientX: 120, clientY: 20, bubbles: true }))
+    const hThumb = document.querySelector<HTMLElement>('.mac-scrollbar-thumb.is-horizontal')
+    expect(hThumb).not.toBeNull()
+    expect(hThumb!.classList.contains('is-visible')).toBe(true)
+    expect(hThumb!.classList.contains('is-hovered')).toBe(true)
+
+    stop()
+    raf.mockRestore()
+  })
 })
