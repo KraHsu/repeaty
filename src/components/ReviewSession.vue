@@ -7,7 +7,7 @@ import { t, msg } from '../i18n'
 import { useNotifications } from '../notifications'
 
 import { defineAsyncComponent, computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, Check, RotateCcw, Ellipsis, Layers } from '@lucide/vue'
+import { ArrowLeft, Check, RotateCcw, Ellipsis, Layers, Pencil, Undo2, X } from '@lucide/vue'
 import '../styles/review-deck.css'
 import { shortcutBlocked } from '../shortcuts'
 import { useOptionalInputCommands } from '../input/controller'
@@ -289,6 +289,17 @@ const grades = [
   { value: 3, label: '良好', hint: '正确回答', class: 'good' },
   { value: 4, label: '简单', hint: '轻松答对', class: 'easy' },
 ] as const
+
+function gradeAriaLabel(item: (typeof grades)[number]) {
+  const name = t(item.label)
+  const interval = practice.value
+    ? t('不改进度')
+    : preview.value
+      ? intervalLabel(preview.value[item.value].card.due, clock.value)
+      : ''
+  const shortcut = bindingLabel(`review.${item.class}`, String(item.value))
+  return [name, interval, shortcut].filter(Boolean).join(' · ')
+}
 
 function selectNext() {
   clock.value = new Date()
@@ -623,34 +634,74 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="review-space b-review-space">
-    <header v-if="!mixedCardId" class="review-header">
-      <UiButton
-        variant="ghost"
-        class="text-button"
-        :disabled="busy || questionState.busy || grading"
-        @click="emit('close')"
-      >
-        <ArrowLeft :size="17" /> {{ study ? t('结束专项练习') : t('结束复习') }}
-      </UiButton>
-      <span
-        v-if="deck || deckId"
-        class="b-review-deck"
-        :title="deck?.name ?? library.decks.find((entry) => entry.id === deckId)?.name"
-      >
-        <Layers :size="18" aria-hidden="true" />
-        <span class="b-review-deck-name">{{
-          deck?.name ?? library.decks.find((entry) => entry.id === deckId)?.name
-        }}</span>
-      </span>
-      <span
-        class="muted b-review-counter"
-        :title="t('已复习 {p0} 次 · 当前待学 {p1} 张', { p0: completed, p1: queue.length })"
-        :aria-label="t('已复习 {p0} 次 · 当前待学 {p1} 张', { p0: completed, p1: queue.length })"
-      >
-        {{ completed }} / {{ Math.max(startedWith, completed + queue.length) }}
-      </span>
-    </header>
+  <section class="review-space b-review-space review-session">
+    <div class="b-review-chrome" :class="{ 'is-mixed': Boolean(mixedCardId) }">
+      <header v-if="!mixedCardId" class="review-header">
+        <UiButton
+          variant="ghost"
+          class="text-button b-review-close"
+          :aria-label="study ? t('结束专项练习') : t('结束复习')"
+          :disabled="busy || questionState.busy || grading"
+          @click="emit('close')"
+        >
+          <ArrowLeft :size="17" class="b-review-close-desktop-icon" aria-hidden="true" />
+          <X :size="20" class="b-review-close-mobile-icon" aria-hidden="true" />
+          <span class="b-review-close-label">{{ study ? t('结束专项练习') : t('结束复习') }}</span>
+        </UiButton>
+        <span
+          v-if="deck || deckId"
+          class="b-review-deck"
+          :title="deck?.name ?? library.decks.find((entry) => entry.id === deckId)?.name"
+        >
+          <Layers :size="18" aria-hidden="true" />
+          <span class="b-review-deck-name">{{
+            deck?.name ?? library.decks.find((entry) => entry.id === deckId)?.name
+          }}</span>
+        </span>
+        <span
+          class="muted b-review-counter"
+          :title="t('已复习 {p0} 次 · 当前待学 {p1} 张', { p0: completed, p1: queue.length })"
+          :aria-label="t('已复习 {p0} 次 · 当前待学 {p1} 张', { p0: completed, p1: queue.length })"
+        >
+          {{ completed }} / {{ Math.max(startedWith, completed + queue.length) }}
+        </span>
+      </header>
+      <UProgress
+        v-if="!mixedCardId"
+        class="b-review-progress"
+        :ui="{
+          base: 'h-[3px] rounded-[4px] bg-[var(--app-fill-subtle)]',
+          indicator:
+            'bg-[var(--green)] transition-colors duration-200 ease-out motion-reduce:transition-none',
+        }"
+        :model-value="
+          Math.min(100, (completed / Math.max(startedWith, completed + queue.length, 1)) * 100)
+        "
+        :aria-label="t('复习')"
+      />
+
+      <div class="review-tools">
+        <UDropdownMenu
+          v-if="current"
+          v-model:open="menuOpen"
+          :items="menuItems"
+          :content="{
+            align: 'end',
+            onEscapeKeyDown: (event: KeyboardEvent) => event.stopPropagation(),
+          }"
+        >
+          <UiButton
+            variant="ghost"
+            icon
+            class="review-menu"
+            :aria-label="t('更多操作')"
+            :disabled="actionsLocked"
+          >
+            <Ellipsis :size="20" />
+          </UiButton>
+        </UDropdownMenu>
+      </div>
+    </div>
     <p v-if="study" class="study-banner">
       {{
         t('{p0} 每张卡片本轮练习一次，已暂停或今日暂缓的卡片会跳过。', {
@@ -660,41 +711,6 @@ onUnmounted(() => {
         })
       }}
     </p>
-    <UProgress
-      v-if="!mixedCardId"
-      class="b-review-progress"
-      :ui="{
-        base: 'h-[3px] rounded-[4px] bg-[var(--app-fill-subtle)]',
-        indicator:
-          'bg-[var(--green)] transition-transform duration-150 ease-out motion-reduce:transition-none',
-      }"
-      :model-value="
-        Math.min(100, (completed / Math.max(startedWith, completed + queue.length, 1)) * 100)
-      "
-      :aria-label="t('复习')"
-    />
-
-    <div class="review-tools">
-      <UDropdownMenu
-        v-if="current"
-        v-model:open="menuOpen"
-        :items="menuItems"
-        :content="{
-          align: 'end',
-          onEscapeKeyDown: (event: KeyboardEvent) => event.stopPropagation(),
-        }"
-      >
-        <UiButton
-          variant="ghost"
-          icon
-          class="review-menu"
-          :aria-label="t('更多操作')"
-          :disabled="actionsLocked"
-        >
-          <Ellipsis :size="20" />
-        </UiButton>
-      </UDropdownMenu>
-    </div>
     <template v-if="current && plugin">
       <div class="review-context">
         <span v-if="!deckId" class="pill" :title="deck?.name">{{ deck?.name }}</span
@@ -716,6 +732,15 @@ onUnmounted(() => {
         :class="{ 'plugin-card': current.type === 'plugin' }"
         aria-live="polite"
       >
+        <div class="b-card-mobile-meta">
+          <span class="b-card-state-badge">{{
+            current.schedule.state === 0 ? t('新卡片') : t('复习卡片')
+          }}</span>
+          <span v-if="deck?.name" class="b-card-deck-label" :title="deck.name">{{
+            deck.name
+          }}</span>
+          <span v-if="current.leech" class="status-chip leech">{{ t('顽固卡 · 多次遗忘') }}</span>
+        </div>
         <component
           :is="plugin.showQuestion"
           :key="`${current.id}:${revision}`"
@@ -763,73 +788,100 @@ onUnmounted(() => {
           />
         </div>
       </article>
-      <div v-if="!revealed" class="reveal-action">
-        <UiButton
-          variant="primary"
-          class="button primary b-reveal-button min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
-          :disabled="questionState.busy"
-          @click="revealed = true"
-        >
-          {{ t(current.type === 'plugin' ? '结束作答并查看答案' : '显示答案') }}
-        </UiButton>
-        <kbd
-          v-if="bindingLabel('review.reveal', 'Space')"
-          class="b-reveal-kbd"
-          aria-hidden="true"
-          >{{ bindingLabel('review.reveal', 'Space') }}</kbd
-        >
-      </div>
-      <div v-else class="grade-area">
-        <template v-if="automatic">
-          <p v-if="!questionState.suggestedGrade">
-            {{ t('尚无判题结果。可以继续作答，或将本次记为“重来”。') }}
-          </p>
+      <div class="b-review-dock-safe" aria-hidden="true" />
+      <div class="b-review-dock" :class="{ 'is-revealed': revealed }">
+        <div v-if="!revealed" class="reveal-action">
+          <UiButton
+            v-if="!mixedCardId"
+            variant="ghost"
+            icon
+            class="b-dock-side-action b-dock-undo"
+            :aria-label="t('撤销上次评分')"
+            :title="t('撤销上次评分')"
+            :disabled="actionsLocked || !canUndo"
+            @click="undoLast"
+          >
+            <Undo2 :size="19" aria-hidden="true" />
+          </UiButton>
           <UiButton
             variant="primary"
-            class="button primary"
-            :disabled="
-              busy ||
-              questionState.busy ||
-              !questionState.allowedGrades.includes(questionState.suggestedGrade ?? 1)
-            "
-            @click="grade(questionState.suggestedGrade ?? 1)"
+            class="button primary b-reveal-button min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
+            :disabled="questionState.busy"
+            @click="revealed = true"
           >
-            {{ t('保存评分：{grade}', { grade: t(suggestedName || '重来') }) }}
+            {{ t(current.type === 'plugin' ? '结束作答并查看答案' : '显示答案') }}
           </UiButton>
-        </template>
-        <div v-else class="grade-buttons">
+          <kbd
+            v-if="bindingLabel('review.reveal', 'Space')"
+            class="b-reveal-kbd"
+            aria-hidden="true"
+            >{{ bindingLabel('review.reveal', 'Space') }}</kbd
+          >
           <UiButton
-            variant="rating"
-            :tone="item.class"
-            v-for="item in grades"
-            :key="item.value"
-            :class="[
-              'grade-button px-3 py-2.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
-              item.class,
-            ]"
-            :disabled="
-              busy ||
-              questionState.busy ||
-              grading ||
-              !questionState.allowedGrades.includes(item.value)
-            "
-            @click="grade(item.value)"
+            variant="ghost"
+            icon
+            class="b-dock-side-action b-dock-edit"
+            :aria-label="t('编辑卡片')"
+            :title="t('编辑卡片')"
+            :disabled="actionsLocked"
+            @click="editCurrent"
           >
-            <span class="grade-title"
-              ><span class="grade-label-group"
-                ><span class="grade-dot" aria-hidden="true" />{{ t(item.label) }}</span
-              >
-              <kbd v-if="bindingLabel(`review.${item.class}`, String(item.value))">{{
-                bindingLabel(`review.${item.class}`, String(item.value))
-              }}</kbd></span
-            >
-            <small>{{ t(item.hint) }}</small>
-            <strong>{{
-              practice
-                ? t('不改进度')
-                : preview && intervalLabel(preview[item.value].card.due, clock)
-            }}</strong>
+            <Pencil :size="18" aria-hidden="true" />
           </UiButton>
+        </div>
+        <div v-else class="grade-area">
+          <div v-if="automatic" class="b-auto-grade">
+            <p v-if="!questionState.suggestedGrade">
+              {{ t('尚无判题结果。可以继续作答，或将本次记为“重来”。') }}
+            </p>
+            <UiButton
+              variant="primary"
+              class="button primary"
+              :disabled="
+                busy ||
+                questionState.busy ||
+                !questionState.allowedGrades.includes(questionState.suggestedGrade ?? 1)
+              "
+              @click="grade(questionState.suggestedGrade ?? 1)"
+            >
+              {{ t('保存评分：{grade}', { grade: t(suggestedName || '重来') }) }}
+            </UiButton>
+          </div>
+          <div v-else class="grade-buttons">
+            <UiButton
+              variant="rating"
+              :tone="item.class"
+              v-for="item in grades"
+              :key="item.value"
+              :aria-label="gradeAriaLabel(item)"
+              :class="[
+                'grade-button px-3 py-2.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
+                item.class,
+              ]"
+              :disabled="
+                busy ||
+                questionState.busy ||
+                grading ||
+                !questionState.allowedGrades.includes(item.value)
+              "
+              @click="grade(item.value)"
+            >
+              <span class="grade-title"
+                ><span class="grade-label-group"
+                  ><span class="grade-dot" aria-hidden="true" />{{ t(item.label) }}</span
+                >
+                <kbd v-if="bindingLabel(`review.${item.class}`, String(item.value))">{{
+                  bindingLabel(`review.${item.class}`, String(item.value))
+                }}</kbd></span
+              >
+              <small>{{ t(item.hint) }}</small>
+              <strong>{{
+                practice
+                  ? t('不改进度')
+                  : preview && intervalLabel(preview[item.value].card.due, clock)
+              }}</strong>
+            </UiButton>
+          </div>
         </div>
       </div>
     </template>

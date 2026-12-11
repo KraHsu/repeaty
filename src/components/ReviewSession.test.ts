@@ -243,3 +243,102 @@ it('does not count persisted ratings from another session or grade them twice in
     test.close()
   }
 })
+
+it('morphs the floating review dock in place and wires mobile meta, edit, and undo actions', async () => {
+  setLocale('zh-CN')
+  const original = saveNote(fixture(), { ...input, front: 'Second mobile card' })
+  const onEdit = vi.fn()
+  const onClose = vi.fn()
+  const props = shallowReactive({
+    library: original,
+    busy: false,
+    workspaceScope: 'local:mobile',
+    submit: vi.fn(async (id: string, value: Grade) => {
+      props.library = reviewCard(props.library, id, value, new Date(), 'normal')
+      await nextTick()
+      return true
+    }),
+    undo: vi.fn(async () => {
+      props.library = undoReview(props.library)
+      await nextTick()
+      return true
+    }),
+    change: async () => true,
+    getMedia: async () => undefined,
+    getSource: async () => '',
+    getAttempt: async () => {
+      throw new Error('Unexpected judge read')
+    },
+    saveAttempt: async () => {},
+    finishPractice: async () => true,
+    recordPlainPractice: async () => true,
+    undoPlainPractice: async () => true,
+  })
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({
+    render: () => h(ReviewSession, { ...props, onEdit, onClose }),
+  })
+  app.use(createPinia()).mount(host)
+  await flush()
+  try {
+    // Root exposes .review-session so Direction B mobile shell auto-hides global chrome.
+    expect(host.querySelector('.review-session.b-review-space')).not.toBeNull()
+
+    // Compact chrome contains close, progress, counter, and menu controls.
+    const chrome = host.querySelector('.b-review-chrome')!
+    expect(chrome).not.toBeNull()
+    expect(chrome.querySelector('.b-review-close')?.getAttribute('aria-label')).toBe('结束复习')
+    expect(chrome.querySelector('.b-review-progress')).not.toBeNull()
+    expect(chrome.querySelector('.b-review-counter')?.textContent?.trim()).toBe('0 / 2')
+    expect(chrome.querySelector('.review-menu')).not.toBeNull()
+
+    // Card status pill and deck name live in the card's own meta header for mobile.
+    const cardMeta = host.querySelector('.flashcard .b-card-mobile-meta')!
+    expect(cardMeta).not.toBeNull()
+    expect(cardMeta.querySelector('.b-card-state-badge')?.textContent?.trim()).toBe('新卡片')
+    expect(cardMeta.querySelector('.b-card-deck-label')?.textContent?.trim()).toBe('Test')
+
+    // Same-container morphing dock: before reveal shows undo, primary reveal, and edit.
+    const dock = host.querySelector('.b-review-dock')!
+    expect(dock).not.toBeNull()
+    expect(dock.classList.contains('is-revealed')).toBe(false)
+    expect(host.querySelector('.b-review-dock-safe')).not.toBeNull()
+    const undoBtn = dock.querySelector<HTMLButtonElement>('.b-dock-undo')!
+    const editBtn = dock.querySelector<HTMLButtonElement>('.b-dock-edit')!
+    const revealBtn = dock.querySelector<HTMLButtonElement>('.b-reveal-button')!
+    expect(undoBtn.disabled).toBe(true)
+    editBtn.click()
+    await flush()
+    expect(onEdit).toHaveBeenCalledOnce()
+
+    // Revealing morphs in-place inside the exact same .b-review-dock container into 4 FSRS ratings.
+    revealBtn.click()
+    await flush()
+    expect(host.querySelector('.b-review-dock')).toBe(dock)
+    expect(dock.classList.contains('is-revealed')).toBe(true)
+    const ratingButtons = [...dock.querySelectorAll<HTMLButtonElement>('.grade-button')]
+    expect(ratingButtons).toHaveLength(4)
+    expect(ratingButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^重来.*1$/),
+      expect.stringMatching(/^困难.*2$/),
+      expect.stringMatching(/^良好.*3$/),
+      expect.stringMatching(/^简单.*4$/),
+    ])
+
+    // Rating advances and enables dock undo; tapping dock undo restores the prior card.
+    ratingButtons[2]!.click()
+    await flush()
+    expect(props.submit).toHaveBeenCalledOnce()
+    expect(dock.classList.contains('is-revealed')).toBe(false)
+    const enabledUndo = dock.querySelector<HTMLButtonElement>('.b-dock-undo')!
+    expect(enabledUndo.disabled).toBe(false)
+    enabledUndo.click()
+    await flush()
+    expect(props.undo).toHaveBeenCalledOnce()
+    expect(chrome.querySelector('.b-review-counter')?.textContent?.trim()).toBe('0 / 2')
+  } finally {
+    app.unmount()
+    host.remove()
+  }
+})

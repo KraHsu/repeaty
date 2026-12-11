@@ -4,7 +4,17 @@ import { UiButton, UiCollapsible } from '../../components/ui'
 import AppPage from '../../components/AppPage.vue'
 import PluginWidgetSlot from '../../components/PluginWidgetSlot.vue'
 import { locale, t } from '../../i18n'
-import { ArrowRight, BookOpen, Check, ChevronDown, Ellipsis, Layers, Plus } from '@lucide/vue'
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  Layers,
+  Plus,
+  Shuffle,
+} from '@lucide/vue'
 import { useApplication } from '../context'
 import '../../styles/review-deck.css'
 
@@ -26,6 +36,7 @@ const {
   maxActivity,
   deckCards,
   deckStates,
+  pluginWidgets,
   run,
   editDeck,
   editCard,
@@ -47,6 +58,12 @@ const focusedDeck = computed(
     library.value.decks.find((deck) => deck.id === selectedDeck.value) ?? library.value.decks[0],
 )
 const focusedState = computed(() => focusedDeck.value && deckStates.value.get(focusedDeck.value.id))
+const focusedDueCount = computed(
+  () => (focusedState.value?.learningReady ?? 0) + (focusedState.value?.reviewReady ?? 0),
+)
+const afterDecksWidgets = computed(() =>
+  pluginWidgets.value.filter((entry) => entry.contribution.placement === 'overview.after-decks'),
+)
 watch(
   focusedDeck,
   (deck) => {
@@ -96,9 +113,20 @@ function addToFocused() {
           {{ focusedDeck.description }}
         </p>
         <p class="b-focus-total">{{ t('{p0} 张卡片', { p0: deckCards(focusedDeck.id) }) }}</p>
+        <div class="b-mobile-hero-stat">
+          <span class="b-mobile-hero-num">{{ focusedState.ready }}</span>
+          <span class="b-mobile-hero-unit">{{ t('张') }} · {{ t('今日可学') }}</span>
+        </div>
+        <p class="b-mobile-hero-meta">
+          {{ focusedDueCount }} {{ t('待复习') }} · {{ focusedState.newReady }} {{ t('新卡')
+          }}<template v-if="readyReading.length">
+            · {{ t('待阅读 {count} 篇', { count: readyReading.length }) }}</template
+          >
+          · {{ t('今日已复习 {count} 次', { count: todayReviews.length }) }}
+        </p>
         <dl class="b-focus-counts" :aria-label="t('今日可学')">
           <div class="b-focus-count-due">
-            <dd>{{ focusedState.learningReady + focusedState.reviewReady }}</dd>
+            <dd>{{ focusedDueCount }}</dd>
             <dt>{{ t('待复习') }}</dt>
           </div>
           <div class="b-focus-count-new">
@@ -134,14 +162,37 @@ function addToFocused() {
             }}<ArrowRight :size="16" />
           </UiButton>
         </div>
-        <UiButton
-          variant="ghost"
-          class="b-browse-deck"
-          :disabled="busy"
-          @click="openDeck(focusedDeck)"
-        >
-          {{ t('浏览卡片') }}<ArrowRight :size="16" />
-        </UiButton>
+        <div class="b-focus-secondary-row">
+          <UiButton
+            variant="secondary"
+            class="b-mobile-chip"
+            :disabled="busy || (!due.length && !readyReading.length)"
+            @click="modal = 'mixed'"
+          >
+            <Shuffle :size="15" aria-hidden="true" />{{ t('混合学习') }}
+          </UiButton>
+          <UiButton
+            v-if="library.sources.length"
+            variant="secondary"
+            class="b-mobile-chip"
+            :disabled="busy"
+            @click="readyReading.length ? startReading() : navigate('sources')"
+          >
+            <BookOpen :size="15" aria-hidden="true" />{{
+              readyReading.length
+                ? t('待阅读 {count} 篇', { count: readyReading.length })
+                : t('今日阅读')
+            }}
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            class="b-browse-deck"
+            :disabled="busy"
+            @click="openDeck(focusedDeck)"
+          >
+            {{ t('浏览卡片') }}<ArrowRight :size="16" />
+          </UiButton>
+        </div>
       </article>
     </section>
 
@@ -165,20 +216,36 @@ function addToFocused() {
           :aria-label="t('选择卡组 {p0}', { p0: deck.name })"
           @click="focusDeck(deck.id)"
         >
-          <span class="b-deck-title-row"
-            ><Layers :size="18" /><strong class="deck-title">{{ deck.name }}</strong></span
-          >
-          <span class="b-deck-total">{{ t('{p0} 张卡片', { p0: deckCards(deck.id) }) }}</span>
+          <span class="b-deck-copy">
+            <span class="b-deck-title-row"
+              ><Layers :size="18" /><strong class="deck-title">{{ deck.name }}</strong></span
+            >
+            <span class="b-deck-total">{{ t('{p0} 张卡片', { p0: deckCards(deck.id) }) }}</span>
+          </span>
           <span class="b-deck-counts"
             ><span
-              >{{ t('待复习') }}
+              class="b-deck-count-due"
+              :data-zero="
+                (deckStates.get(deck.id)?.learningReady ?? 0) +
+                  (deckStates.get(deck.id)?.reviewReady ?? 0) ===
+                0
+                  ? 'true'
+                  : undefined
+              "
+              ><span class="b-deck-count-label">{{ t('待复习') }}</span>
               <b>{{
                 (deckStates.get(deck.id)?.learningReady ?? 0) +
                 (deckStates.get(deck.id)?.reviewReady ?? 0)
               }}</b></span
             ><span
-              >{{ t('新卡') }} <b>{{ deckStates.get(deck.id)?.newReady ?? 0 }}</b></span
-            ><Check v-if="focusedDeck?.id === deck.id" :size="16" aria-hidden="true"
+              class="b-deck-count-new"
+              :data-zero="(deckStates.get(deck.id)?.newReady ?? 0) === 0 ? 'true' : undefined"
+              ><span class="b-deck-count-label">{{ t('新卡') }}</span>
+              <b>{{ deckStates.get(deck.id)?.newReady ?? 0 }}</b></span
+            ><Check v-if="focusedDeck?.id === deck.id" :size="16" aria-hidden="true" /><ChevronRight
+              :size="16"
+              class="b-deck-chevron"
+              aria-hidden="true"
           /></span>
         </UiButton>
       </div>
@@ -202,6 +269,10 @@ function addToFocused() {
       </div>
     </section>
 
+    <div v-if="afterDecksWidgets.length" class="b-plugin-section-header">
+      <h2>{{ t(afterDecksWidgets[0]!.contribution.title) }}</h2>
+      <span class="b-plugin-pill">{{ t('插件') }}</span>
+    </div>
     <PluginWidgetSlot placement="overview.after-decks" />
 
     <section class="b-today-section" :aria-label="t('今日')">
