@@ -4,6 +4,8 @@ import UApp from '@nuxt/ui/components/App.vue'
 import { en, zh_cn, zh_tw, de, es, fr, it, ja, ko, pl, pt_br, ru } from '@nuxt/ui/locale'
 import AppSidebar from './app/views/AppSidebar.vue'
 import AppHeader from './app/views/AppHeader.vue'
+import MobileTopBar from './app/views/MobileTopBar.vue'
+import MobileCommandBar from './app/views/MobileCommandBar.vue'
 import OverviewPage from './app/views/OverviewPage.vue'
 import CardsPage from './app/views/CardsPage.vue'
 import BackupPage from './app/views/BackupPage.vue'
@@ -31,6 +33,7 @@ import { createApplication } from './app/createApplication'
 import { provideApplication } from './app/context'
 import { PracticeHistoryPanel, SettingsPage } from './app/view-components'
 import { SIDEBAR_MIN_WIDTH, useSidebarLayout } from './app/useSidebarLayout'
+import { useMobileShell } from './app/useMobileShell'
 import { useLogPanelLayout } from './composables/useLogPanelLayout'
 import { useLogs } from './logs'
 import { useColorTheme } from './app/useColorTheme'
@@ -84,6 +87,9 @@ const {
   resizeWithKeyboard,
   resetWidth,
 } = useSidebarLayout({ desktop: !!DesktopTitlebar, scope: workspace.scope, ready })
+const { isMobileShell, pageGridOpen, closePageGrid, togglePageGrid } = useMobileShell({
+  desktop: !!DesktopTitlebar,
+})
 const { open: logPanelOpen } = useLogs()
 const {
   height: logPanelHeight,
@@ -125,6 +131,10 @@ watch(workspace.scope, () => {
   settingsTarget.value = undefined
   settingsCategory.value = undefined
   detailsTarget.value = undefined
+  closePageGrid()
+})
+watch([tab, review, mixed], () => {
+  closePageGrid()
 })
 </script>
 <template>
@@ -133,6 +143,7 @@ watch(workspace.scope, () => {
       class="app-layout"
       :class="{
         'desktop-window': DesktopTitlebar,
+        'mobile-shell': isMobileShell,
         'sidebar-collapsed': sidebarCollapsed,
         'sidebar-resizing': sidebarResizing,
         'log-panel-open': logPanelOpen,
@@ -144,6 +155,7 @@ watch(workspace.scope, () => {
     >
       <component v-if="DesktopTitlebar" :is="DesktopTitlebar" />
       <AppSidebar
+        v-if="!isMobileShell"
         :collapsed="sidebarCollapsed"
         :can-toggle="canToggleSidebar"
         @toggle="toggleSidebar"
@@ -167,8 +179,16 @@ watch(workspace.scope, () => {
         @dblclick="resetWidth"
       />
       <main class="main-content" tabindex="-1">
-        <AppHeader />
-        <NotificationCenter teleport :bottom-offset="logPanelOpen ? logPanelHeight : 0" />
+        <MobileTopBar
+          v-if="isMobileShell"
+          :page-grid-open="pageGridOpen"
+          @toggle-page-grid="togglePageGrid"
+        />
+        <AppHeader :mobile-shell="isMobileShell" />
+        <NotificationCenter
+          teleport
+          :bottom-offset="!isMobileShell && logPanelOpen ? logPanelHeight : 0"
+        />
         <component
           :is="WorkspaceNotice"
           v-if="WorkspaceNotice"
@@ -235,10 +255,17 @@ watch(workspace.scope, () => {
         <SourceView v-else-if="tab === 'sources'" @settings="configureSettings" />
         <BackupPage v-else />
       </main>
+      <MobileCommandBar
+        v-if="isMobileShell"
+        :open="pageGridOpen"
+        @toggle="togglePageGrid"
+        @close="closePageGrid"
+      />
       <LogPanel
         :height="logPanelHeight"
         :max-height="logPanelMaxHeight"
         :resizing="logPanelResizing"
+        :mobile-sheet="isMobileShell"
         @start-resize="startLogResize"
         @move-resize="moveLogResize"
         @end-resize="endLogResize"

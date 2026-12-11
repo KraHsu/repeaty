@@ -194,6 +194,39 @@ body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
   body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
     top: 46px;
   }
+  /* On <= 720px non-desktop mobile shell, anchor toasts below MobileTopBar so they
+     never overlap the floating bottom command bar or review rating dock, using
+     opacity-only 200ms ease-out transitions without slide translate. */
+  body:not(:has(.desktop-window)) .notification-center {
+    top: calc(var(--safe-top, 0px) + 58px);
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: 366px;
+    margin-inline: auto;
+    transform: none;
+  }
+  body:not(:has(.desktop-window)):has([data-app-modal-content]) .notification-center {
+    top: calc(var(--safe-top, 0px) + 12px);
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: 366px;
+    margin-inline: auto;
+    transform: none;
+  }
+  body:not(:has(.desktop-window)) .notification-toast-enter-active,
+  body:not(:has(.desktop-window)) .notification-toast-leave-active,
+  body:not(:has(.desktop-window)) .notification-toast-move {
+    transition: opacity var(--motion-base, 200ms) ease-out;
+  }
+  body:not(:has(.desktop-window)) .notification-toast-enter-from,
+  body:not(:has(.desktop-window)) .notification-toast-leave-to {
+    opacity: 0;
+    transform: none;
+  }
   .inline-notifications {
     margin: 1rem;
   }

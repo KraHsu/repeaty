@@ -285,51 +285,56 @@
     }
   }
   @media (max-width: 720px) {
-    .app-layout:not(.desktop-window) > .sidebar {
-      padding: 12px 16px;
-      gap: 10px;
-      position: static;
-      width: 100%;
-      border-right: 0;
-      border-bottom: 1px solid var(--ui-border-muted);
-    }
-    .app-layout:not(.desktop-window) .sidebar-tools {
-      flex-direction: row;
-    }
-    .app-layout:not(.desktop-window) .sidebar .brand {
+    /* Direction B mobile shell: applies ONLY to <= 720px non-desktop layouts.
+       Desktop (> 720px) and narrow .desktop-window (500x400) remain untouched. */
+    .app-layout:not(.desktop-window),
+    .app-layout.mobile-shell {
       display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
     }
-    .app-layout:not(.desktop-window) .sidebar .sidebar-content {
-      overflow: visible;
-    }
-    .app-layout:not(.desktop-window) .sidebar .main-nav {
-      flex-direction: row;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .app-layout:not(.desktop-window) .sidebar .main-nav .nav-link {
-      width: auto;
-      min-height: 44px;
-      padding: 8px 10px;
-      gap: 7px;
-      border-radius: var(--radius-sm);
-    }
-    .app-layout:not(.desktop-window) .sidebar-nav-selection {
-      width: var(--selection-width);
-      border-radius: var(--radius-sm);
-      transition: background-color var(--motion-base) ease-out;
-    }
-    .app-layout:not(.desktop-window) .sidebar .main-nav .nav-utility-start {
-      margin-top: 0;
-    }
-    .app-layout:not(.desktop-window) .sidebar-group-heading,
-    .app-layout:not(.desktop-window) .sidebar-bottom {
+    .app-layout:not(.desktop-window) > .sidebar,
+    .app-layout.mobile-shell > .sidebar,
+    .app-layout:not(.desktop-window) > .sidebar-resizer,
+    .app-layout.mobile-shell > .sidebar-resizer,
+    .app-layout:not(.desktop-window) .topbar,
+    .app-layout.mobile-shell .topbar {
       display: none;
     }
-    .page {
+    .app-layout:not(.desktop-window) > .main-content,
+    .app-layout.mobile-shell > .main-content {
+      margin-left: 0;
+      width: 100%;
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .app-layout.mobile-shell.log-panel-open > .main-content {
+      padding-bottom: 0;
+    }
+    .app-layout:not(.desktop-window) .page,
+    .app-layout.mobile-shell .page {
+      padding: 12px 16px calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 28px);
+    }
+    .app-layout.mobile-shell .plugin-page-host:not(:has(> .page)) {
+      padding-bottom: calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 28px);
+    }
+    .app-layout:not(.desktop-window) .page-heading,
+    .app-layout.mobile-shell .page-heading {
+      margin-bottom: 14px;
+    }
+    .app-layout.mobile-shell:has(.review-session, .mixed-session, .source-mobile-reader-active)
+      .mobile-topbar,
+    .app-layout.mobile-shell:has(.review-session, .mixed-session, .source-mobile-reader-active)
+      .mobile-command-bar-shell {
+      display: none;
+    }
+    /* Preserve narrow desktop window (e.g. 500x400) vertical rail and chrome. */
+    .desktop-window .page {
       padding: 16px 18px 28px;
     }
-    .topbar {
+    .desktop-window .topbar {
       padding: 8px 18px 0;
       gap: 8px;
       flex-wrap: wrap;
@@ -344,7 +349,7 @@
     .desktop-window .sidebar-nav-selection {
       border-radius: var(--radius-sm);
     }
-    .page-heading {
+    .desktop-window .page-heading {
       margin-bottom: 20px;
     }
   }

@@ -22,44 +22,92 @@
     box-shadow: none;
   }
 
-  .ui-button[data-variant='secondary']:not(.desktop-window-button),
-  input[data-slot='base']:not(.card-search input),
-  textarea[data-slot='base'],
-  button[role='combobox'][data-slot='base'] {
-    border: 1px solid var(--ui-border);
-    box-shadow: none;
-  }
-
-  .ui-button[data-variant='secondary']:not(.desktop-window-button):hover:not(:disabled):not(
-      [aria-disabled='true']
-    ),
-  button[role='combobox'][data-slot='base']:hover:not(:disabled) {
-    background-color: var(--app-fill-hover);
-    border-color: var(--ui-border-accented);
-  }
-
   .ui-button[data-variant='ghost']:not(.desktop-window-button):not(.nav-link):hover:not(
       :disabled
     ):not([aria-disabled='true']) {
     background-color: var(--app-fill-subtle);
   }
 
-  input[data-slot='base']:not(.card-search input):focus-visible,
-  textarea[data-slot='base']:focus-visible,
-  button[role='combobox'][data-slot='base']:focus-visible {
-    border-color: var(--app-focus-border);
-  }
-
   @media (pointer: coarse) {
     .ui-button:not(.desktop-window-button),
     input[data-slot='base'],
     button[role='combobox'][data-slot='base'] {
-      min-height: 2.75rem;
+      min-height: var(--touch-min, 44px);
     }
 
     .ui-button--icon:not(.desktop-window-button) {
-      min-width: 2.75rem;
+      min-width: var(--touch-min, 44px);
     }
+  }
+}
+
+/* Neutralize Nuxt UI's utility-layer inset ring so secondary buttons, inputs,
+   textareas, and selects render a single crisp 1px border instead of ring + border. */
+.ui-button[data-variant='secondary']:not(.desktop-window-button),
+input[data-slot='base']:not(.card-search input),
+textarea[data-slot='base'],
+button[role='combobox'][data-slot='base'] {
+  --tw-ring-shadow: 0 0 #0000;
+  border: 1px solid var(--ui-border);
+  box-shadow: none;
+}
+
+.ui-button[data-variant='secondary']:not(.desktop-window-button):hover:not(:disabled):not(
+    [aria-disabled='true']
+  ),
+button[role='combobox'][data-slot='base']:hover:not(:disabled) {
+  background-color: var(--app-fill-hover);
+  border-color: var(--ui-border-accented);
+}
+
+.ui-button[data-variant='secondary']:not(.desktop-window-button):focus-visible,
+input[data-slot='base']:not(.card-search input):focus-visible,
+textarea[data-slot='base']:focus-visible,
+button[role='combobox'][data-slot='base']:focus-visible {
+  border-color: var(--app-focus-border);
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -1px;
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  input[data-slot='base'],
+  textarea[data-slot='base'] {
+    font-size: max(16px, 1em);
+  }
+
+  button[role='switch'],
+  button[role='checkbox'],
+  button[role='radio'],
+  input[type='checkbox'],
+  input[type='radio'] {
+    position: relative;
+  }
+
+  button[role='switch']::before,
+  button[role='checkbox']::before,
+  button[role='radio']::before,
+  input[type='checkbox']::before,
+  input[type='radio']::before {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, var(--touch-min, 44px));
+    height: max(100%, var(--touch-min, 44px));
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (max-width: 720px) {
+  .app-layout.mobile-shell input,
+  .app-layout.mobile-shell textarea,
+  .app-layout.mobile-shell select,
+  body:has(.app-layout.mobile-shell) [data-app-modal-content] input,
+  body:has(.app-layout.mobile-shell) [data-app-modal-content] textarea,
+  body:has(.app-layout.mobile-shell) [data-app-modal-content] select {
+    font-size: max(16px, 1em);
   }
 }
 

@@ -1,8 +1,9 @@
 import { createPinia } from 'pinia'
 // @vitest-environment happy-dom
-import { createApp, nextTick } from 'vue'
+import { createApp, h, nextTick } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import NotificationCenter from './NotificationCenter.vue'
+import notificationCenterSource from './NotificationCenter.vue?raw'
 import { useNotifications } from '../notifications'
 import { useLogs } from '../logs'
 import { restorePreferences, setPreference } from '../preferences'
@@ -179,4 +180,38 @@ it('supports custom auto-dismiss durations for transient validation popups witho
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('anchors mobile non-desktop toasts near the top with opacity-only transitions and preserves desktop offset', async () => {
+  const pinia = createPinia()
+  const notifications = useNotifications(pinia)
+  const logs = useLogs(pinia)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({
+    render: () => h(NotificationCenter, { bottomOffset: 240 }),
+  }).use(pinia)
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    notifications.clearNotifications()
+    logs.clearLogs()
+    host.remove()
+  })
+
+  notifications.notify('顶部提示测试')
+  await nextTick()
+
+  const center = host.querySelector<HTMLElement>('.notification-center')
+  expect(center).not.toBeNull()
+  expect(center!.style.getPropertyValue('--log-panel-offset')).toBe('240px')
+  expect(center!.textContent).toContain('顶部提示测试')
+
+  expect(notificationCenterSource).toContain('body:not(:has(.desktop-window)) .notification-center')
+  expect(notificationCenterSource).toContain('top: calc(var(--safe-top, 0px) + 58px)')
+  expect(notificationCenterSource).toContain('max-width: 366px')
+  expect(notificationCenterSource).toContain(
+    'body:not(:has(.desktop-window)) .notification-toast-enter-from',
+  )
+  expect(notificationCenterSource).toContain('transform: none')
 })
