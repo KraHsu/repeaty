@@ -1,5 +1,5 @@
 import { msg, LocalizedError, duration, locale } from '../i18n'
-import { fsrs, State } from 'ts-fsrs'
+import { createEmptyCard, fsrs, State } from 'ts-fsrs'
 import { assessmentSchema, type Assessment } from '../plugins/data'
 import { finishPractice } from './practice'
 import {
@@ -320,32 +320,61 @@ export function undoReview(library: Library): Library {
     ),
   }
 }
-export type CardAction = 'suspend' | 'resume' | 'bury' | 'unbury' | 'clearLeech'
+export type CardAction = 'suspend' | 'resume' | 'bury' | 'unbury' | 'clearLeech' | 'reset'
+export function canResetCard(
+  card: Card,
+  now = new Date(),
+  settings?: Pick<StudySettings, 'dayStartHour'>,
+): boolean {
+  return (
+    card.schedule.state !== State.New ||
+    card.schedule.reps > 0 ||
+    card.schedule.lapses > 0 ||
+    Boolean(card.schedule.last_review) ||
+    card.suspended ||
+    card.leech ||
+    isBuried(card, now, settings) ||
+    new Date(card.schedule.due) > now
+  )
+}
 export function changeCards(
   library: Library,
   ids: Set<string>,
   action: CardAction,
   now = new Date(),
 ): Library {
-  return {
-    ...library,
-    cards: library.cards.map((card) =>
-      ids.has(card.id)
-        ? {
-            ...card,
-            ...(action === 'suspend'
-              ? { suspended: true }
-              : action === 'resume'
-                ? { suspended: false }
-                : action === 'clearLeech'
-                  ? { leech: false }
-                  : action === 'bury'
-                    ? { buriedOn: studyDay(now, studySettings(library)) }
-                    : { buriedOn: undefined, autoBurial: undefined }),
-          }
-        : card,
-    ),
-  }
+  const settings = studySettings(library)
+  let changed = false
+  const cards = library.cards.map((card) => {
+    if (!ids.has(card.id)) return card
+    if (action === 'reset') {
+      if (!canResetCard(card, now, settings)) return card
+      changed = true
+      return {
+        ...card,
+        schedule: serializeSchedule(createEmptyCard(now)),
+        updatedAt: now.toISOString(),
+        suspended: false,
+        leech: false,
+        buriedOn: undefined,
+        autoBurial: undefined,
+      }
+    }
+    changed = true
+    return {
+      ...card,
+      ...(action === 'suspend'
+        ? { suspended: true }
+        : action === 'resume'
+          ? { suspended: false }
+          : action === 'clearLeech'
+            ? { leech: false }
+            : action === 'bury'
+              ? { buriedOn: studyDay(now, settings) }
+              : { buriedOn: undefined, autoBurial: undefined }),
+    }
+  })
+  return changed ? { ...library, cards } : library
 }
 export function intervalLabel(due: Date, now = new Date()): string {
   const minutes = Math.max(1, Math.round((due.getTime() - now.getTime()) / 60_000))

@@ -3,6 +3,8 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import ReviewSession from '../components/ReviewSession.vue'
 import type { SourceExcerpt } from '../core/source-data'
 import { desktopEdition } from '../edition'
+import { canResetCard } from '../core/scheduler'
+import { studySettings } from '../core/study-settings'
 import {
   type CardView,
   type NoteInput,
@@ -62,6 +64,9 @@ export function useEditorActions({
   const confirmation = ref<{
     title: string
     message: DisplayMessage
+    confirmLabel?: string
+    confirmVariant?: 'danger' | 'primary'
+    successMessage?: DisplayMessage
     action: () => Promise<void>
   }>()
   function editDeck(deck?: Deck) {
@@ -202,8 +207,52 @@ export function useEditorActions({
     }
     modal.value = 'confirm'
   }
+  function confirmResetCards(ids: string[], reviewTarget?: CardView) {
+    notice.value = null
+    const settings = studySettings(library.value)
+    const now = new Date()
+    const resettable = new Set(
+      ids.filter((id) => {
+        const card = library.value.cards.find((entry) => entry.id === id)
+        return Boolean(card && canResetCard(card, now, settings))
+      }),
+    )
+    if (!resettable.size) return
+    const owner = reviewTarget ? activeReview.value : undefined
+    const expectedScope = workspace.scope.value
+    confirmation.value = {
+      title: '恢复为新卡',
+      message:
+        resettable.size === 1
+          ? '确定将这张卡片恢复为新卡吗？复习进度、记忆稳定性和顽固标记将被重置，历史复习记录会保留，操作支持撤销。'
+          : msg(
+              '确定将所选的 {count} 张卡片恢复为新卡吗？复习进度、记忆稳定性和顽固标记将被重置，历史复习记录会保留，操作支持撤销。',
+              { count: resettable.size },
+            ),
+      confirmLabel: '恢复为新卡',
+      confirmVariant: 'primary',
+      successMessage:
+        resettable.size === 1
+          ? '卡片已恢复为新卡'
+          : msg('已将 {count} 张卡片恢复为新卡', { count: resettable.size }),
+      action: async () => {
+        await workspace.changeCards(resettable, 'reset')
+        if (
+          reviewTarget &&
+          owner === activeReview.value &&
+          expectedScope === workspace.scope.value
+        ) {
+          await nextTick()
+          owner?.restart(reviewTarget.id, reviewTarget.noteId)
+        }
+      },
+    }
+    modal.value = 'confirm'
+  }
   async function confirmAction() {
-    if (confirmation.value && (await run(confirmation.value.action, '已删除'))) modal.value = null
+    const current = confirmation.value
+    if (current && (await run(current.action, current.successMessage ?? '已删除')))
+      modal.value = null
   }
   watch(modal, (value) => {
     if (value !== 'card') reviewEditTarget.value = undefined
@@ -232,6 +281,7 @@ export function useEditorActions({
     addReviewCard,
     confirmDeleteDeck,
     confirmDeleteNotes,
+    confirmResetCards,
     confirmAction,
     resetEditor,
   }

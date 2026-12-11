@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { History, Layers, Pause, Pencil, Play, Trash2, X } from '@lucide/vue'
+import { History, Layers, Pause, Pencil, Play, RotateCcw, Trash2, X } from '@lucide/vue'
 import { UiButton, UiIconButton } from './ui'
 import MaterialStateIcon from './MaterialStateIcon.vue'
 import { appearance } from '../appearance'
 import { t, locale } from '../i18n'
 import { noteTypes, type CardView, type Library } from '../core/model'
+import { canResetCard } from '../core/scheduler'
 import { cardStatus } from '../core/search'
 import { studySettings } from '../core/study-settings'
 
@@ -21,10 +22,15 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: [card: CardView]
   toggleSuspend: [card: CardView]
+  reset: [card: CardView]
   delete: [noteId: string]
   history: [card: CardView]
   close: []
 }>()
+
+const canReset = computed(() =>
+  Boolean(props.card && canResetCard(props.card, props.now, studySettings(props.library))),
+)
 
 const deckName = computed(() =>
   props.card
@@ -112,6 +118,13 @@ const linkedSourceTitle = computed(() => {
           >
             <Play v-if="card.suspended" :size="15" />
             <Pause v-else :size="15" />
+          </UiIconButton>
+          <UiIconButton
+            :label="t('恢复为新卡')"
+            :disabled="busy || !canReset"
+            @click="emit('reset', card)"
+          >
+            <RotateCcw :size="15" />
           </UiIconButton>
           <UiIconButton
             class="danger-text"

@@ -37,6 +37,7 @@ export const inputEnglish = {
   编辑当前卡片: 'Edit current card',
   删除当前笔记: 'Delete current note',
   暂停当前卡片: 'Suspend current card',
+  恢复为新卡: 'Reset to new',
   保存当前表单: 'Save current form',
   添加挖空: 'Add cloze',
   复制选区: 'Copy selection',

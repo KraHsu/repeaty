@@ -37,6 +37,7 @@ export const inputDefaults: readonly InputDefinition[] = [
   },
   { id: 'review.bury', title: '今天暂缓', context: 'review', defaultShortcuts: ['B'] },
   { id: 'review.suspend', title: '暂停当前卡片', context: 'review', defaultShortcuts: ['S'] },
+  { id: 'review.reset', title: '恢复为新卡', context: 'review' },
   { id: 'review.reveal', title: '显示答案', context: 'review', defaultShortcuts: ['Space'] },
   { id: 'review.again', title: '重来', context: 'review', defaultShortcuts: ['1'] },
   { id: 'review.hard', title: '困难', context: 'review', defaultShortcuts: ['2'] },

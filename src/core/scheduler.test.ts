@@ -3,6 +3,7 @@ import { input, fixture, now } from './test-fixtures'
 import { saveNote, localDay } from './model'
 import {
   blockedByLimit,
+  canResetCard,
   changeCards,
   dailyUsage,
   dueCards,
@@ -12,6 +13,7 @@ import {
   undoReview,
   weekActivity,
 } from './scheduler'
+import { operationFor, revertOperation } from './operations'
 
 describe('review scheduling and undo', () => {
   it.each([1, 2, 3, 4] as const)(
@@ -126,5 +128,61 @@ describe('daily limits and availability', () => {
   it('shows non-zero readable intervals', () => {
     expect(intervalLabel(now, now)).toBe('1分钟')
     expect(intervalLabel(new Date(now.getTime() + 86400000), now)).toBe('1天')
+  })
+  it('resets reviewed, suspended, buried, leech, or future-due cards back to new while keeping review history and supporting undo', () => {
+    const library = fixture()
+    const id = library.cards[0]!.id
+    expect(canResetCard(library.cards[0]!, now)).toBe(false)
+    expect(changeCards(library, new Set([id]), 'reset', now)).toBe(library)
+
+    const reviewed = reviewCard(library, id, 4, now)
+    const dirty: typeof reviewed = {
+      ...reviewed,
+      cards: reviewed.cards.map((card) =>
+        card.id === id ? { ...card, suspended: true, leech: true, buriedOn: localDay(now) } : card,
+      ),
+    }
+    expect(canResetCard(dirty.cards[0]!, now)).toBe(true)
+
+    const resetAt = new Date(now.getTime() + 60_000)
+    const reset = changeCards(dirty, new Set([id]), 'reset', resetAt)
+    const card = reset.cards[0]!
+    expect(card.schedule.state).toBe(0)
+    expect(card.schedule.reps).toBe(0)
+    expect(card.schedule.lapses).toBe(0)
+    expect(card.schedule.last_review).toBeUndefined()
+    expect(card.schedule.due).toBe(resetAt.toISOString())
+    expect(card.suspended).toBe(false)
+    expect(card.leech).toBe(false)
+    expect(card.buriedOn).toBeUndefined()
+    expect(card.autoBurial).toBeUndefined()
+    expect(reset.reviews).toEqual(dirty.reviews)
+    expect(canResetCard(card, resetAt)).toBe(false)
+    expect(dueCards(reset, resetAt).map((entry) => entry.id)).toContain(id)
+
+    // Undo restores the exact pre-reset card state
+    const op = operationFor(dirty, reset, 'local', '恢复为新卡')
+    expect(op?.cardId).toBe(id)
+    const reverted = revertOperation(reset, op!)
+    expect(reverted.cards[0]).toEqual(dirty.cards[0])
+
+    // Future-scheduled new cards (e.g. after new-card balancing) can also be reset
+    const futureNew: typeof library = {
+      ...library,
+      cards: library.cards.map((entry) =>
+        entry.id === id
+          ? {
+              ...entry,
+              schedule: {
+                ...entry.schedule,
+                due: new Date(now.getTime() + 86_400_000).toISOString(),
+              },
+            }
+          : entry,
+      ),
+    }
+    expect(canResetCard(futureNew.cards[0]!, now)).toBe(true)
+    const broughtNow = changeCards(futureNew, new Set([id]), 'reset', now)
+    expect(broughtNow.cards[0]!.schedule.due).toBe(now.toISOString())
   })
 })

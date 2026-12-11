@@ -120,3 +120,78 @@ test('card previews use stacked sections and consistent icon actions while toolb
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   await expect(row).toBeVisible()
 })
+
+test('resets reviewed cards to new from card management and review menu, with undo support', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto('./')
+
+  // Review the first two sample cards so they have scheduling progress
+  await page.getByRole('button', { name: '开始复习', exact: true }).click()
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: '显示答案', exact: true }).click()
+    await page.getByRole('button', { name: /简单/ }).click()
+  }
+  await page.getByRole('button', { name: '结束复习', exact: true }).click()
+
+  // Open All Cards and verify the reviewed cards can be reset via Inspector and Batch bar
+  await page.locator('.main-nav').getByRole('button', { name: '全部卡片', exact: true }).click()
+  const rows = page.locator('.card-table tbody tr')
+  const firstRow = rows.first()
+  await expect(firstRow).toContainText('复习中')
+
+  // Reset first card via Card Inspector button
+  await firstRow.click()
+  const inspector = page.locator('.card-inspector')
+  await expect(inspector).toContainText('1 次复习')
+  await inspector.getByRole('button', { name: '恢复为新卡', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
+  await expect(dialog).toBeVisible()
+  await page.screenshot({ path: info.outputPath('reset-confirm-dialog.png') })
+  await dialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(firstRow).toContainText('新卡片')
+  await expect(inspector).toContainText('0 次复习 · 0 次遗忘')
+
+  // Undo restores reviewed status
+  await page.keyboard.press('Control+z')
+  await expect(firstRow).toContainText('复习中')
+  await expect(inspector).toContainText('1 次复习')
+
+  // Batch reset both reviewed cards
+  await firstRow.getByRole('checkbox').click()
+  await rows.nth(1).getByRole('checkbox').click()
+  await page
+    .locator('.batch-panel')
+    .getByRole('button', { name: '恢复为新卡', exact: true })
+    .click()
+  const batchDialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
+  await expect(batchDialog).toContainText('2 张卡片')
+  await batchDialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()
+  await expect(firstRow).toContainText('新卡片')
+  await expect(rows.nth(1)).toContainText('新卡片')
+
+  // Review one card so it enters Review state, then reset it from the Review Menu
+  await page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true }).click()
+  await page.getByRole('button', { name: '开始复习', exact: true }).click()
+  await page.getByRole('button', { name: '显示答案', exact: true }).click()
+  await page.getByRole('button', { name: /简单/ }).click()
+  await page.getByRole('button', { name: '结束复习', exact: true }).click()
+
+  await page.locator('.main-nav').getByRole('button', { name: '全部卡片', exact: true }).click()
+  await page.getByLabel('筛选状态').click()
+  await page.getByRole('option', { name: '复习中', exact: true }).click()
+  await expect(rows).toHaveCount(1)
+  await page.getByRole('button', { name: '专项练习', exact: true }).click()
+  await page.getByLabel('练习模式').click()
+  await page.getByRole('option', { name: '评分并更新进度', exact: true }).click()
+  await page.getByRole('button', { name: '开始专项练习', exact: true }).click()
+
+  await page.getByRole('button', { name: '更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: /恢复为新卡/ }).click()
+  const reviewDialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
+  await expect(reviewDialog).toBeVisible()
+  await reviewDialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()
+  await expect(page.locator('.review-context')).toContainText('新卡片')
+})

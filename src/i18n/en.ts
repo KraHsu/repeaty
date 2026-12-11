@@ -1958,4 +1958,11 @@ export const en = {
   '当前卡片有未保存的修改，请先保存后再切换。':
     'This card has unsaved changes. Save before switching.',
   '已保存对第 {p0} 张卡片的修改。': 'Saved changes to card {p0}.',
+  恢复为新卡前: 'Before resetting to new',
+  '确定将这张卡片恢复为新卡吗？复习进度、记忆稳定性和顽固标记将被重置，历史复习记录会保留，操作支持撤销。':
+    'Reset this card to new? Its review progress, memory stability, and leech flag will be reset. Review history is kept, and you can undo this action.',
+  '确定将所选的 {count} 张卡片恢复为新卡吗？复习进度、记忆稳定性和顽固标记将被重置，历史复习记录会保留，操作支持撤销。':
+    'Reset {count} selected cards to new? Their review progress, memory stability, and leech flags will be reset. Review history is kept, and you can undo this action.',
+  卡片已恢复为新卡: 'Card reset to new',
+  '已将 {count} 张卡片恢复为新卡': 'Reset {count} cards to new',
 } as const

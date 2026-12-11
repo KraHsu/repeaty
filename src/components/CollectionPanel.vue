@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   Repeat2,
+  RotateCcw,
   SlidersHorizontal,
   Trash2,
   X,
@@ -30,7 +31,7 @@ import {
   type SearchFilter,
   type StudySession,
 } from '../core/model'
-import { type CardAction } from '../core/scheduler'
+import { canResetCard, type CardAction } from '../core/scheduler'
 import { cardStatus } from '../core/search'
 import { studySettings } from '../core/study-settings'
 import type { CardPage } from '../core/storage'
@@ -56,6 +57,7 @@ const deckId = defineModel<string>('deckId', { default: '' })
 const emit = defineEmits<{
   edit: [card?: CardView]
   delete: [noteIds: string[]]
+  reset: [ids: string[]]
   review: []
   study: [session: StudySession]
   history: [card: CardView]
@@ -193,6 +195,15 @@ const selectedNotes = computed(() => [
 ])
 const allSelected = computed(
   () => visible.value.length > 0 && visible.value.every((card) => selected.value.includes(card.id)),
+)
+const currentStudySettings = computed(() => studySettings(props.library))
+const canResetSelected = computed(
+  () =>
+    !props.busy &&
+    selected.value.some((id) => {
+      const card = cards.value.find((entry) => entry.id === id)
+      return Boolean(card && canResetCard(card, props.now, currentStudySettings.value))
+    }),
 )
 const canBalanceSelected = computed(
   () =>
@@ -473,6 +484,14 @@ async function editSelected() {
                     <Pause v-else :size="16" />
                   </UiIconButton>
                   <UiIconButton
+                    v-if="canResetCard(card, now, currentStudySettings)"
+                    :label="t('恢复为新卡')"
+                    :disabled="busy"
+                    @click="emit('reset', [card.id])"
+                  >
+                    <RotateCcw :size="16" />
+                  </UiIconButton>
+                  <UiIconButton
                     class="danger-text"
                     :label="t('删除卡片 {p0}', { p0: card.front })"
                     @click="emit('delete', [card.noteId])"
@@ -551,6 +570,14 @@ async function editSelected() {
             {{ t(label) }}</UiButton
           >
           <UiButton
+            variant="ghost"
+            type="button"
+            :disabled="!canResetSelected"
+            @click="emit('reset', [...selected])"
+          >
+            {{ t('恢复为新卡') }}
+          </UiButton>
+          <UiButton
             variant="danger"
             type="button"
             :disabled="busy"
@@ -618,6 +645,7 @@ async function editSelected() {
       :closable="!wideScreen"
       @edit="emit('edit', $event)"
       @toggle-suspend="change($event.suspended ? 'resume' : 'suspend', [$event.id])"
+      @reset="emit('reset', [$event.id])"
       @delete="emit('delete', [$event])"
       @history="emit('history', $event)"
       @close="inspectorOverride = false"

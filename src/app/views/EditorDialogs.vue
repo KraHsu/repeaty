@@ -204,10 +204,15 @@ const {
     @close="modal = null"
     ><p class="confirmation-text">{{ t(confirmation.message) }}</p>
     <div class="form-actions">
-      <UiButton variant="secondary" type="submit" :disabled="busy" @click="modal = null">
+      <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
         {{ t('取消') }}</UiButton
-      ><UiButton variant="danger" type="submit" :disabled="busy" @click="confirmAction">
-        {{ t('确认删除') }}
+      ><UiButton
+        :variant="confirmation.confirmVariant ?? 'danger'"
+        type="submit"
+        :disabled="busy"
+        @click="confirmAction"
+      >
+        {{ t(confirmation.confirmLabel ?? '确认删除') }}
       </UiButton>
     </div></AppModal
   >

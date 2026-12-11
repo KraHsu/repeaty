@@ -39,9 +39,14 @@ const actions = computed(() =>
   surface.value === 'review-menu'
     ? inputDefaults
         .filter((entry) =>
-          ['app.add', 'review.edit', 'review.delete', 'review.bury', 'review.suspend'].includes(
-            entry.id,
-          ),
+          [
+            'app.add',
+            'review.edit',
+            'review.delete',
+            'review.bury',
+            'review.suspend',
+            'review.reset',
+          ].includes(entry.id),
         )
         .map((entry) => ({
           id: entry.id,

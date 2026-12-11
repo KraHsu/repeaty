@@ -61,7 +61,15 @@ export function createStudyCommands(context: LibraryContext) {
     },
     changeCards(ids: Set<string>, action: CardAction) {
       return context.commit((current) => changeCards(current, ids, action), {
-        undoLabel: action === 'bury' ? '今天暂缓' : action === 'suspend' ? '暂停此卡' : '修改',
+        reason: action === 'reset' ? '恢复为新卡前' : undefined,
+        undoLabel:
+          action === 'bury'
+            ? '今天暂缓'
+            : action === 'suspend'
+              ? '暂停此卡'
+              : action === 'reset'
+                ? '恢复为新卡'
+                : '修改',
       })
     },
     async recordAttempt(practice: Practice, attempt: Attempt, expectedScope: string) {

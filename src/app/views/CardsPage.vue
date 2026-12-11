@@ -26,6 +26,7 @@ const {
   openImport,
   confirmDeleteDeck,
   confirmDeleteNotes,
+  confirmResetCards,
   startStudy,
   saveSearch,
   deleteSearch,
@@ -83,6 +84,7 @@ const balanceIds = ref<string[]>()
       @study="startStudy"
       @edit="editCard"
       @delete="confirmDeleteNotes"
+      @reset="confirmResetCards"
       @review="startReview(selectedDeck || undefined)"
       @history="openHistory"
       @balance="balanceIds = $event"
