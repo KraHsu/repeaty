@@ -38,8 +38,10 @@ import { useLogPanelLayout } from './composables/useLogPanelLayout'
 import { useLogs } from './logs'
 import { useColorTheme } from './app/useColorTheme'
 import { useAutoHideScrollbars } from './composables/useAutoHideScrollbars'
+import { useMathOverflow } from './composables/useMathOverflow'
 useColorTheme()
 useAutoHideScrollbars()
+useMathOverflow()
 onScopeDispose(connectSystemLanguage())
 const componentLocales = {
   en,

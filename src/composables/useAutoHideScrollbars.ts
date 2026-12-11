@@ -132,6 +132,7 @@ export function installAutoHideScrollbars(
   const entries = new Map<Element, OverlayEntry>()
   let root: HTMLDivElement | null = null
   let edgeHoveredElement: Element | null = null
+  let edgeHoveredAxis: 'v' | 'h' | null = null
   let hoverFrame = 0
   let pendingPointer: { x: number; y: number; target: EventTarget | null } | null = null
   let activeDrag: {
@@ -384,12 +385,30 @@ export function installAutoHideScrollbars(
     pendingPointer = null
 
     let matched: Element | null = null
+    let matchedAxis: 'v' | 'h' | null = null
     let node = target instanceof Element ? target : null
     while (node) {
+      if (hasHorizontalOverflow(node, doc, targetWindow)) {
+        const b = visibleBounds(node, doc, targetWindow)
+        const isMathDisplay = node.classList.contains('katex-display')
+        if (
+          b &&
+          x >= b.left &&
+          x <= b.right &&
+          (isMathDisplay
+            ? y >= b.top && y <= b.bottom
+            : y >= b.bottom - EDGE_REVEAL_PX && y <= b.bottom + 2)
+        ) {
+          matched = node
+          matchedAxis = 'h'
+          break
+        }
+      }
       if (hasVerticalOverflow(node, doc, targetWindow)) {
         const b = visibleBounds(node, doc, targetWindow)
         if (b && x >= b.right - EDGE_REVEAL_PX && x <= b.right + 2 && y >= b.top && y <= b.bottom) {
           matched = node
+          matchedAxis = 'v'
           break
         }
       }
@@ -400,26 +419,31 @@ export function installAutoHideScrollbars(
       if (rootEl && hasVerticalOverflow(rootEl, doc, targetWindow)) {
         if (x >= targetWindow.innerWidth - EDGE_REVEAL_PX && x <= targetWindow.innerWidth) {
           matched = rootEl
+          matchedAxis = 'v'
         }
       }
     }
 
-    if (edgeHoveredElement && edgeHoveredElement !== matched) {
+    if (edgeHoveredElement && (edgeHoveredElement !== matched || edgeHoveredAxis !== matchedAxis)) {
       const prev = entries.get(edgeHoveredElement)
       if (prev && !prev.dragging) {
         prev.hovered = false
         prev.vThumb?.classList.remove('is-hovered')
+        prev.hThumb?.classList.remove('is-hovered')
         scheduleHide(prev, Math.min(hideDelayMs, 450))
       }
       edgeHoveredElement = null
+      edgeHoveredAxis = null
     }
 
-    if (matched) {
+    if (matched && matchedAxis) {
       edgeHoveredElement = matched
+      edgeHoveredAxis = matchedAxis
       const entry = getOrCreateEntry(matched)
       entry.hovered = true
       showEntry(entry)
-      entry.vThumb?.classList.add('is-hovered')
+      if (matchedAxis === 'v') entry.vThumb?.classList.add('is-hovered')
+      else entry.hThumb?.classList.add('is-hovered')
     }
   }
 
