@@ -5,7 +5,7 @@ use crate::{
 use repeaty_workspace::{
     backup::Summary,
     error::{Error, Result as StoreResult},
-    recovery_catalog::{Catalog, Policy},
+    recovery_catalog::{Catalog, Policy, TargetResult},
     sessions::Sessions,
 };
 use serde::Deserialize;
@@ -216,10 +216,101 @@ pub async fn workspace_backups(
     let directory = state.directory.clone();
     let expected = token.clone();
     let expected_epoch = epoch.clone();
-    workspaces::run(&workspaces, move |s| {
+    let (active_id, _, _) = workspaces::run(&workspaces, move |s| {
         active(s, &expected, expected_epoch.as_deref())
     })
     .await?;
+    // Hold the workspace write mutex only for the snapshot write itself; keep backup catalog
+    // checks, full SHA-256 verification, and retention pruning off-lock so normal learning never stalls.
+    if let Request::Run { automatic, .. } = request {
+        let dir_plan = directory.clone();
+        let id_plan = active_id.clone();
+        let (policy, targets, now) = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+            let catalog = Catalog::open(&dir_plan)?;
+            catalog.due_targets(&id_plan, automatic)
+        })
+        .await
+        .map_err(|_| "storage-error")?
+        .map_err(|e| e.0.to_owned())?;
+        let mut results = Vec::with_capacity(targets.len());
+        for target in targets {
+            if cancel.load(Ordering::Acquire) {
+                return Err("backup-cancelled".into());
+            }
+            let dir_begin = directory.clone();
+            let id_begin = active_id.clone();
+            let target_begin = target.clone();
+            let policy_begin = policy.clone();
+            let prepared = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+                let catalog = Catalog::open(&dir_begin)?;
+                catalog.record_attempt(&id_begin, &target_begin, now)?;
+                Ok(Catalog::prepare_target(
+                    &id_begin,
+                    &target_begin,
+                    &policy_begin,
+                    now,
+                ))
+            })
+            .await
+            .map_err(|_| "storage-error")?
+            .map_err(|e| e.0.to_owned())?;
+            let prepared = match prepared {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    results.push(TargetResult {
+                        target,
+                        backup: None,
+                        error: Some(error.0.into()),
+                        pruned: 0,
+                    });
+                    continue;
+                }
+            };
+            let token_snap = token.clone();
+            let epoch_snap = epoch.clone();
+            let id_snap = active_id.clone();
+            let output_snap = prepared.output.clone();
+            let cancel_snap = cancel.clone();
+            let created = workspaces::run(&workspaces, move |sessions| {
+                if cancel_snap.load(Ordering::Acquire) {
+                    return Err(Error("backup-cancelled"));
+                }
+                let (current_id, _, _) = active(sessions, &token_snap, epoch_snap.as_deref())?;
+                if current_id != id_snap {
+                    return Err(Error("stale-workspace-session"));
+                }
+                sessions.backup_with_cancel(&token_snap, &output_snap, &cancel_snap)
+            })
+            .await;
+            let created = match created {
+                Ok(summary) => summary,
+                Err(error) if error == "backup-cancelled" || error == "stale-workspace-session" => {
+                    return Err(error);
+                }
+                Err(error) => {
+                    results.push(TargetResult {
+                        target,
+                        backup: None,
+                        error: Some(error),
+                        pruned: 0,
+                    });
+                    continue;
+                }
+            };
+            let dir_fin = directory.clone();
+            let id_fin = active_id.clone();
+            let cancel_fin = cancel.clone();
+            let target_result = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+                let catalog = Catalog::open(&dir_fin)?;
+                Ok(catalog.finalize_target(&id_fin, &prepared, &created, &cancel_fin))
+            })
+            .await
+            .map_err(|_| "storage-error")?
+            .map_err(|e| e.0.to_owned())?;
+            results.push(target_result);
+        }
+        return serde_json::to_value(results).map_err(|_| "storage-error".into());
+    }
     // Full read-only validation can take minutes. Keep it off the workspace write mutex.
     if matches!(request, Request::Inspect { .. } | Request::Search { .. }) {
         let summary = match &request {
@@ -347,10 +438,9 @@ pub async fn workspace_backups(
                     .collect::<Vec<_>>();
                 Ok(json!({"entries":entries,"errors":errors}))
             }
-            Request::Run { automatic, .. } => Ok(serde_json::to_value(
-                catalog.run(sessions, &token, &id, automatic, &cancel)?,
-            )?),
-            Request::Inspect { .. } | Request::Search { .. } => unreachable!(),
+            Request::Run { .. } | Request::Inspect { .. } | Request::Search { .. } => {
+                unreachable!()
+            }
             Request::Restore { key, paths, .. } => {
                 let summary = preview(&key)?;
                 if !summary.verified {

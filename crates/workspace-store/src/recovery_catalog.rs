@@ -61,14 +61,26 @@ pub struct TargetResult {
     pub error: Option<String>,
     pub pruned: usize,
 }
+#[derive(Clone, Debug)]
+pub struct PreparedTarget {
+    pub target: String,
+    pub directory: PathBuf,
+    pub output: PathBuf,
+    pub policy: Policy,
+    pub attempted_at: i64,
+}
 pub struct Catalog {
     db: Connection,
 }
 impl Catalog {
     pub fn open(directory: &Path) -> Result<Self> {
         let db = Connection::open(directory.join("workspace-backups.sqlite3"))?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS configuration (workspace TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS runs (workspace TEXT NOT NULL, target TEXT NOT NULL, attempted INTEGER NOT NULL, succeeded INTEGER, PRIMARY KEY(workspace,target));")?;
+        db.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE IF NOT EXISTS configuration (workspace TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS runs (workspace TEXT NOT NULL, target TEXT NOT NULL, attempted INTEGER NOT NULL, succeeded INTEGER, PRIMARY KEY(workspace,target));",
+        )?;
         Ok(Self { db })
     }
     pub fn configuration(&self, id: &str) -> Result<Configuration> {
@@ -151,24 +163,14 @@ impl Catalog {
         entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         Ok((entries, errors))
     }
-    pub fn run(
-        &self,
-        sessions: &Sessions,
-        token: &str,
-        id: &str,
-        automatic: bool,
-        cancel: &AtomicBool,
-    ) -> Result<Vec<TargetResult>> {
+    pub fn due_targets(&self, id: &str, automatic: bool) -> Result<(Policy, Vec<String>, i64)> {
         let config = self.configuration(id)?;
-        if automatic && !config.policy.enabled {
-            return Ok(vec![]);
-        }
         let now = Utc::now().timestamp();
-        let mut results = vec![];
+        if automatic && !config.policy.enabled {
+            return Ok((config.policy, vec![], now));
+        }
+        let mut due = vec![];
         for target in config.targets {
-            if cancel.load(Ordering::Acquire) {
-                return Err(Error("backup-cancelled"));
-            }
             if automatic {
                 let last: Option<(i64, Option<i64>)> = self
                     .db
@@ -187,94 +189,164 @@ impl Catalog {
                     continue;
                 }
             }
-            self.db.execute("INSERT INTO runs VALUES(?1,?2,?3,NULL) ON CONFLICT(workspace,target) DO UPDATE SET attempted=excluded.attempted", params![id,target,now])?;
-            let mut result = TargetResult {
-                target: target.clone(),
-                backup: None,
-                error: None,
-                pruned: 0,
-            };
-            let outcome = (|| -> Result<()> {
-                let directory = managed_directory(Path::new(&target), id, true)?;
-                let output =
-                    directory.join(format!("backup-{}.repeaty-workspace", uuid::Uuid::new_v4()));
-                let created = sessions.backup_with_cancel(token, &output, cancel)?;
-                // A failed or interrupted write must never license deletion of older copies.
-                let verified = Sessions::inspect_backup_with_cancel(&output, cancel)?;
-                if verified.sha256 != created.sha256 || verified.source_workspace_id != id {
-                    return Err(Error::invalid());
-                }
-                result.backup = Some(verified);
-                self.db.execute(
-                    "UPDATE runs SET succeeded=?3 WHERE workspace=?1 AND target=?2",
-                    params![id, target, now],
-                )?;
-                if !cancel.load(Ordering::Acquire) {
-                    let entries = scan(&directory, id)?;
-                    let times = entries
-                        .iter()
-                        .map(|e| {
-                            DateTime::parse_from_rfc3339(&e.created_at)
-                                .map(|d| d.with_timezone(&Utc))
-                                .map_err(|_| Error::invalid())
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    let keep = retained(&times, &config.policy, Utc::now());
-                    // Header-only metadata cannot make a damaged representative
-                    // displace a healthy older copy in the same retention tier.
-                    // Verify every kept representative before deleting any candidate.
-                    for index in &keep {
-                        let entry = &entries[*index];
-                        let checked = Sessions::inspect_backup_with_cancel(
-                            Path::new(&entry.archive_path),
-                            cancel,
-                        )?;
-                        if !checked.verified
-                            || checked.manifest_sha256 != entry.manifest_sha256
-                            || checked.source_workspace_id != id
-                        {
-                            return Err(Error("working-file-changed"));
-                        }
-                    }
-                    for (index, entry) in entries.iter().enumerate() {
-                        if keep.contains(&index)
-                            || entry.archive_path == output.to_string_lossy()
-                            || cancel.load(Ordering::Acquire)
-                        {
-                            continue;
-                        }
-                        let path = Path::new(&entry.archive_path);
-                        // Listing reads headers only. A candidate must pass a complete
-                        // inspection before deletion, and must still be the same file.
-                        let before = crate::files::regular_file(path)?;
-                        let before_metadata = before.metadata()?;
-                        let identity = same_file::Handle::from_file(before)?;
-                        let verified = Sessions::inspect_backup_with_cancel(path, cancel)?;
-                        let after = crate::files::regular_file(path)?;
-                        let after_metadata = after.metadata()?;
-                        if checked_directory(&directory)? != directory
-                            || !verified.verified
-                            || verified.manifest_sha256 != entry.manifest_sha256
-                            || verified.source_workspace_id != id
-                            || same_file::Handle::from_file(after)? != identity
-                            || before_metadata.len() != after_metadata.len()
-                            || before_metadata.modified().ok() != after_metadata.modified().ok()
-                        {
-                            return Err(Error("working-file-changed"));
-                        }
-                        if cancel.load(Ordering::Acquire) {
-                            return Err(Error("backup-cancelled"));
-                        }
-                        std::fs::remove_file(path)?;
-                        result.pruned += 1;
-                    }
-                }
-                Ok(())
-            })();
-            if let Err(error) = outcome {
-                result.error = Some(error.0.into());
+            due.push(target);
+        }
+        Ok((config.policy, due, now))
+    }
+    pub fn record_attempt(&self, id: &str, target: &str, now: i64) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO runs VALUES(?1,?2,?3,NULL) ON CONFLICT(workspace,target) DO UPDATE SET attempted=excluded.attempted",
+            params![id, target, now],
+        )?;
+        Ok(())
+    }
+    pub fn prepare_target(
+        id: &str,
+        target: &str,
+        policy: &Policy,
+        now: i64,
+    ) -> Result<PreparedTarget> {
+        let directory = managed_directory(Path::new(target), id, true)?;
+        let output = directory.join(format!("backup-{}.repeaty-workspace", uuid::Uuid::new_v4()));
+        Ok(PreparedTarget {
+            target: target.into(),
+            directory,
+            output,
+            policy: policy.clone(),
+            attempted_at: now,
+        })
+    }
+    pub fn finalize_target(
+        &self,
+        id: &str,
+        prepared: &PreparedTarget,
+        created: &Summary,
+        cancel: &AtomicBool,
+    ) -> TargetResult {
+        let mut result = TargetResult {
+            target: prepared.target.clone(),
+            backup: None,
+            error: None,
+            pruned: 0,
+        };
+        let outcome = (|| -> Result<()> {
+            // A failed or interrupted write must never license deletion of older copies.
+            let verified = Sessions::inspect_backup_with_cancel(&prepared.output, cancel)?;
+            if verified.sha256 != created.sha256 || verified.source_workspace_id != id {
+                return Err(Error::invalid());
             }
-            results.push(result);
+            result.backup = Some(verified);
+            self.db.execute(
+                "UPDATE runs SET succeeded=?3 WHERE workspace=?1 AND target=?2",
+                params![id, prepared.target, prepared.attempted_at],
+            )?;
+            if !cancel.load(Ordering::Acquire) {
+                let entries = scan(&prepared.directory, id)?;
+                let times = entries
+                    .iter()
+                    .map(|e| {
+                        DateTime::parse_from_rfc3339(&e.created_at)
+                            .map(|d| d.with_timezone(&Utc))
+                            .map_err(|_| Error::invalid())
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let keep = retained(&times, &prepared.policy, Utc::now());
+                // Header-only metadata cannot make a damaged representative
+                // displace a healthy older copy in the same retention tier.
+                // Verify every kept representative before deleting any candidate.
+                for index in &keep {
+                    let entry = &entries[*index];
+                    let checked = Sessions::inspect_backup_with_cancel(
+                        Path::new(&entry.archive_path),
+                        cancel,
+                    )?;
+                    if !checked.verified
+                        || checked.manifest_sha256 != entry.manifest_sha256
+                        || checked.source_workspace_id != id
+                    {
+                        return Err(Error("working-file-changed"));
+                    }
+                }
+                for (index, entry) in entries.iter().enumerate() {
+                    if keep.contains(&index)
+                        || entry.archive_path == prepared.output.to_string_lossy()
+                        || cancel.load(Ordering::Acquire)
+                    {
+                        continue;
+                    }
+                    let path = Path::new(&entry.archive_path);
+                    // Listing reads headers only. A candidate must pass a complete
+                    // inspection before deletion, and must still be the same file.
+                    let before = crate::files::regular_file(path)?;
+                    let before_metadata = before.metadata()?;
+                    let identity = same_file::Handle::from_file(before)?;
+                    let verified = Sessions::inspect_backup_with_cancel(path, cancel)?;
+                    let after = crate::files::regular_file(path)?;
+                    let after_metadata = after.metadata()?;
+                    if checked_directory(&prepared.directory)? != prepared.directory
+                        || !verified.verified
+                        || verified.manifest_sha256 != entry.manifest_sha256
+                        || verified.source_workspace_id != id
+                        || same_file::Handle::from_file(after)? != identity
+                        || before_metadata.len() != after_metadata.len()
+                        || before_metadata.modified().ok() != after_metadata.modified().ok()
+                    {
+                        return Err(Error("working-file-changed"));
+                    }
+                    if cancel.load(Ordering::Acquire) {
+                        return Err(Error("backup-cancelled"));
+                    }
+                    std::fs::remove_file(path)?;
+                    result.pruned += 1;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = outcome {
+            result.error = Some(error.0.into());
+        }
+        result
+    }
+    pub fn run(
+        &self,
+        sessions: &Sessions,
+        token: &str,
+        id: &str,
+        automatic: bool,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<TargetResult>> {
+        let (policy, targets, now) = self.due_targets(id, automatic)?;
+        let mut results = vec![];
+        for target in targets {
+            if cancel.load(Ordering::Acquire) {
+                return Err(Error("backup-cancelled"));
+            }
+            self.record_attempt(id, &target, now)?;
+            let prepared = match Self::prepare_target(id, &target, &policy, now) {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    results.push(TargetResult {
+                        target,
+                        backup: None,
+                        error: Some(error.0.into()),
+                        pruned: 0,
+                    });
+                    continue;
+                }
+            };
+            let created = match sessions.backup_with_cancel(token, &prepared.output, cancel) {
+                Ok(created) => created,
+                Err(error) => {
+                    results.push(TargetResult {
+                        target,
+                        backup: None,
+                        error: Some(error.0.into()),
+                        pruned: 0,
+                    });
+                    continue;
+                }
+            };
+            results.push(self.finalize_target(id, &prepared, &created, cancel));
         }
         Ok(results)
     }
