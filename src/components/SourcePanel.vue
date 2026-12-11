@@ -893,7 +893,7 @@ async function leaveSession() {
   moving.value = true
   try {
     if (!(await flushEditor())) return false
-    return !source.value || !!error.value || (await savePosition())
+    return !source.value || !!error.value || mobileListHidden.value || (await savePosition())
   } finally {
     moving.value = false
   }
