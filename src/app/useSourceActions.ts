@@ -93,10 +93,7 @@ export function useSourceActions({
     return run(() => workspace.deleteSource(id, scope), '材料已删除', { presentation: 'toast' })
   }
   async function arrangeSource(update: SourceQueueUpdate) {
-    return run(() => workspace.arrangeSource(update), '阅读安排已保存', {
-      presentation: 'toast',
-      context: 'source-schedule',
-    })
+    return run(() => workspace.arrangeSource(update), '阅读安排已保存', { presentation: 'toast' })
   }
   async function arrangeSources(update: SourceBatchUpdate) {
     return run(() => workspace.arrangeSources(update), '阅读安排已保存', { presentation: 'toast' })
