@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { createExportFile } from '@repeaty-platform'
 import type { BackupData } from '../core/backups'
 import { type Library } from '../core/model'
@@ -32,6 +32,29 @@ export function useBackupActions({
   const transfer = ref<{ label: string; percent: number }>()
   let transferController: AbortController | undefined
   let transferGeneration = 0
+  let snapshotGeneration = 0
+  watch(
+    workspace.scope,
+    () => {
+      snapshotGeneration += 1
+      transferGeneration += 1
+      transferController?.abort(new DOMException('Canceled', 'AbortError'))
+      transferController = undefined
+      transfer.value = undefined
+      pendingBackup.value = undefined
+      pendingSnapshot.value = undefined
+    },
+    { flush: 'sync' },
+  )
+  watch(
+    modal,
+    (next, previous) => {
+      if (next !== 'snapshot' && (previous === 'snapshot' || next !== null)) {
+        snapshotGeneration += 1
+      }
+    },
+    { flush: 'sync' },
+  )
   const filePicker = (
     window as Window & { showSaveFilePicker?: (options: unknown) => Promise<FileSystemFileHandle> }
   ).showSaveFilePicker?.bind(window)
@@ -78,22 +101,26 @@ export function useBackupActions({
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 60_000)
       }
-      notice.value = { text: '学习库与媒体已导出', error: false }
+      if (generation === transferGeneration) {
+        notice.value = { text: '学习库与媒体已导出', error: false }
+      }
     } catch (error) {
       await writable?.abort().catch(() => {})
-      notice.value =
-        error instanceof DOMException && error.name === 'AbortError'
-          ? { text: '已取消备份操作', error: false }
-          : {
-              text: error instanceof Error ? error : '备份操作失败',
-              error: true,
-              options: {
-                title: '备份操作失败',
-                channel: 'workspace',
-                raw: error,
-                presentation: 'auto',
-              },
-            }
+      if (generation === transferGeneration) {
+        notice.value =
+          error instanceof DOMException && error.name === 'AbortError'
+            ? { text: '已取消备份操作', error: false }
+            : {
+                text: error instanceof Error ? error : '备份操作失败',
+                error: true,
+                options: {
+                  title: '备份操作失败',
+                  channel: 'workspace',
+                  raw: error,
+                  presentation: 'auto',
+                },
+              }
+      }
     } finally {
       // Only the export that still owns the state may clear it; an earlier superseded run
       // must not remove the progress of the one actually writing.
@@ -104,13 +131,18 @@ export function useBackupActions({
     }
   }
   async function openSnapshot(id: string) {
+    const generation = (snapshotGeneration += 1)
+    const expectedScope = workspace.scope.value
     await run(async () => {
-      pendingSnapshot.value = await workspace.getBackup(id)
+      const snapshot = await workspace.getBackup(id)
+      if (generation !== snapshotGeneration || workspace.scope.value !== expectedScope) return
+      pendingSnapshot.value = snapshot
       modal.value = 'snapshot'
     })
   }
   async function restoreSnapshot() {
     const data = pendingSnapshot.value
+    snapshotGeneration += 1
     if (data && (await run(() => workspace.restoreSnapshot(data), '快照已恢复'))) {
       readingProgress.clear()
       modal.value = null
@@ -120,21 +152,32 @@ export function useBackupActions({
   }
   async function importData(event: Event) {
     const input = event.target as HTMLInputElement
+    if (transfer.value || busy.value) {
+      input.value = ''
+      return
+    }
     const file = input.files?.[0]
     if (!file) return
     notice.value = null
+    const owner = new AbortController()
+    const generation = (transferGeneration += 1)
+    const expectedScope = workspace.scope.value
+    snapshotGeneration += 1
+    transferController = owner
+    transfer.value = { label: '正在检查备份…', percent: 0 }
     try {
-      transferController = new AbortController()
-      transfer.value = { label: '正在检查备份…', percent: 0 }
       const { parseBackupFile } = await import('../core/archive')
-      pendingBackup.value = await parseBackupFile(file, {
-        signal: transferController.signal,
+      const parsed = await parseBackupFile(file, {
+        signal: owner.signal,
         progress: (percent) => {
-          if (transfer.value) transfer.value.percent = percent
+          if (generation === transferGeneration && transfer.value) transfer.value.percent = percent
         },
       })
+      if (generation !== transferGeneration || workspace.scope.value !== expectedScope) return
+      pendingBackup.value = parsed
       modal.value = 'import'
     } catch (error) {
+      if (generation !== transferGeneration || workspace.scope.value !== expectedScope) return
       notice.value =
         error instanceof DOMException && error.name === 'AbortError'
           ? { text: '已取消备份操作', error: false }
@@ -149,8 +192,10 @@ export function useBackupActions({
               },
             }
     } finally {
-      transfer.value = undefined
-      transferController = undefined
+      if (generation === transferGeneration) {
+        transfer.value = undefined
+        transferController = undefined
+      }
       input.value = ''
     }
   }
