@@ -185,9 +185,7 @@ it('serializes back-to-back capture events in FIFO order without overwriting pen
   const firstTake = deferred<CapturePayload>()
   const secondTake = deferred<CapturePayload>()
   const firstCommit = deferred<void>()
-  bridge.takeCapture
-    .mockReturnValueOnce(firstTake.promise)
-    .mockReturnValueOnce(secondTake.promise)
+  bridge.takeCapture.mockReturnValueOnce(firstTake.promise).mockReturnValueOnce(secondTake.promise)
   const { capture, prepareCollection, commitCollection } = application()
   commitCollection.mockReturnValueOnce(firstCommit.promise).mockResolvedValueOnce(undefined)
 

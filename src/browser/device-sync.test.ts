@@ -463,11 +463,7 @@ describe('browser E2EE device sync end-to-end', () => {
     let maxOverlap = 0
     let chain = Promise.resolve()
     const fakeLocks = {
-      request: async <T>(
-        name: string,
-        _options: unknown,
-        cb: () => Promise<T>,
-      ): Promise<T> => {
+      request: async <T>(name: string, _options: unknown, cb: () => Promise<T>): Promise<T> => {
         const previous = chain
         let release!: () => void
         chain = new Promise<void>((r) => {

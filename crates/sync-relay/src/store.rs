@@ -751,10 +751,7 @@ impl Store {
             // Incomplete objects can have chunks overwritten by a concurrent put_chunk;
             // read their bytes while still holding the store mutex so nonce and ciphertext match.
             let raw_locked = if complete_flag == 0 {
-                Some(
-                    fs::read(&chunk_file)
-                        .map_err(|_| StoreError::Internal("chunk_read_failed"))?,
-                )
+                Some(fs::read(&chunk_file).map_err(|_| StoreError::Internal("chunk_read_failed"))?)
             } else {
                 None
             };
@@ -1011,8 +1008,7 @@ mod tests {
         assert!(bak_initial.is_none());
         assert_eq!(fs::read(&chunk_file).unwrap(), b"first-version");
 
-        let bak_overwrite =
-            write_atomic_with_backup(&chunk_file, b"second-version", true).unwrap();
+        let bak_overwrite = write_atomic_with_backup(&chunk_file, b"second-version", true).unwrap();
         let bak_path = bak_overwrite.expect("overwrite must preserve backup");
         assert_eq!(fs::read(&chunk_file).unwrap(), b"second-version");
         assert_eq!(fs::read(&bak_path).unwrap(), b"first-version");

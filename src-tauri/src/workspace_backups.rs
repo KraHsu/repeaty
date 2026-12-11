@@ -225,13 +225,14 @@ pub async fn workspace_backups(
     if let Request::Run { automatic, .. } = request {
         let dir_plan = directory.clone();
         let id_plan = active_id.clone();
-        let (policy, targets, now) = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
-            let catalog = Catalog::open(&dir_plan)?;
-            catalog.due_targets(&id_plan, automatic)
-        })
-        .await
-        .map_err(|_| "storage-error")?
-        .map_err(|e| e.0.to_owned())?;
+        let (policy, targets, now) =
+            tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+                let catalog = Catalog::open(&dir_plan)?;
+                catalog.due_targets(&id_plan, automatic)
+            })
+            .await
+            .map_err(|_| "storage-error")?
+            .map_err(|e| e.0.to_owned())?;
         let mut results = Vec::with_capacity(targets.len());
         for target in targets {
             if cancel.load(Ordering::Acquire) {

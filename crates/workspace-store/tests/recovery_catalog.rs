@@ -383,13 +383,19 @@ fn split_phase_off_lock_backup_verifies_and_prunes_while_sessions_remains_usable
         .run(&f.sessions, &f.token, &f.id, false, &cancel)
         .unwrap();
     let older = first[0].backup.as_ref().unwrap();
-    retime_archive(&older.archive_path, Utc::now() - chrono::Duration::days(1), false);
+    retime_archive(
+        &older.archive_path,
+        Utc::now() - chrono::Duration::days(1),
+        false,
+    );
 
     // Phase 1: plan & record attempt off-lock.
     let plan_catalog = Catalog::open(&f.state).unwrap();
     let (policy, targets, now) = plan_catalog.due_targets(&f.id, false).unwrap();
     assert_eq!(targets.len(), 1);
-    plan_catalog.record_attempt(&f.id, &targets[0], now).unwrap();
+    plan_catalog
+        .record_attempt(&f.id, &targets[0], now)
+        .unwrap();
     let prepared = Catalog::prepare_target(&f.id, &targets[0], &policy, now).unwrap();
 
     // Phase 2: brief Sessions lock for snapshot write only.

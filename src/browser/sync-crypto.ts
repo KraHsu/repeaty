@@ -158,9 +158,7 @@ export function canonicalJson(value: unknown): string {
   }
   if (Array.isArray(value)) {
     return (
-      '[' +
-      value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',') +
-      ']'
+      '[' + value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',') + ']'
     )
   }
   if (typeof value === 'object') {

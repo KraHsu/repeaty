@@ -82,7 +82,10 @@ export function createStudyCommands(context: LibraryContext) {
           const expectedRevision = context.revision
           const full =
             previous && !hasAttemptBody(previous) ? await getAttempt(previous.id) : undefined
-          if (expectedScope !== context.scope.value || (full && expectedRevision !== context.revision))
+          if (
+            expectedScope !== context.scope.value ||
+            (full && expectedRevision !== context.revision)
+          )
             throw stale()
           await commit(
             (current) => {

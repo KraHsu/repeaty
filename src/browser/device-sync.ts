@@ -160,11 +160,7 @@ async function withSyncLock<T>(
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
   if (!locks?.request) return fn()
   try {
-    return await locks.request(
-      `repeaty-sync:${scope}`,
-      signal ? { signal } : {},
-      () => fn(),
-    )
+    return await locks.request(`repeaty-sync:${scope}`, signal ? { signal } : {}, () => fn())
   } catch (issue) {
     if (issue instanceof DOMException && issue.name === 'AbortError') {
       throw new Error('sync-cancelled')

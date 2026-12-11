@@ -719,7 +719,10 @@ it('drains a cancelled in-flight task and an active refresh before executing the
   // `pause` must not execute until the cancelled task finishes unwinding.
   expect(calls.includes('pause')).toBe(false)
 
-  finishFirstStatus({ transport: test.transport, journal: { groupId: null, clock: {}, pending: 0 } })
+  finishFirstStatus({
+    transport: test.transport,
+    journal: { groupId: null, clock: {}, pending: 0 },
+  })
   await first
   await second
   expect(calls.includes('pause')).toBe(true)

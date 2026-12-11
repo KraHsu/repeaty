@@ -94,188 +94,189 @@ export function createCollectionCommands(context: LibraryContext) {
           signal?.throwIfAborted()
           const releasePrepare = context.holdPendingPlan()
           try {
-          const startRevision = context.revision
-          const controller = signal ?? new AbortController().signal
-          const files = [...(request.files ?? [])]
-          if (
-            files.length > 2000 ||
-            files.some((f) => !(f instanceof File)) ||
-            files.reduce((n, f) => n + f.size, 0) > 128 * 1024 * 1024
-          )
-            throw new Error('每批最多 2000 个文件，总大小不能超过 128 MB。')
-          const destination = z.enum(['inbox', 'library']).parse(request.destination)
-          const kind = z.enum(['file', 'clipboard', 'global']).optional().parse(request.kind)
-          const skipped: { name: string; reason: string }[] = [],
-            staged: PreparedCollectionSource[] = [],
-            checks: (() => boolean)[] = []
-          const entries = parsers()
-          if (request.text) {
-            const text = z
-              .object({
-                text: z
-                  .string()
-                  .min(1)
-                  .max(250000)
-                  .refine((value) => !!value.trim()),
-                title: z.string().trim().max(160).optional(),
-                url: sourceDetailsSchema.shape.url.optional(),
-                format: z.enum(['plain', 'markdown']).optional(),
-              })
-              .parse(request.text)
-            const firstLine = text.text
-              .split(/\r?\n/)
-              .find((line) => line.trim())
-              ?.trim()
-              .slice(0, 60)
-            const name = `${text.title || firstLine || '收集的文字'}.${text.format === 'plain' ? 'txt' : 'md'}`
-            request.text = {
-              ...text,
-              url: text.url || undefined,
-              title: text.title || firstLine || '收集的文字',
-            }
-            const safeName = name.replace(/[<>:\x22/\\|?*\u0000-\u001f]/g, '_')
-            const file = new File(
-              [text.text],
-              'reason' in inspectCollectionPath(safeName) ||
-                /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safeName)
-                ? `_${safeName}`
-                : safeName,
-              {
-                type: text.format === 'plain' ? 'text/plain' : 'text/markdown',
-              },
+            const startRevision = context.revision
+            const controller = signal ?? new AbortController().signal
+            const files = [...(request.files ?? [])]
+            if (
+              files.length > 2000 ||
+              files.some((f) => !(f instanceof File)) ||
+              files.reduce((n, f) => n + f.size, 0) > 128 * 1024 * 1024
             )
-            files.unshift(file)
-          }
-          const accepted = new Set<string>()
-          for (const [index, file] of files.entries()) {
+              throw new Error('每批最多 2000 个文件，总大小不能超过 128 MB。')
+            const destination = z.enum(['inbox', 'library']).parse(request.destination)
+            const kind = z.enum(['file', 'clipboard', 'global']).optional().parse(request.kind)
+            const skipped: { name: string; reason: string }[] = [],
+              staged: PreparedCollectionSource[] = [],
+              checks: (() => boolean)[] = []
+            const entries = parsers()
+            if (request.text) {
+              const text = z
+                .object({
+                  text: z
+                    .string()
+                    .min(1)
+                    .max(250000)
+                    .refine((value) => !!value.trim()),
+                  title: z.string().trim().max(160).optional(),
+                  url: sourceDetailsSchema.shape.url.optional(),
+                  format: z.enum(['plain', 'markdown']).optional(),
+                })
+                .parse(request.text)
+              const firstLine = text.text
+                .split(/\r?\n/)
+                .find((line) => line.trim())
+                ?.trim()
+                .slice(0, 60)
+              const name = `${text.title || firstLine || '收集的文字'}.${text.format === 'plain' ? 'txt' : 'md'}`
+              request.text = {
+                ...text,
+                url: text.url || undefined,
+                title: text.title || firstLine || '收集的文字',
+              }
+              const safeName = name.replace(/[<>:\x22/\\|?*\u0000-\u001f]/g, '_')
+              const file = new File(
+                [text.text],
+                'reason' in inspectCollectionPath(safeName) ||
+                  /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safeName)
+                  ? `_${safeName}`
+                  : safeName,
+                {
+                  type: text.format === 'plain' ? 'text/plain' : 'text/markdown',
+                },
+              )
+              files.unshift(file)
+            }
+            const accepted = new Set<string>()
+            for (const [index, file] of files.entries()) {
+              check(startRevision)
+              controller.throwIfAborted()
+              const path = file.webkitRelativePath || file.name,
+                inspection = inspectCollectionPath(path)
+              if ('reason' in inspection || !file.size || file.size > 64 * 1024 * 1024) {
+                skipped.push({ name: path, reason: '文件为空、路径不受支持或超过大小限制' })
+                continue
+              }
+              if (accepted.has(path)) {
+                skipped.push({ name: path, reason: '重复路径' })
+                continue
+              }
+              accepted.add(path)
+              const builtIn = /\.(md|markdown|txt)$/i.test(file.name)
+              const matches = builtIn
+                ? []
+                : entries.filter((entry) =>
+                    entry.extensions.some((ext) =>
+                      file.name.toLowerCase().endsWith(ext.toLowerCase()),
+                    ),
+                  )
+              const choice = request.importers?.[path]
+              const parser = choice
+                ? matches.find((entry) => `${entry.pluginId}:${entry.id}` === choice)
+                : matches.length === 1
+                  ? matches[0]
+                  : undefined
+              if (!builtIn && choice && !parser)
+                throw new Error(`${file.name}：所选导入器已不可用，请重新选择导入方式。`)
+              if (!builtIn && !choice && matches.length > 1)
+                throw new Error(`${file.name}：此格式有多种导入方式，请先选择。`)
+              let candidates: readonly MaterialImportCandidate[],
+                provider = 'repeaty-collection'
+              if (builtIn) {
+                if (file.size > 1024 * 1024)
+                  throw new Error(`${file.name}：文本文件不能超过 1 MB。`)
+                const bytes = await file.arrayBuffer()
+                let text: string
+                try {
+                  text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+                } catch {
+                  throw new Error('无法读取文件，请使用 UTF-8 编码。')
+                }
+                const format = /\.(md|markdown)$/i.test(file.name) ? 'markdown' : 'plain'
+                candidates = [
+                  {
+                    key: 'text',
+                    title:
+                      index === 0 && request.text?.title
+                        ? request.text.title
+                        : file.name.replace(/\.[^.]+$/, ''),
+                    text,
+                    format,
+                    documentFormat: format,
+                    documentPath: path,
+                    url: index === 0 && request.text ? request.text.url : undefined,
+                  },
+                ]
+              } else if (parser) {
+                if (!parser.current()) throw new Error('导入器已变化，请重新预览。')
+                provider = parser.pluginId
+                checks.push(parser.current)
+                candidates = await parser.parse(file, files, controller)
+                if (!parser.current()) throw new Error('导入器已变化，请重新预览。')
+              } else {
+                skipped.push({ name: path, reason: '没有启用支持此格式的阅读器插件' })
+                continue
+              }
+              const prepared = await prepareCollectionFile(file, candidates, provider, controller)
+              for (const item of prepared) {
+                item.key = `${index}:${item.key}`
+                if (destination === 'inbox')
+                  item.source.inbox = {
+                    state: 'new',
+                    capturedAt: new Date().toISOString(),
+                    kind: kind ?? (request.text && index === 0 ? 'text' : 'file'),
+                    name: path,
+                  }
+              }
+              staged.push(...prepared)
+              if (staged.length > 1000) throw new Error('每批最多 1000 份材料，请分批导入。')
+              const assets = new Map(staged.flatMap((s) => s.assets).map((a) => [a.meta.id, a]))
+              if ([...assets.values()].reduce((sum, a) => sum + a.blob.size, 0) > 256 * 1024 * 1024)
+                throw new Error('导入后的正文和附件超过 256 MB，请分批导入。')
+            }
             check(startRevision)
             controller.throwIfAborted()
-            const path = file.webkitRelativePath || file.name,
-              inspection = inspectCollectionPath(path)
-            if ('reason' in inspection || !file.size || file.size > 64 * 1024 * 1024) {
-              skipped.push({ name: path, reason: '文件为空、路径不受支持或超过大小限制' })
-              continue
-            }
-            if (accepted.has(path)) {
-              skipped.push({ name: path, reason: '重复路径' })
-              continue
-            }
-            accepted.add(path)
-            const builtIn = /\.(md|markdown|txt)$/i.test(file.name)
-            const matches = builtIn
-              ? []
-              : entries.filter((entry) =>
-                  entry.extensions.some((ext) =>
-                    file.name.toLowerCase().endsWith(ext.toLowerCase()),
-                  ),
-                )
-            const choice = request.importers?.[path]
-            const parser = choice
-              ? matches.find((entry) => `${entry.pluginId}:${entry.id}` === choice)
-              : matches.length === 1
-                ? matches[0]
-                : undefined
-            if (!builtIn && choice && !parser)
-              throw new Error(`${file.name}：所选导入器已不可用，请重新选择导入方式。`)
-            if (!builtIn && !choice && matches.length > 1)
-              throw new Error(`${file.name}：此格式有多种导入方式，请先选择。`)
-            let candidates: readonly MaterialImportCandidate[],
-              provider = 'repeaty-collection'
-            if (builtIn) {
-              if (file.size > 1024 * 1024) throw new Error(`${file.name}：文本文件不能超过 1 MB。`)
-              const bytes = await file.arrayBuffer()
-              let text: string
-              try {
-                text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-              } catch {
-                throw new Error('无法读取文件，请使用 UTF-8 编码。')
-              }
-              const format = /\.(md|markdown)$/i.test(file.name) ? 'markdown' : 'plain'
-              candidates = [
-                {
-                  key: 'text',
-                  title:
-                    index === 0 && request.text?.title
-                      ? request.text.title
-                      : file.name.replace(/\.[^.]+$/, ''),
-                  text,
-                  format,
-                  documentFormat: format,
-                  documentPath: path,
-                  url: index === 0 && request.text ? request.text.url : undefined,
-                },
-              ]
-            } else if (parser) {
-              if (!parser.current()) throw new Error('导入器已变化，请重新预览。')
-              provider = parser.pluginId
-              checks.push(parser.current)
-              candidates = await parser.parse(file, files, controller)
-              if (!parser.current()) throw new Error('导入器已变化，请重新预览。')
-            } else {
-              skipped.push({ name: path, reason: '没有启用支持此格式的阅读器插件' })
-              continue
-            }
-            const prepared = await prepareCollectionFile(file, candidates, provider, controller)
-            for (const item of prepared) {
-              item.key = `${index}:${item.key}`
-              if (destination === 'inbox')
-                item.source.inbox = {
-                  state: 'new',
-                  capturedAt: new Date().toISOString(),
-                  kind: kind ?? (request.text && index === 0 ? 'text' : 'file'),
-                  name: path,
+            if (!staged.length) throw new Error(skipped[0]?.reason ?? '请先添加文件或文字。')
+            const known = new Set(
+              context.library.value.sources.flatMap((s) =>
+                s.document?.importKey ? [s.document.importKey] : [],
+              ),
+            )
+            const visible: CollectionImportPlan = {
+              id: crypto.randomUUID(),
+              revision: startRevision,
+              skipped,
+              candidates: staged.map((item) => {
+                const duplicate = known.has(item.fingerprint)
+                known.add(item.fingerprint)
+                return {
+                  key: item.key,
+                  title: item.source.title,
+                  duplicate,
+                  format: item.source.document?.format ?? item.source.format,
+                  sourceName: item.sourceName,
                 }
+              }),
             }
-            staged.push(...prepared)
-            if (staged.length > 1000) throw new Error('每批最多 1000 份材料，请分批导入。')
-            const assets = new Map(staged.flatMap((s) => s.assets).map((a) => [a.meta.id, a]))
-            if ([...assets.values()].reduce((sum, a) => sum + a.blob.size, 0) > 256 * 1024 * 1024)
-              throw new Error('导入后的正文和附件超过 256 MB，请分批导入。')
-          }
-          check(startRevision)
-          controller.throwIfAborted()
-          if (!staged.length) throw new Error(skipped[0]?.reason ?? '请先添加文件或文字。')
-          const known = new Set(
-            context.library.value.sources.flatMap((s) =>
-              s.document?.importKey ? [s.document.importKey] : [],
-            ),
-          )
-          const visible: CollectionImportPlan = {
-            id: crypto.randomUUID(),
-            revision: startRevision,
-            skipped,
-            candidates: staged.map((item) => {
-              const duplicate = known.has(item.fingerprint)
-              known.add(item.fingerprint)
-              return {
-                key: item.key,
-                title: item.source.title,
-                duplicate,
-                format: item.source.document?.format ?? item.source.format,
-                sourceName: item.sourceName,
+            const fingerprint = await digest(
+              canonical({ destination, kind, items: staged.map((s) => s.fingerprint) }),
+            )
+            check(startRevision)
+            controller.throwIfAborted()
+            for (const [id, plan] of plans)
+              if (plan.expires < Date.now()) {
+                plan.release()
+                plans.delete(id)
               }
-            }),
-          }
-          const fingerprint = await digest(
-            canonical({ destination, kind, items: staged.map((s) => s.fingerprint) }),
-          )
-          check(startRevision)
-          controller.throwIfAborted()
-          for (const [id, plan] of plans)
-            if (plan.expires < Date.now()) {
-              plan.release()
-              plans.delete(id)
-            }
-          if (plans.size >= 4) throw new Error('请先确认或取消其他收集预览。')
-          plans.set(visible.id, {
-            visible,
-            staged,
-            checks,
-            expires: Date.now() + 15 * 60_000,
-            fingerprint,
-            release: context.holdPendingPlan(),
-          })
-          return structuredClone(visible)
+            if (plans.size >= 4) throw new Error('请先确认或取消其他收集预览。')
+            plans.set(visible.id, {
+              visible,
+              staged,
+              checks,
+              expires: Date.now() + 15 * 60_000,
+              fingerprint,
+              release: context.holdPendingPlan(),
+            })
+            return structuredClone(visible)
           } finally {
             releasePrepare()
           }

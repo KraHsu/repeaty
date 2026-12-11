@@ -316,8 +316,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     options: { queue?: boolean; staleError?: () => Error } = {},
   ): Promise<T> {
     const queue = options.queue === true
-    if (!queue && busy.value)
-      return Promise.reject(new LocalizedError(msg('正在保存，请稍候。')))
+    if (!queue && busy.value) return Promise.reject(new LocalizedError(msg('正在保存，请稍候。')))
     if (!ready.value)
       return Promise.reject(
         options.staleError?.() ?? new LocalizedError(msg('本地数据库尚未准备好。')),
