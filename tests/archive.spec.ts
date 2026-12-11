@@ -5,6 +5,7 @@ import { Readable } from 'node:stream'
 import { createHash } from 'node:crypto'
 import { exportArchive, parseArchive } from '../src/core/archive'
 import { richLibrary } from './fixtures/rich-library'
+import { clickMainNav, isMobileShell } from './fixtures/settings-flow'
 
 async function digest(blob: Blob) {
   return createHash('sha256')
@@ -48,7 +49,15 @@ test('128 MiB of image/audio and long text survive archive restore, offline revi
   await page.getByRole('button', { name: '全部卡片' }).click()
   await expect(page.locator('tbody tr')).toHaveCount(2)
   await page.setViewportSize({ width: 320, height: 844 })
-  await page.locator('.card-row-title').first().click()
+  await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+  if (await isMobileShell(page)) {
+    await page.locator('.mobile-card-row__trigger').first().click()
+    const inspector = page.getByRole('dialog', { name: '卡片检查器', exact: true })
+    await expect(inspector).toBeVisible()
+    await inspector.getByRole('button', { name: '编辑', exact: true }).click()
+  } else {
+    await page.locator('.card-row-title').first().click()
+  }
   expect(await page.getByRole('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   )
@@ -57,9 +66,17 @@ test('128 MiB of image/audio and long text survive archive restore, offline revi
   await page.getByText('将生成 1 张卡片 · 预览', { exact: true }).click()
   await expect(page.locator('.note-preview .card-content').first()).toHaveText(front)
   await page.getByRole('button', { name: '取消', exact: true }).click()
-  await page.getByRole('button', { name: '专项练习', exact: true }).click()
-  await page.getByLabel('搜索卡片', { exact: true }).fill('长文本')
-  await page.getByRole('button', { name: '开始专项练习' }).click()
+  await page.getByRole('combobox', { name: '搜索卡片', exact: true }).fill('长文本')
+  if (await isMobileShell(page)) {
+    await page.locator('.mobile-cards-filter-trigger').click()
+    const filters = page.getByRole('dialog', { name: '筛选笔记', exact: true })
+    await expect(filters).toBeVisible()
+    await filters.getByRole('button', { name: '专项练习', exact: true }).click()
+    await filters.getByRole('button', { name: '开始专项练习' }).click()
+  } else {
+    await page.getByRole('button', { name: '专项练习', exact: true }).click()
+    await page.getByRole('button', { name: '开始专项练习' }).click()
+  }
   await expect(page.locator('.card-question')).toHaveText(front)
   const image = page.getByRole('img', { name: 'pixel.png' })
   await image.locator('..').scrollIntoViewIfNeeded()
@@ -83,7 +100,7 @@ test('128 MiB of image/audio and long text survive archive restore, offline revi
   await page.getByRole('button', { name: '显示答案' }).click()
   await expect(page.locator('.card-answer .card-content')).toHaveText(back)
   await expect(page.locator('audio')).toHaveCount(15)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const exported = await download

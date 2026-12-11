@@ -3,8 +3,11 @@ import { fixture } from '../../src/core/test-fixtures'
 import { studySettingsSchema } from '../../src/core/study-settings'
 import { storedLibrary } from './stored-library'
 import {
+  closeMobilePageGrid,
   confirmPluginAction,
   installOfficialPlugin,
+  isMobileShell,
+  openMobilePageGrid,
   openPluginManager,
   selectPlugin,
   selectUiValue,
@@ -137,29 +140,45 @@ export async function studyStatisticsFlow(page: Page, info: TestInfo, workspaceS
   ] as const) {
     await page.setViewportSize({ width, height: 1100 })
     await page.emulateMedia({ colorScheme: theme })
-    await page.evaluate((scale) => {
+    if (!workspaceSwitch) {
+      if (width <= 720) await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+      else await expect(page.locator('.app-layout')).not.toHaveClass(/mobile-shell/)
+    }
+    await page.evaluate(async (scale) => {
       document.documentElement.style.fontSize = `${scale * 100}%`
+      window.scrollTo(0, 0)
+      document.querySelector('.main-content')?.scrollTo(0, 0)
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
     }, scale)
-    await page.locator('.main-content').evaluate((element) => {
-      element.scrollTop = 0
-    })
-    await expect
-      .poll(() =>
-        page.locator('.main-nav').evaluate((navigation) => {
-          const target = navigation.querySelector<HTMLElement>('.nav-link[aria-current="page"]')
-          const selection = navigation.querySelector<HTMLElement>('.sidebar-nav-selection')
-          if (!target || !selection) return Number.POSITIVE_INFINITY
-          const item = target.getBoundingClientRect(),
-            highlight = selection.getBoundingClientRect()
-          return Math.max(
-            Math.abs(item.x - highlight.x),
-            Math.abs(item.y - highlight.y),
-            Math.abs(item.width - highlight.width),
-            Math.abs(item.height - highlight.height),
-          )
-        }),
+    if (await isMobileShell(page)) {
+      await expect(page.locator('.mobile-topbar__title')).toHaveText('学习统计')
+      const sheetNav = await openMobilePageGrid(page)
+      await expect(sheetNav.getByRole('button', { name: '学习统计', exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
       )
-      .toBeLessThan(2)
+      await expect(sheetNav.locator('[aria-current="page"]')).toHaveCount(1)
+      await closeMobilePageGrid(page)
+    } else {
+      await expect
+        .poll(() =>
+          page.locator('.main-nav').evaluate((navigation) => {
+            const target = navigation.querySelector<HTMLElement>('.nav-link[aria-current="page"]')
+            const selection = navigation.querySelector<HTMLElement>('.sidebar-nav-selection')
+            if (!target || !selection) return Number.POSITIVE_INFINITY
+            const item = target.getBoundingClientRect(),
+              highlight = selection.getBoundingClientRect()
+            return Math.max(
+              Math.abs(item.x - highlight.x),
+              Math.abs(item.y - highlight.y),
+              Math.abs(item.width - highlight.width),
+              Math.abs(item.height - highlight.height),
+            )
+          }),
+        )
+        .toBeLessThan(2)
+    }
     expect(
       await panel(page).evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true)

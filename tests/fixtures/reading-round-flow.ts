@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import type { Library } from '../../src/core/model'
 import { readFile } from 'node:fs/promises'
@@ -104,7 +104,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await page.screenshot({ path: info.outputPath('reading-round-zh.png'), fullPage: true })
   await page.getByRole('button', { name: '结束本轮', exact: true }).click()
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
   await page.getByRole('button', { name: 'Start a reading round', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Reading round', exact: true })).toContainText(
     'Source 1 of 1',
@@ -119,7 +119,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await expect(page.getByRole('region', { name: 'Reading round', exact: true })).toHaveCount(0)
   await setInterfaceLanguage(page, 'zh-CN')
 
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
@@ -132,7 +132,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   for (const store of ['notes', 'cards', 'reviews', 'practices', 'attempts'] as const)
     expect(after[store]).toEqual(before[store])
   await page.reload()
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await expect(page.getByRole('region', { name: '本轮阅读', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '开始一轮阅读', exact: true })).toBeEnabled()
   expect(

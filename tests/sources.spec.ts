@@ -98,7 +98,9 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   await selectSourceExcerpt(page)
   await page.setViewportSize({ width: 320, height: 844 })
   await expect(
-    page.getByRole('button', { name: 'Create card from excerpt', exact: true }),
+    page
+      .locator('.source-excerpt-action')
+      .getByRole('button', { name: 'Create card from excerpt', exact: true }),
   ).toBeEnabled()
   expect(
     await page.locator('.sources-page').evaluate((el) => el.scrollWidth <= el.clientWidth),

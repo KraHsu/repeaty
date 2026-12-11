@@ -1,4 +1,4 @@
-import { setInterfaceLanguage } from './fixtures/settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './fixtures/settings-flow'
 import { test, expect, type Page } from '@playwright/test'
 import { openAsBlob } from 'node:fs'
 import { readFile, writeFile, mkdir, rm } from 'node:fs/promises'
@@ -235,7 +235,8 @@ test('the read-only directory picker runs in a real Worker and the English narro
     }, entries)
     await setInterfaceLanguage(page, 'en')
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('button', { name: 'Workspace', exact: true }).click()
+    await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+    await clickMainNav(page, 'Workspace')
     await page.getByRole('button', { name: 'Open local workspace', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Workspace preview' })).toBeVisible({
       timeout: 30_000,
@@ -252,7 +253,7 @@ test('the read-only directory picker runs in a real Worker and the English narro
       path: testInfo.outputPath('workspace-trial-en-narrow.png'),
       fullPage: true,
     })
-    await page.getByRole('button', { name: 'Workspace', exact: true }).first().click()
+    await clickMainNav(page, 'Workspace')
     await page.getByRole('button', { name: 'Return to browser library', exact: true }).click()
     expect(await directoryDigest(env.path)).toEqual(before)
   } finally {

@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Library } from '../../src/core/model'
@@ -104,7 +104,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   await checkRootHighlight(page)
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
   await page.locator('.source-list-title').filter({ hasText: child.title }).click()
   await expect(
     page.getByRole('button', { name: 'Make a card from this excerpt', exact: true }),
@@ -113,7 +113,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('excerpt-reader-en.png'), fullPage: true })
   await setInterfaceLanguage(page, 'zh-CN')
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await page.locator('.source-list-title').filter({ hasText: child.title }).click()
   await page.setViewportSize({ width: 1280, height: 900 })
   await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')

@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
+import { clickMainNav, closeMobilePageGrid, openMobilePageGrid } from './settings-flow'
 
 function navigationButton(page: Page, name: string) {
   return page.locator('#primary-navigation').getByRole('button', { name, exact: true })
@@ -161,15 +162,40 @@ export async function sidebarSelectionMotionFlow(page: Page, info: TestInfo, des
   await page.mouse.up()
   await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-resizing/)
 
-  // The same selection follows a clamped/scrolled desktop rail or wrapped mobile web navigation.
+  // Desktop keeps the clamped/scrolled rail; non-desktop web <= 720px switches to Direction B's mobile shell.
   await page.setViewportSize({ width: desktop ? 500 : 390, height: 400 })
-  await navigationButton(page, '学习概览').click()
-  await expectSidebarSelectionAligned(page, '学习概览')
-  await navigationButton(page, '设置').click()
-  await expectSidebarSelectionAligned(page, '设置')
-  await expect(navigationButton(page, '设置')).toBeInViewport()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ path: info.outputPath('sidebar-selection-narrow.png') })
+  if (desktop) {
+    await navigationButton(page, '学习概览').click()
+    await expectSidebarSelectionAligned(page, '学习概览')
+    await navigationButton(page, '设置').click()
+    await expectSidebarSelectionAligned(page, '设置')
+    await expect(navigationButton(page, '设置')).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath('sidebar-selection-narrow.png') })
+  } else {
+    await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+    await expect(page.locator('.sidebar')).toHaveCount(0)
+    await expect(page.locator('.mobile-cmdbar')).toBeVisible()
+    await clickMainNav(page, '学习概览')
+    await expect(page.locator('.mobile-topbar__title')).toHaveText('学习概览')
+    const sheetNav = await openMobilePageGrid(page)
+    await expect(sheetNav.getByRole('button', { name: '学习概览', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(sheetNav.locator('[aria-current="page"]')).toHaveCount(1)
+    await sheetNav.getByRole('button', { name: '设置', exact: true }).click()
+    await expect(page.locator('#mobile-page-grid-sheet')).toHaveCount(0)
+    await expect(page.locator('.mobile-topbar__title')).toHaveText('设置')
+    const reopenedNav = await openMobilePageGrid(page)
+    const settingsTile = reopenedNav.getByRole('button', { name: '设置', exact: true })
+    await expect(settingsTile).toHaveAttribute('aria-current', 'page')
+    await expect(settingsTile).toBeInViewport()
+    await expect(reopenedNav.locator('[aria-current="page"]')).toHaveCount(1)
+    await closeMobilePageGrid(page)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath('sidebar-selection-narrow.png') })
+  }
   await page.setViewportSize({ width: 1280, height: 900 })
   await expect(page.locator('.sidebar')).toHaveCSS('width', '300px')
   await expectSidebarSelectionAligned(page, '设置')

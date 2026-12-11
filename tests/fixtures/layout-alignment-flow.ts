@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { openSettings, selectSettingsCategory } from './settings-flow'
+import {
+  clickMainNav,
+  closeMobilePageGrid,
+  isMobileShell,
+  openMobilePageGrid,
+  openSettings,
+  selectSettingsCategory,
+} from './settings-flow'
 
 async function noPageOverflow(page: Page) {
   expect(
@@ -36,6 +43,36 @@ export async function settingsAlignmentFlow(page: Page, info: TestInfo, narrowWi
       await new Promise(requestAnimationFrame)
       await new Promise(requestAnimationFrame)
     }, scale)
+    const mobileStack = page.locator('.settings-mobile-stack')
+    if (await mobileStack.isVisible()) {
+      await expect(menu).toHaveCount(0)
+      await selectSettingsCategory(page, 'general.notifications')
+      await expect(page.locator('[data-settings-id="notifications"]')).toBeVisible()
+      await expect(page.locator('[data-settings-id="appearance"]')).toHaveCount(0)
+      await selectSettingsCategory(page, 'general.appearance')
+      await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toBeVisible()
+      await expect(page.locator('[data-settings-id="notifications"]')).toHaveCount(0)
+      await noPageOverflow(page)
+      await page.screenshot({
+        path: info.outputPath(`settings-alignment-${width}-${scale}.png`),
+        fullPage: true,
+        animations: 'disabled',
+      })
+      await mobileStack.locator('.settings-mobile-back').click()
+      await expect(mobileStack.locator('.settings-mobile-root')).toBeVisible()
+      const rowFits = await mobileStack.locator('.settings-mobile-row').evaluateAll(
+        (rows, viewportWidth) =>
+          rows.length > 0 &&
+          rows.every((row) => {
+            const bounds = row.getBoundingClientRect()
+            return bounds.width > 0 && bounds.left >= 0 && bounds.right <= viewportWidth + 1
+          }),
+        width,
+      )
+      expect(rowFits).toBe(true)
+      await noPageOverflow(page)
+      continue
+    }
     const compactCategory = page.locator('.settings-mobile-category').getByRole('combobox')
     if (await compactCategory.isVisible()) {
       await expect(menu).toBeHidden()
@@ -159,7 +196,7 @@ export async function dashboardAndBackupAlignmentFlow(
       await new Promise(requestAnimationFrame)
       await new Promise(requestAnimationFrame)
     }, scale)
-    await overview.click()
+    await clickMainNav(page, '学习概览')
     const primary = page.locator('.b-start-review')
     await expect(primary).toBeVisible()
     const focusMetrics = await page.locator('.b-focus-stage').evaluate((element) => {
@@ -191,6 +228,8 @@ export async function dashboardAndBackupAlignmentFlow(
       }),
     )
     expect(tiles.every(Boolean)).toBe(true)
+    const mobile = await isMobileShell(page)
+    if (mobile) await openMobilePageGrid(page)
     const help = page.locator('.sidebar-help')
     await expect(help).toHaveAccessibleName('帮助')
     if (!(await help.innerText()).trim()) await centeredIcon(help)
@@ -204,6 +243,7 @@ export async function dashboardAndBackupAlignmentFlow(
       })
       expect(difference).toBeLessThanOrEqual(1)
     }
+    if (mobile) await closeMobilePageGrid(page)
     await noPageOverflow(page)
     const dashboard = await page.locator('.dashboard').boundingBox()
     await page.screenshot({
@@ -211,7 +251,7 @@ export async function dashboardAndBackupAlignmentFlow(
       fullPage: true,
       animations: 'disabled',
     })
-    await page.locator('.main-nav').getByRole('button', { name: '数据与备份', exact: true }).click()
+    await clickMainNav(page, '数据与备份')
     const backup = page.locator('.data-page')
     await expect(backup).toBeVisible()
     const bounds = (await backup.boundingBox())!

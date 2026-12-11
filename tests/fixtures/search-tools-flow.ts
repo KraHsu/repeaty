@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
+import { isMobileShell } from './settings-flow'
 import { selectUiValue } from './ui-flow'
 import { localLibrary } from './source-excerpt-flow'
 
@@ -74,6 +75,15 @@ export async function searchToolsLayoutFlow(page: Page, info: TestInfo, desktop:
     await page.evaluate((scale) => {
       document.documentElement.style.fontSize = `${scale * 100}%`
     }, scale)
+    if (!desktop && width <= 720) {
+      await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+    }
+    const mobileSheet = await isMobileShell(page)
+    if (mobileSheet) {
+      await page.locator('.mobile-cards-filter-trigger').click()
+      await expect(page.getByRole('dialog', { name: '筛选笔记', exact: true })).toBeVisible()
+    }
+    if (!(await start.isVisible())) await study.click()
     await expect(start).toBeVisible()
     await expect
       .poll(() =>
@@ -93,6 +103,13 @@ export async function searchToolsLayoutFlow(page: Page, info: TestInfo, desktop:
       path: info.outputPath(`search-tools-${width}-${scale}.png`),
       animations: 'disabled',
     })
+    if (mobileSheet) {
+      await page
+        .getByRole('dialog', { name: '筛选笔记', exact: true })
+        .getByRole('button', { name: '关闭弹窗', exact: true })
+        .click()
+      await expect(page.getByRole('dialog', { name: '筛选笔记', exact: true })).toHaveCount(0)
+    }
   }
   await page.evaluate(() => {
     document.documentElement.style.fontSize = ''
