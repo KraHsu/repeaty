@@ -82,6 +82,8 @@ const categories = computed(() => {
     'study.review': t('复习'),
     connections: t('连接'),
     'connections.mcp': t('MCP 连接'),
+    'connections.sync': t('设备同步'),
+    'connections.proxy': t('网络代理'),
     workspace: t('工作目录'),
     tools: t('工具'),
     'tools.ai': t('AI 制卡'),

@@ -204,7 +204,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
   }
   if (options.platformSettings) {
     const PlatformSettings = options.platformSettings
-    for (const section of ['workspace', 'mcp', 'capture', 'experience', 'sync'] as const) {
+    for (const section of ['workspace', 'mcp', 'capture', 'experience', 'sync', 'proxy'] as const) {
       entries.push(
         entry(
           {
@@ -212,11 +212,13 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
             get title() {
               return section === 'sync'
                 ? t('设备同步')
-                : section === 'experience'
-                  ? t('桌面')
-                  : section === 'capture'
-                    ? '快捷收集'
-                    : t(section === 'workspace' ? '工作目录' : 'MCP 连接')
+                : section === 'proxy'
+                  ? t('网络代理')
+                  : section === 'experience'
+                    ? t('桌面')
+                    : section === 'capture'
+                      ? '快捷收集'
+                      : t(section === 'workspace' ? '工作目录' : 'MCP 连接')
             },
             category:
               section === 'experience'
@@ -225,15 +227,17 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
                   ? [category('workspace', '工作目录')]
                   : [
                       category('connections', '连接'),
-                      {
-                        id: section,
-                        title:
-                          section === 'sync'
-                            ? t('设备同步')
-                            : section === 'capture'
-                              ? '快捷收集'
-                              : t('MCP 连接'),
-                      },
+                      section === 'proxy'
+                        ? category('proxy', '网络代理')
+                        : {
+                            id: section,
+                            title:
+                              section === 'sync'
+                                ? t('设备同步')
+                                : section === 'capture'
+                                  ? '快捷收集'
+                                  : t('MCP 连接'),
+                          },
                     ],
             component: markRaw(
               defineComponent({

@@ -14,9 +14,11 @@ import { personalizationMessages } from './personalization'
 import { inputEnglish } from './input.en'
 import { appearanceMessages } from './appearance'
 import { syncMessages } from './sync'
+import { proxyMessages } from './proxy'
 import { logMessages } from './logs'
 export const en = {
   ...logMessages,
+  ...proxyMessages,
   ...syncMessages,
   ...inputEnglish,
   ...appearanceMessages,

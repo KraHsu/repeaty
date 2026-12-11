@@ -96,6 +96,7 @@ it('provides individual desktop configuration views without registering plugin m
     'capture',
     'experience',
     'sync',
+    'proxy',
     'ai',
     'reading-appearance',
     'navigation',
