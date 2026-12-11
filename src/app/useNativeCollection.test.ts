@@ -180,3 +180,80 @@ it('translates native clipboard failures for the collection dialog', async () =>
   const { capture } = application()
   await expect(capture.readClipboard!()).rejects.toThrow('The clipboard has no content to capture.')
 })
+
+it('serializes back-to-back capture events in FIFO order without overwriting pending payloads', async () => {
+  const firstTake = deferred<CapturePayload>()
+  const secondTake = deferred<CapturePayload>()
+  const firstCommit = deferred<void>()
+  bridge.takeCapture
+    .mockReturnValueOnce(firstTake.promise)
+    .mockReturnValueOnce(secondTake.promise)
+  const { capture, prepareCollection, commitCollection } = application()
+  commitCollection.mockReturnValueOnce(firstCommit.promise).mockResolvedValueOnce(undefined)
+
+  // Both hotkeys arrive before the first takeCapture resolves.
+  receive({ scope: 'library-a', id: 'cap-1', error: null })
+  receive({ scope: 'library-a', id: 'cap-2', error: null })
+  await settle()
+
+  // Second capture must not be popped from native storage until the first finishes saving.
+  expect(bridge.takeCapture).toHaveBeenCalledTimes(1)
+  expect(bridge.takeCapture).toHaveBeenCalledWith('library-a', 'cap-1')
+
+  firstTake.resolve({ mode: 'clipboard', text: 'First clip', html: null, files: [] })
+  await settle()
+  expect(capture.saving.value).toBe(true)
+  expect(bridge.takeCapture).toHaveBeenCalledTimes(1)
+
+  firstCommit.resolve()
+  await settle()
+  expect(bridge.takeCapture).toHaveBeenCalledTimes(2)
+  expect(bridge.takeCapture).toHaveBeenLastCalledWith('library-a', 'cap-2')
+
+  secondTake.resolve({ mode: 'clipboard', text: 'Second clip', html: null, files: [] })
+  await settle()
+  expect(prepareCollection.mock.calls.map(([arg]) => arg.text?.text)).toEqual([
+    'First clip',
+    'Second clip',
+  ])
+  expect(commitCollection).toHaveBeenCalledTimes(2)
+  expect(capture.pending.value).toBeUndefined()
+  expect(capture.saving.value).toBe(false)
+})
+
+it('preserves queued captures after a failure and drains them once the failed capture is retried', async () => {
+  const firstCommit = deferred<void>()
+  bridge.takeCapture
+    .mockResolvedValueOnce({ mode: 'clipboard', text: 'First clip', html: null, files: [] })
+    .mockResolvedValueOnce({ mode: 'clipboard', text: 'Second clip', html: null, files: [] })
+  const { capture, prepareCollection, commitCollection } = application()
+  commitCollection.mockReturnValueOnce(firstCommit.promise).mockResolvedValue(undefined)
+
+  receive({ scope: 'library-a', id: 'cap-1', error: null })
+  await settle()
+  // Second capture arrives while first is committing.
+  receive({ scope: 'library-a', id: 'cap-2', error: null })
+  firstCommit.reject('capture-size-limit')
+  await settle()
+
+  // First remains parked for retry; second stays queued until retry succeeds.
+  expect(capture.pending.value?.payload.text).toBe('First clip')
+  expect(bridge.takeCapture).toHaveBeenCalledTimes(1)
+
+  // A third capture arriving while a failed capture is parked gets the standard warning.
+  receive({ scope: 'library-a', id: 'cap-3', error: null })
+  expect(bridge.notify).toHaveBeenLastCalledWith(
+    '上一条收集尚未保存，请先在设置中处理。',
+    'warning',
+    'collection',
+  )
+
+  await capture.retry()
+  await settle()
+  expect(prepareCollection.mock.calls.map(([arg]) => arg.text?.text)).toEqual([
+    'First clip',
+    'First clip',
+    'Second clip',
+  ])
+  expect(capture.pending.value).toBeUndefined()
+})
