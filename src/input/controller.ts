@@ -13,8 +13,6 @@ import { persistSetting, readSetting } from '../settings-store'
 import { shortcutBlocked } from '../shortcuts'
 import { inputDefaults, type InputDefinition } from './defaults'
 import { chordsOverlap, editorChordAllowed, matchesChord, normalizeChord } from './shortcuts'
-import { defaultGestures, validGesture, type GestureSettings } from './gestures'
-import { installMouseGestures } from './mouse'
 
 export interface InputCommand extends InputDefinition {
   available?: () => boolean
@@ -22,13 +20,11 @@ export interface InputCommand extends InputDefinition {
 }
 export interface InputPreferences {
   shortcuts: Record<string, string[]>
-  gestures: GestureSettings
 }
 export const INPUT_SETTINGS_KEY = 'repeaty.input.v1'
 function defaults(): InputPreferences {
   return {
     shortcuts: {},
-    gestures: { ...defaultGestures, bindings: { ...defaultGestures.bindings } },
   }
 }
 export function normalizeInputPreferences(raw: unknown): InputPreferences {
@@ -45,26 +41,6 @@ export function normalizeInputPreferences(raw: unknown): InputPreferences {
         chords.every((key) => typeof key === 'string' && normalizeChord(key))
       )
         result.shortcuts[id] = [...new Set(chords.map((key) => normalizeChord(key)!))]
-  const gesture = value.gestures
-  if (gesture && typeof gesture === 'object') {
-    for (const key of ['enabled', 'trail', 'hint'] as const)
-      if (typeof gesture[key] === 'boolean') result.gestures[key] = gesture[key]
-    for (const [key, min, max] of [
-      ['threshold', 8, 48],
-      ['pointThreshold', 2, 24],
-      ['width', 1, 12],
-      ['opacity', 0.05, 1],
-    ] as const)
-      if (typeof gesture[key] === 'number' && Number.isFinite(gesture[key]))
-        result.gestures[key] = Math.min(max, Math.max(min, gesture[key]))
-    if (/^#[0-9a-f]{6}$/i.test(gesture.color)) result.gestures.color = gesture.color
-    if (gesture.bindings && typeof gesture.bindings === 'object') {
-      result.gestures.bindings = {}
-      for (const [pattern, id] of Object.entries(gesture.bindings).slice(0, 100))
-        if (validGesture(pattern) && typeof id === 'string' && /^[a-zA-Z0-9:._-]{1,200}$/.test(id))
-          result.gestures.bindings[pattern] = id
-    }
-  }
   return result
 }
 /** Settings survive temporarily missing plugins. Executable handlers never do. */
@@ -255,12 +231,6 @@ export function createInputController(scope: Ref<string>) {
         return { ...previous, shortcuts: id ? shortcuts : {} }
       })
     },
-    saveGestures(gestures: GestureSettings) {
-      return save((previous) => ({ ...previous, gestures }))
-    },
-    resetGestures() {
-      return save((previous) => ({ ...previous, gestures: defaults().gestures }))
-    },
     restore,
     dispose() {
       alive = false
@@ -279,9 +249,7 @@ export function useOptionalInputCommands() {
 export function useInputCommands(scope: Ref<string>) {
   const controller = createInputController(scope)
   provide(INPUT_COMMANDS, controller)
-  const disposeMouse = installMouseGestures(controller, scope)
   onScopeDispose(() => {
-    disposeMouse()
     controller.dispose()
   })
   return controller

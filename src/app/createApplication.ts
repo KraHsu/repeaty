@@ -136,7 +136,11 @@ export function createApplication() {
         return true
       } catch {
         if (workspace.scope.value === expectedScope)
-          notify('学习活动记录尚未保存，请重试后再关闭或切换学习库。', 'error')
+          notify('学习活动记录尚未保存，请重试后再关闭或切换学习库。', 'error', 'workspace', {
+            title: '无法关闭或切换学习库',
+            channel: 'workspace',
+            presentation: 'modal',
+          })
         return false
       }
     })

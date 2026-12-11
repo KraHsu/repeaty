@@ -17,6 +17,7 @@ import type { Operation } from '../core/operations'
 import {
   available,
   blockedByLimit,
+  canResetCard,
   dueCards,
   intervalLabel,
   previewReview,
@@ -75,6 +76,7 @@ const emit = defineEmits<{
   edit: [card: CardView]
   add: [card: CardView]
   delete: [card: CardView]
+  reset: [card: CardView]
 }>()
 const grading = ref(false)
 const clock = ref(new Date())
@@ -140,6 +142,9 @@ const questionState = reactive<QuestionState>({ allowedGrades: [], busy: false }
 const actionsLocked = computed(
   () => props.busy || props.editing || questionState.busy || grading.value,
 )
+const canResetCurrent = computed(() =>
+  Boolean(current.value && canResetCard(current.value, clock.value, studySettings(props.library))),
+)
 function bindingLabel(id: string, fallback: string) {
   return inputCommands ? inputCommands.bindings(id).join(' / ') : fallback
 }
@@ -192,6 +197,14 @@ const menuItems = computed<DropdownMenuItem[]>(() => {
             onSelect: () => {
               void changeCurrent('suspend')
             },
+          },
+          {
+            id: 'review.reset',
+            label: t('恢复为新卡'),
+            icon: 'i-lucide-rotate-ccw',
+            kbds: bindings('review.reset', []),
+            disabled: actionsLocked.value || !canResetCurrent.value,
+            onSelect: resetCurrent,
           },
         ]
       : []),
@@ -283,21 +296,26 @@ function selectNext() {
   revealed.value = false
 }
 function restart(id: string, noteId: string) {
+  clock.value = new Date()
   const target =
     views.value.find((card) => card.id === id) ?? views.value.find((card) => card.noteId === noteId)
   if (
     !target ||
-    !available(target, new Date(), studySettings(props.library)) ||
+    !available(target, clock.value, studySettings(props.library)) ||
     !canReviewCard(target)
-  )
+  ) {
+    if (props.mixedCardId) emit('step', false)
     return selectNext()
+  }
   if (
     !props.study &&
-    !dueCards(props.library, new Date(), undefined, canReviewCard, views.value).some(
+    !dueCards(props.library, clock.value, props.deckId, canReviewCard, views.value).some(
       (card) => card.id === target.id,
     )
-  )
+  ) {
+    if (props.mixedCardId) emit('step', false)
     return selectNext()
+  }
   currentId.value = target.id
   revealed.value = false
   sourceOpen.value = false
@@ -377,6 +395,20 @@ function editCurrent() {
   if (!current.value || props.busy || props.editing || questionState.busy || grading.value) return
   menuOpen.value = false
   emit('edit', current.value)
+}
+function resetCurrent() {
+  if (
+    !current.value ||
+    !canResetCurrent.value ||
+    practice.value ||
+    props.busy ||
+    props.editing ||
+    questionState.busy ||
+    grading.value
+  )
+    return
+  menuOpen.value = false
+  emit('reset', current.value)
 }
 watch(queue, (cards) => {
   if (!current.value && cards.length) {
@@ -534,6 +566,10 @@ onMounted(() => {
       'review.suspend': {
         available: () => !practice.value,
         execute: () => changeCurrent('suspend'),
+      },
+      'review.reset': {
+        available: () => !practice.value && canResetCurrent.value,
+        execute: resetCurrent,
       },
       'review.reveal': {
         available: () => !revealed.value,

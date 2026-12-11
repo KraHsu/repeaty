@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { captureStatus, configureCapture, type CaptureStatus } from './collection'
 import { useApplication } from '../app/context'
 import { SettingGroup, SettingField, UiButton, UiNotice } from '../components/ui'
 import { t, type DisplayMessage } from '../i18n'
 import { captureMessage } from '../core/capture-errors'
+import { useOptionalNotifications } from '../notifications'
 const { capture, workspace } = useApplication()
+const notifications = useOptionalNotifications()
 const status = shallowRef<CaptureStatus>(),
   enabled = ref(false),
   shortcut = ref('CommandOrControl+Shift+Space'),
@@ -19,6 +21,17 @@ const status = shallowRef<CaptureStatus>(),
       : '',
   )
 let alive = true
+watch(
+  () => error.value || statusError.value,
+  (value) => {
+    if (value && notifications) {
+      notifications.notify(value, 'error', 'system', {
+        title: '快捷收集异常',
+        presentation: 'toast',
+      })
+    }
+  },
+)
 onUnmounted(() => {
   alive = false
 })
@@ -100,7 +113,9 @@ onMounted(async () => {
     <p v-if="status?.shortcutAvailable && !status.selection" class="capture-help">
       {{ t('当前平台使用剪贴板模式。先复制，再按快捷键；原剪贴板内容保持不变。') }}
     </p>
-    <UiNotice v-if="error || statusError" tone="error">{{ t(error || statusError) }}</UiNotice>
+    <UiNotice v-if="!notifications && (error || statusError)" tone="error">{{
+      t(error || statusError)
+    }}</UiNotice>
     <div class="capture-actions">
       <UiButton :disabled="unavailable" @click="save">{{ t('保存快捷键') }}</UiButton
       ><span role="status">{{ t(status?.registered ? '快捷键已启用' : '快捷键未启用') }}</span>

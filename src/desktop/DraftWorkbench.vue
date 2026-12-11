@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { UiButton, UiSelect } from '../components/ui'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { t, type DisplayMessage } from '../i18n'
 import { referencedSource, type SourceExcerpt } from '../core/source-data'
 import type { MediaUpload, NoteInput } from '../core/model'
@@ -20,6 +20,7 @@ import NoteEditor from '../components/NoteEditor.vue'
 
 const props = defineProps<{ workspace: DraftWorkspace; selection?: SourceExcerpt }>()
 const emit = defineEmits<{ closeSelection: [] }>()
+const draftEditor = useTemplateRef<InstanceType<typeof NoteEditor>>('draftEditor')
 const queueOpen = ref(false),
   editing = ref<CardDraft>(),
   deckId = ref(''),
@@ -301,12 +302,14 @@ async function discard(id: string) {
   <AppModal
     v-if="editing"
     wide
+    prevent-outside-close
     :title="t('确认制卡草稿')"
     :busy="workspace.busy.value || saving"
     :error="error ? t(error) : undefined"
-    @close="closeEditor"
+    @close="draftEditor ? draftEditor.requestClose('close-button') : closeEditor()"
   >
     <NoteEditor
+      ref="draftEditor"
       :key="editing.id"
       draft
       :library="library"

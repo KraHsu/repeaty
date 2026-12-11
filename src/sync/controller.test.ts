@@ -608,7 +608,19 @@ it('joins directly via v2 invitation and keeps invitation secrets and relay URLs
   expect(JSON.stringify(test.controller.state.value)).not.toContain('private-access-token')
 
   await test.controller.run({ type: 'diagnostics' })
-  const report = JSON.parse(test.controller.state.value.message!)
+  expect(test.controller.state.value.message).toContain('同步诊断完成')
+  expect(test.controller.state.value.message).not.toContain('{')
+  expect(test.controller.state.value.message).not.toContain(relayUrl)
+  expect(test.controller.state.value.diagnostics).toMatchObject({
+    protocol: 2,
+    mode: 'public-relay',
+    enabled: true,
+    paused: false,
+    relayConfigured: true,
+    hasAccessToken: true,
+    issues: [syncErrorMessage('sync-rate-limited')],
+  })
+  const report = JSON.parse(test.controller.state.value.diagnostics!.rawJson)
   expect(report).toEqual({
     protocol: 2,
     mode: 'public-relay',
@@ -618,7 +630,11 @@ it('joins directly via v2 invitation and keeps invitation secrets and relay URLs
     hasAccessToken: true,
     issues: [syncErrorMessage('sync-rate-limited')],
   })
-  expect(test.controller.state.value.message).not.toContain(relayUrl)
+  expect(test.controller.state.value.diagnostics!.rawJson).not.toContain(relayUrl)
+  expect(test.controller.state.value.diagnostics!.rawJson).not.toContain(
+    'private-group-key-material',
+  )
+  expect(test.controller.state.value.diagnostics!.rawJson).not.toContain('private-access-token')
 
   test.request.mockImplementation(async () => {
     throw new Error('private-secret-from-relay-transport')

@@ -156,8 +156,16 @@ function validateContent(header: WorkspaceHeader, content: WorkspaceContent): st
     if (!header.plugin) fail('missing-plugin-data')
   } else if (header.plugin) fail('unexpected-plugin-data')
   if (content.kind === 'draft') return [] // Incomplete drafts never initialize cards.
-  if (!content.front.trim()) fail('empty-question')
-  if ((header.type === 'basic' || header.type === 'reversed') && !content.back.trim())
+  if (
+    !content.front.trim() &&
+    (header.type === 'cloze' || header.type === 'plugin' || !header.frontMedia?.length)
+  )
+    fail('empty-question')
+  if (
+    (header.type === 'basic' || header.type === 'reversed') &&
+    !content.back.trim() &&
+    !header.backMedia?.length
+  )
     fail('empty-answer')
   if (header.type === 'cloze') {
     try {

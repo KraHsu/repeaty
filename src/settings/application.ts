@@ -103,7 +103,9 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
         return t('弹出通知')
       },
       get description() {
-        return t('关闭弹出后，通知改为在页面内显示。警告和错误仍需手动关闭。')
+        return t(
+          '常规信息与警告在右下角弹出，严重错误以语义化弹窗提示；关闭弹出后改为在页面内显示。',
+        )
       },
       get error() {
         return preferenceError.value ? t(preferenceError.value) : undefined
@@ -114,10 +116,18 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
           {
             key: 'popupInfo',
             label: '信息通知',
-            description: '保存成功和一般提示，5 秒后自动关闭。',
+            description: '保存成功和一般提示，在右下角显示并在 5 秒后自动关闭。',
           },
-          { key: 'popupWarning', label: '警告通知', description: '需要留意的情况，手动关闭。' },
-          { key: 'popupError', label: '错误通知', description: '操作失败和保存错误，手动关闭。' },
+          {
+            key: 'popupWarning',
+            label: '警告通知',
+            description: '需要留意的情况，在右下角显示并需手动关闭。',
+          },
+          {
+            key: 'popupError',
+            label: '错误通知',
+            description: '操作失败和严重错误，以语义化弹窗或右下角提示显示并需手动关闭。',
+          },
         ] as const
       ).map(({ key, label, description }): SettingsField => {
         return {
@@ -140,7 +150,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
     }),
   ]
   for (const [id, title, categoryId, categoryTitle, component] of [
-    ['input', '快捷键与鼠标手势', 'input', '操作', InputSettings],
+    ['input', '快捷键', 'input', '操作', InputSettings],
     ['language-packs', '语言与翻译', 'language', '语言', LanguageSettings],
     ['menus', '菜单与工具栏', 'input', '操作', MenuSettings],
     ['material-search', '材料搜索', 'search', '搜索', SearchSynonymSettings],

@@ -1,7 +1,7 @@
 import { readonly } from 'vue'
-import { storeToRefs, type Pinia } from 'pinia'
+import { getActivePinia, storeToRefs, type Pinia } from 'pinia'
 import { useNotificationStore } from './stores/notifications'
-export type { Notification } from './stores/notifications'
+export type { Notification, NotificationAction, NotifyOptions } from './stores/notifications'
 export function useNotifications(pinia?: Pinia) {
   const store = useNotificationStore(pinia)
   return {
@@ -12,4 +12,10 @@ export function useNotifications(pinia?: Pinia) {
     dismissInfoNotifications: store.dismissInfoNotifications,
     dismissNotificationContext: store.dismissNotificationContext,
   }
+}
+
+/** Safe accessor for standalone component unit tests mounted without Pinia. */
+export function useOptionalNotifications(pinia?: Pinia) {
+  if (!pinia && !getActivePinia()) return undefined
+  return useNotifications(pinia)
 }

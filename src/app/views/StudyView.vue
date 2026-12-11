@@ -20,6 +20,7 @@ const {
   createFromExcerpt,
   addReviewCard,
   confirmDeleteNotes,
+  confirmResetCards,
   sourceBindings,
   undoReading,
   reviewBindings,
@@ -66,6 +67,7 @@ function bindActiveReview(instance: unknown) {
         @edit="editReviewCard"
         @add="addReviewCard"
         @delete="(card) => confirmDeleteNotes([card.noteId])"
+        @reset="(card) => confirmResetCards([card.id], card)"
         @close="mixed = null"
       />
     </template>
@@ -95,5 +97,6 @@ function bindActiveReview(instance: unknown) {
     @edit="editReviewCard"
     @add="addReviewCard"
     @delete="(card) => confirmDeleteNotes([card.noteId])"
+    @reset="(card) => confirmResetCards([card.id], card)"
   />
 </template>

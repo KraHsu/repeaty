@@ -225,26 +225,30 @@ test('an independently built plugin uses shared accessible controls, saves prefe
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(await demo.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('settings-controls-500.png') })
-  const scrollbars = await page.evaluate(() => {
+  const scrollbars = await page.evaluate(async () => {
     const root = document.querySelector<HTMLElement>('.main-content')!
     const before = root.scrollTop
-    const thumb = getComputedStyle(root, '::-webkit-scrollbar-thumb')
-    const radius = thumb.borderRadius
-    const color = thumb.backgroundColor
+    const scrolled = new Promise<void>((resolve) => {
+      const done = () => resolve()
+      root.addEventListener('scroll', done, { once: true })
+      setTimeout(done, 250)
+    })
     root.scrollTo(0, root.scrollHeight)
+    await scrolled
+    const overlay = document.querySelector<HTMLElement>(
+      '.mac-scrollbar-thumb.is-vertical.is-visible',
+    )
     return {
-      radius,
-      color,
       moved: root.scrollTop > before,
-      supported: CSS.supports('scrollbar-color', 'auto'),
-      webkit: CSS.supports('selector(::-webkit-scrollbar)'),
-      scrollbarColor: getComputedStyle(root).scrollbarColor,
+      gutterLoss: root.getBoundingClientRect().width - root.clientWidth,
+      overlayVisible: Boolean(overlay),
+      transition: overlay ? getComputedStyle(overlay).transitionProperty : '',
     }
   })
   expect(scrollbars.moved).toBe(true)
-  expect(Number.parseFloat(scrollbars.radius)).toBeGreaterThan(0)
-  expect(scrollbars.color).not.toBe('rgba(0, 0, 0, 0)')
-  if (scrollbars.supported && !scrollbars.webkit) expect(scrollbars.scrollbarColor).not.toBe('auto')
+  expect(scrollbars.gutterLoss).toBeLessThanOrEqual(1)
+  expect(scrollbars.overlayVisible).toBe(true)
+  expect(scrollbars.transition).toContain('opacity')
   await page.screenshot({ path: info.outputPath('settings-controls-scrollbar.png') })
   await demo.getByRole('button', { name: 'Reset defaults', exact: true }).click()
   await expect(name).toHaveValue('Learning desk')

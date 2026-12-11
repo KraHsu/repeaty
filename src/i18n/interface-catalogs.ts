@@ -37,7 +37,6 @@ const labels = `
 浅色|淺色|Hell|Claro|Clair|Chiaro|ライト|밝게|Jasny|Claro|Светлый
 深色|深色|Dunkel|Oscuro|Sombre|Scuro|ダーク|어둡게|Ciemny|Escuro|Тёмный
 学习|學習|Lernen|Estudio|Étude|Studio|学習|학습|Nauka|Estudo|Обучение
-快捷键与鼠标手势|快捷鍵與滑鼠手勢|Tastenkürzel und Mausgesten|Atajos y gestos del ratón|Raccourcis et gestes de la souris|Scorciatoie e gesti del mouse|ショートカットとマウスジェスチャー|단축키 및 마우스 제스처|Skróty i gesty myszy|Atalhos e gestos do mouse|Сочетания клавиш и жесты мыши
 系统默认|系統預設|Systemstandard|Predeterminado del sistema|Par défaut du système|Predefinito di sistema|システム既定|시스템 기본값|Domyślne systemu|Padrão do sistema|По умолчанию в системе
 通知|通知|Benachrichtigungen|Notificaciones|Notifications|Notifiche|通知|알림|Powiadomienia|Notificações|Уведомления
 弹出通知|彈出通知|Pop-up-Benachrichtigungen|Notificaciones emergentes|Notifications contextuelles|Notifiche a comparsa|ポップアップ通知|팝업 알림|Powiadomienia wyskakujące|Notificações pop-up|Всплывающие уведомления
@@ -130,8 +129,6 @@ const labels = `
 未启用|未啟用|Deaktiviert|Desactivado|Désactivée|Disattivata|無効|사용 안 함|Wyłączona|Desativado|Выключен
 重新加载页面|重新載入頁面|Seite neu laden|Recargar página|Recharger la page|Ricarica pagina|ページを再読み込み|페이지 새로고침|Odśwież stronę|Recarregar página|Перезагрузить страницу
 快捷键|快捷鍵|Tastenkürzel|Atajos de teclado|Raccourcis clavier|Scorciatoie da tastiera|キーボードショートカット|키보드 단축키|Skróty klawiszowe|Atalhos de teclado|Сочетания клавиш
-鼠标手势|滑鼠手勢|Mausgesten|Gestos del ratón|Gestes de la souris|Gesti del mouse|マウスジェスチャー|마우스 제스처|Gesty myszy|Gestos do mouse|Жесты мыши
-启用鼠标手势|啟用滑鼠手勢|Mausgesten aktivieren|Activar gestos del ratón|Activer les gestes de la souris|Attiva gesti del mouse|マウスジェスチャーを有効化|마우스 제스처 사용|Włącz gesty myszy|Ativar gestos do mouse|Включить жесты мыши
 搜索命令|搜尋命令|Befehl suchen|Buscar comando|Rechercher une commande|Cerca comando|コマンドを検索|명령 검색|Szukaj polecenia|Pesquisar comando|Поиск команды
 录制快捷键|錄製快捷鍵|Tastenkürzel aufzeichnen|Grabar atajo|Enregistrer un raccourci|Registra scorciatoia|ショートカットを記録|단축키 기록|Nagraj skrót|Gravar atalho|Записать сочетание
 恢复默认|恢復預設|Standard wiederherstellen|Restaurar predeterminado|Rétablir la valeur par défaut|Ripristina predefinito|既定に戻す|기본값 복원|Przywróć domyślne|Restaurar padrão|Восстановить по умолчанию

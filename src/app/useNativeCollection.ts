@@ -86,6 +86,12 @@ export function useNativeCollection(
           msg('收集未保存：{error} 可在设置中重试。', { error: detail }),
           'error',
           'collection',
+          {
+            title: '快捷收集失败',
+            channel: 'system',
+            raw: reason,
+            presentation: 'toast',
+          },
         )
       }
     } finally {
@@ -115,7 +121,12 @@ export function useNativeCollection(
         if (event.error) {
           const detail = captureMessage(event.error)
           error.value = detail
-          notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection')
+          notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection', {
+            title: '快捷收集失败',
+            channel: 'system',
+            raw: event.error,
+            presentation: 'toast',
+          })
           return
         }
         if (pending.value || saving.value) {
@@ -134,7 +145,12 @@ export function useNativeCollection(
           if (alive && current === epoch) {
             const detail = captureMessage(reason)
             error.value = detail
-            notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection')
+            notify(msg('无法收集：{error}', { error: detail }), 'error', 'collection', {
+              title: '快捷收集失败',
+              channel: 'system',
+              raw: reason,
+              presentation: 'toast',
+            })
           }
         })
       })

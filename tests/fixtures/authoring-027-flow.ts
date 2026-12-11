@@ -120,8 +120,30 @@ export async function modal027Flow(page: Page) {
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('正面 · 问题', { exact: true })).toHaveValue('Keep this draft')
   }
+  // Clicking outside the card editor silently keeps the draft intact.
   await page.mouse.click(outside.x, outside.y)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel('正面 · 问题', { exact: true })).toHaveValue('Keep this draft')
+
+  // Accidental Escape or Close on a dirty draft asks for confirmation before discarding.
+  await page.keyboard.press('Escape')
+  await expect(dialog.locator('.editor-discard-guard')).toBeVisible()
+  await dialog.getByRole('button', { name: '继续编辑', exact: true }).click()
+  await expect(dialog.locator('.editor-discard-guard')).toHaveCount(0)
+  await expect(dialog.getByLabel('正面 · 问题', { exact: true })).toHaveValue('Keep this draft')
+
+  await dialog.getByRole('button', { name: '关闭弹窗', exact: true }).click()
+  await expect(dialog.locator('.editor-discard-guard')).toBeVisible()
+  await dialog.getByRole('button', { name: '放弃并关闭', exact: true }).click()
   await expect(dialog).toHaveCount(0)
+
+  // Non-editor modals still dismiss on a matching outside press and release.
+  await page.keyboard.press('Shift+?')
+  const shortcuts = page.getByRole('dialog', { name: '快捷键', exact: true })
+  await expect(shortcuts).toBeVisible()
+  const shortcutsOutside = await modalOutsidePoint(page)
+  await page.mouse.click(shortcutsOutside.x, shortcutsOutside.y)
+  await expect(shortcuts).toHaveCount(0)
 }
 
 export async function reviewActions027Flow(page: Page, read: () => Promise<Library>) {

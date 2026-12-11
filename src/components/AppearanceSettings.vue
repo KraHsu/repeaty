@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { t } from '../i18n'
+import { useOptionalNotifications } from '../notifications'
 import {
   appearance,
   appearanceError,
@@ -15,6 +16,12 @@ import {
 import { SettingField, SettingGroup, UiButton, UiNotice, type SettingValue } from './ui'
 import MaterialIconSettings from './MaterialIconSettings.vue'
 const props = defineProps<{ isCurrent: () => boolean }>()
+const notifications = useOptionalNotifications()
+watch(appearanceError, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'warning', 'system', { title: '外观设置提醒', skipLog: true })
+  }
+})
 const mode = ref<'light' | 'dark'>('light')
 const favoriteName = ref('')
 const transfer = ref('')
@@ -91,7 +98,9 @@ function importPalette() {
 </script>
 <template>
   <div class="appearance-settings">
-    <UiNotice v-if="appearanceError" tone="warning">{{ t(appearanceError) }}</UiNotice>
+    <UiNotice v-if="!notifications && appearanceError" tone="warning">{{
+      t(appearanceError)
+    }}</UiNotice>
     <SettingGroup
       :title="t('阅读排版')"
       :description="t('调整显示，不改动材料正文。字体使用此设备上已安装的字体。')"
@@ -101,13 +110,18 @@ function importPalette() {
           t('恢复默认外观')
         }}</UiButton></template
       >
-      <article class="appearance-reading-preview markdown-content" :aria-label="t('阅读排版预览')">
-        <h3>{{ t('让阅读保持舒适') }}</h3>
-        <p>{{ t('文字、行宽和留白共同决定阅读的节奏。这里即时预览你的设置。') }}</p>
-        <p>
-          <mark>{{ t('高亮重点') }}</mark> · <code>repeaty.study()</code>
-        </p>
-      </article>
+      <div class="appearance-reading-preview-wrap">
+        <article
+          class="appearance-reading-preview markdown-content"
+          :aria-label="t('阅读排版预览')"
+        >
+          <h3>{{ t('让阅读保持舒适') }}</h3>
+          <p>{{ t('文字、行宽和留白共同决定阅读的节奏。这里即时预览你的设置。') }}</p>
+          <p>
+            <mark>{{ t('高亮重点') }}</mark> · <code>repeaty.study()</code>
+          </p>
+        </article>
+      </div>
       <SettingField
         v-for="[key, label] in [
           ['font', '界面字体'],
@@ -294,18 +308,26 @@ function importPalette() {
   gap: 1.25rem;
   min-width: 0;
 }
+.appearance-reading-preview-wrap {
+  padding: 0.875rem 1rem;
+  border-bottom: 1px solid var(--app-soft-line);
+}
 .appearance-reading-preview {
   padding: 0.875rem 1rem;
   border: 1px solid var(--ui-border-muted);
-  border-radius: 8px;
-  background: var(--app-surface-subtle);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
   font-size: var(--font-size-reading);
   max-width: min(100%, var(--reading-width));
   overflow-wrap: anywhere;
 }
 .appearance-reading-preview h3 {
+  font-family: var(--font-heading);
   font-size: 1.1em;
   margin: 0 0 var(--reading-paragraph-spacing);
+}
+.appearance-reading-preview p:last-child {
+  margin-bottom: 0;
 }
 .appearance-palette-grid {
   display: grid;
@@ -325,8 +347,8 @@ function importPalette() {
 .appearance-swatch {
   width: 1.5rem;
   height: 1.5rem;
-  border: 0;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  border: 1px solid var(--ui-border);
+  box-shadow: none;
   border-radius: var(--radius-sm);
   flex-shrink: 0;
 }

@@ -246,10 +246,10 @@ it('translates an already visible backup error and legacy snapshot labels withou
   })
   fileInput.dispatchEvent(new Event('change', { bubbles: true }))
   await vi.waitFor(() =>
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain('not valid JSON'),
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain('not valid JSON'),
   )
   await language('zh-CN')
-  expect(host.querySelector('[role="alert"]')!.textContent).toContain('不是有效的 JSON')
+  expect(document.querySelector('[role="alert"]')!.textContent).toContain('不是有效的 JSON')
   await vi.waitFor(() => expect(button('立即创建快照').disabled).toBe(false))
   button('立即创建快照').click()
   await vi.waitFor(() =>

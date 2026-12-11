@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { t, locale, currentLanguagePack } from '../i18n'
+import { useOptionalNotifications } from '../notifications'
 import {
   languagePacks,
   parseLanguagePack,
@@ -10,10 +11,19 @@ import {
 } from '../i18n/language-packs'
 import { SettingGroup, UiButton, UiNotice } from './ui'
 const props = defineProps<{ isCurrent: () => boolean }>()
+const notifications = useOptionalNotifications()
 const file = ref<HTMLInputElement>(),
   pending = ref<LanguagePack>(),
   issue = ref(''),
   busy = ref(false)
+watch(issue, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'error', 'system', {
+      title: '语言包异常',
+      presentation: 'toast',
+    })
+  }
+})
 async function select(event: Event) {
   const selected = (event.target as HTMLInputElement).files?.[0]
   pending.value = undefined
@@ -63,7 +73,7 @@ function exportPack() {
       t('未翻译的条目使用英文。可导出语言包补充译文，再导入到当前学习库；不会翻译或修改学习内容。')
     "
   >
-    <UiNotice v-if="issue" tone="error">{{ issue }}</UiNotice>
+    <UiNotice v-if="!notifications && issue" tone="error">{{ issue }}</UiNotice>
     <input ref="file" type="file" accept="application/json,.json" hidden @change="select" />
     <div class="language-actions">
       <UiButton variant="secondary" :disabled="busy || !isCurrent()" @click="file?.click()">{{

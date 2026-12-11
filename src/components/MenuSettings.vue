@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowUp, ArrowDown } from '@lucide/vue'
 import { t } from '../i18n'
+import { useOptionalNotifications } from '../notifications'
 import { usePluginManager } from '../plugins/manager'
 import { inputDefaults } from '../input/defaults'
 import {
@@ -14,6 +15,18 @@ import {
 import { SettingGroup, SettingField, UiButton, UiNotice, UiCheckbox } from './ui'
 defineProps<{ isCurrent: () => boolean }>()
 const menus = useMenuPreferences()
+const notifications = useOptionalNotifications()
+watch(
+  () => menus?.error.value,
+  (value) => {
+    if (value && notifications) {
+      notifications.notify(value, 'error', 'system', {
+        title: '菜单设置异常',
+        presentation: 'toast',
+      })
+    }
+  },
+)
 const plugins = usePluginManager()
 const surface = ref<MenuSurface>('reading-selection')
 const titles = {
@@ -26,9 +39,14 @@ const actions = computed(() =>
   surface.value === 'review-menu'
     ? inputDefaults
         .filter((entry) =>
-          ['app.add', 'review.edit', 'review.delete', 'review.bury', 'review.suspend'].includes(
-            entry.id,
-          ),
+          [
+            'app.add',
+            'review.edit',
+            'review.delete',
+            'review.bury',
+            'review.suspend',
+            'review.reset',
+          ].includes(entry.id),
         )
         .map((entry) => ({
           id: entry.id,
@@ -94,7 +112,9 @@ function move(index: number, offset: number) {
         >{{ t('恢复默认') }}</UiButton
       ></template
     >
-    <UiNotice v-if="menus.error.value" tone="error">{{ t(menus.error.value) }}</UiNotice>
+    <UiNotice v-if="!notifications && menus.error.value" tone="error">{{
+      t(menus.error.value)
+    }}</UiNotice>
     <SettingField
       type="switch"
       :label="t('显示选区工具栏')"

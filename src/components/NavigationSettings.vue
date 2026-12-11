@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { ArrowUp, ArrowDown } from '@lucide/vue'
 import { useApplication } from '../app/context'
+import { useOptionalNotifications } from '../notifications'
 import { t } from '../i18n'
 import {
   navigationPreferences,
@@ -13,6 +14,12 @@ import {
 } from '../navigation-preferences'
 import { SettingGroup, SettingField, UiButton, UiNotice } from './ui'
 const props = defineProps<{ isCurrent: () => boolean }>()
+const notifications = useOptionalNotifications()
+watch(navigationError, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'warning', 'system', { title: '导航设置提醒', skipLog: true })
+  }
+})
 const { pluginPages } = useApplication()
 const items = computed(() =>
   orderedNavigation([
@@ -84,7 +91,9 @@ function hide(id: string, visible: boolean) {
         t('恢复默认侧栏')
       }}</UiButton></template
     >
-    <UiNotice v-if="navigationError" tone="warning">{{ t(navigationError) }}</UiNotice>
+    <UiNotice v-if="!notifications && navigationError" tone="warning">{{
+      t(navigationError)
+    }}</UiNotice>
     <SettingField
       type="select"
       :label="t('侧栏文字')"

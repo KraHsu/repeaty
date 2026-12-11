@@ -201,17 +201,14 @@ onUnmounted(() => {
       @change="selected"
     />
     <div class="workspace-readonly-note">
-      <ShieldCheck :size="22" aria-hidden="true" />
+      <span class="workspace-shield-badge" aria-hidden="true"><ShieldCheck :size="18" /></span>
       <p>{{ t('原目录只读。可在独立副本中复习和编辑，试用进度只保留在当前页面。') }}</p>
     </div>
-    <p class="workspace-folder-help">
-      {{ t('先在桌面版中关闭学习库，再选择包含 workspace.json 的整个文件夹。') }}
-    </p>
     <p v-if="error" role="alert" class="workspace-read-error">{{ t(error) }}</p>
     <div v-if="loading" class="workspace-progress" role="status">
       <div>
         <span>{{ t('正在读取工作目录…') }}</span
-        ><span>{{ progress }}%</span>
+        ><span class="workspace-progress-pct">{{ progress }}%</span>
       </div>
       <UiProgress :model-value="progress" :max="100" :aria-label="t('正在读取工作目录…')" />
       <UiButton variant="secondary" type="submit" @click="cancel"
@@ -221,19 +218,19 @@ onUnmounted(() => {
     <section v-if="candidate" class="workspace-preview" :aria-label="t('工作目录预览')">
       <div class="workspace-preview-heading">
         <h2>{{ candidate.snapshot.name }}</h2>
-        <span>{{ t('目录格式 {version}', { version: 3 }) }}</span>
+        <span class="workspace-version-chip">{{ t('目录格式 {version}', { version: 3 }) }}</span>
       </div>
       <dl class="workspace-totals">
         <div>
-          <dt><BookOpen :size="19" />{{ t('卡组') }}</dt>
+          <dt><BookOpen :size="16" />{{ t('卡组') }}</dt>
           <dd>{{ candidate.snapshot.library.decks.length }}</dd>
         </div>
         <div>
-          <dt><Layers :size="19" />{{ t('卡片') }}</dt>
+          <dt><Layers :size="16" />{{ t('卡片') }}</dt>
           <dd>{{ candidate.snapshot.library.cards.length }}</dd>
         </div>
         <div>
-          <dt><FileText :size="19" />{{ t('学习材料') }}</dt>
+          <dt><FileText :size="16" />{{ t('学习材料') }}</dt>
           <dd>{{ candidate.snapshot.library.sources.length }}</dd>
         </div>
         <div>
@@ -251,7 +248,11 @@ onUnmounted(() => {
         </UiButton>
       </div>
     </section>
-    <section v-if="active" class="workspace-preview" :aria-label="t('当前试用副本')">
+    <section
+      v-if="active"
+      class="workspace-preview workspace-active-trial"
+      :aria-label="t('当前试用副本')"
+    >
       <h2>{{ t('正在试用「{name}」', { name: active.name }) }}</h2>
       <p>{{ t('可以从侧栏进入卡片和材料。离开前，可在「数据与备份」中导出试用副本。') }}</p>
       <p>{{ t('文件更新、接受外部修改和自动检测请使用桌面版。') }}</p>
@@ -261,7 +262,24 @@ onUnmounted(() => {
         </UiButton>
       </div>
     </section>
-    <p v-else class="workspace-folder-help">{{ t('打开试用副本不会覆盖已有的浏览器学习库。') }}</p>
+    <section v-else-if="!candidate" class="workspace-guide" :aria-label="t('使用说明')">
+      <h2 class="workspace-guide-title">{{ t('使用说明') }}</h2>
+      <ul class="workspace-guide-list">
+        <li>
+          <p class="workspace-folder-help">
+            {{ t('先在桌面版中关闭学习库，再选择包含 workspace.json 的整个文件夹。') }}
+          </p>
+        </li>
+        <li>
+          <p class="workspace-folder-help">
+            {{ t('打开试用副本不会覆盖已有的浏览器学习库。') }}
+          </p>
+        </li>
+      </ul>
+    </section>
+    <p v-else class="workspace-folder-help">
+      {{ t('先在桌面版中关闭学习库，再选择包含 workspace.json 的整个文件夹。') }}
+    </p>
     <AppModal v-if="confirm" :title="t('结束当前试用')" :busy="locked" @close="confirm = undefined">
       <p>
         {{
@@ -287,8 +305,11 @@ onUnmounted(() => {
 
 <style scoped>
 h2 {
+  font-family: var(--font-heading);
   font-size: var(--font-size-section);
+  font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-heading);
+  margin: 0;
   overflow-wrap: anywhere;
 }
 p {
@@ -297,89 +318,156 @@ p {
 }
 .workspace-folder-help,
 .workspace-preview > p {
-  color: var(--muted);
+  color: var(--ui-text-muted);
 }
 .workspace-readonly-note {
   display: flex;
-  align-items: flex-start;
-  gap: 0.7rem;
-  padding: 0.875rem 1rem;
-  border-radius: 8px;
-  background: var(--sage);
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
   margin-bottom: 1rem;
 }
-.workspace-readonly-note svg {
+.workspace-readonly-note p {
+  margin: 0;
+  font-size: var(--font-size-meta);
+  color: var(--ui-text);
+}
+.workspace-shield-badge {
   flex-shrink: 0;
-  margin-top: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--app-selected);
+  color: var(--green);
+}
+.workspace-guide {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  background: var(--ui-bg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.workspace-guide-title {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--ui-border-muted);
+  background: var(--app-panel-mid);
+  font-size: var(--font-size-meta);
+  font-family: var(--font-ui);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text-muted);
+}
+.workspace-guide-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace-guide-list li {
+  padding: 0.875rem 1rem;
+}
+.workspace-guide-list li + li {
+  border-top: 1px solid var(--ui-border-muted);
+}
+.workspace-guide-list p {
+  margin: 0;
+  font-size: var(--font-size-meta);
 }
 .workspace-folder-help {
-  margin: 1rem 0;
+  margin: 0.875rem 0 0;
 }
 .workspace-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 1.1rem;
+  gap: 0.625rem;
+  margin-top: 1.125rem;
 }
 .workspace-preview,
 .workspace-progress {
-  padding: 1.25rem;
-  margin-top: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  margin-top: 1rem;
   border: 1px solid var(--ui-border);
-  border-radius: var(--radius-md);
-  background: var(--paper);
+  border-radius: var(--radius-lg);
+  background: var(--ui-bg);
   box-shadow: var(--shadow-card);
+}
+.workspace-active-trial {
+  border-left: 1px solid var(--green);
 }
 .workspace-preview-heading,
 .workspace-progress > div {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem;
   align-items: center;
 }
-.workspace-preview-heading > span {
-  font-size: var(--font-size-meta);
-  color: var(--muted);
+.workspace-version-chip,
+.workspace-progress-pct {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-xs);
+  background: var(--app-panel-mid);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .workspace-totals {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1.25rem;
-  margin: 1.5rem 0;
+  gap: 0.625rem;
+  margin: 1.125rem 0;
+}
+.workspace-totals > div {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
 }
 .workspace-totals dt {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  color: var(--muted);
+  gap: 0.375rem;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
   line-height: var(--line-height-ui);
 }
 .workspace-totals dd {
+  font-family: var(--font-heading);
   font-size: var(--font-size-display);
-  margin: 0.4rem 0 0;
+  font-weight: var(--font-weight-semibold);
+  margin: 0.25rem 0 0;
+  color: var(--ui-text);
   font-variant-numeric: tabular-nums;
 }
-.workspace-preview > p + p {
-  margin-top: 0.65rem;
+.workspace-preview > p {
+  margin: 0.5rem 0 0;
+  font-size: var(--font-size-meta);
 }
 .workspace-read-error {
-  padding: 0.875rem 1rem;
+  padding: 0.75rem 1rem;
   margin-top: 1rem;
-  border: 1px solid #dfbbb5;
-  border-radius: 8px;
-  background: var(--rose);
+  border: 1px solid var(--ui-error);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+  color: var(--ui-error);
+  font-size: var(--font-size-meta);
 }
 .workspace-progress progress {
   display: block;
   width: 100%;
-  height: 12px;
-  margin: 1rem 0;
+  height: 8px;
+  margin: 0.875rem 0;
   accent-color: var(--green);
 }
 @media (max-width: 760px) {
   .workspace-preview {
-    padding: 1.1rem;
+    padding: 1rem;
   }
   .workspace-totals {
     grid-template-columns: repeat(2, minmax(0, 1fr));

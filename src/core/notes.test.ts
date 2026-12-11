@@ -86,6 +86,47 @@ describe('note generation and migration', () => {
     ).toBe(false)
     expect(librarySchema.safeParse({ ...library, decks: [] }).success).toBe(false)
   })
+  it('allows media-only front or back on basic and reversed notes while rejecting empty faces without media', () => {
+    const base = fixture()
+    const mediaMeta = {
+      id: 'img-1',
+      name: 'answer.png',
+      type: 'image/png' as const,
+      size: 64,
+      createdAt: now.toISOString(),
+    }
+    const withMedia: Library = { ...base, media: [mediaMeta] }
+    const backImageOnly = saveNote(withMedia, {
+      ...input,
+      front: 'What is shown?',
+      back: '',
+      backMedia: [mediaMeta.id],
+    })
+    expect(librarySchema.safeParse(backImageOnly).success).toBe(true)
+    const frontImageOnly = saveNote(withMedia, {
+      ...input,
+      type: 'reversed',
+      front: '',
+      back: 'Label',
+      frontMedia: [mediaMeta.id],
+    })
+    expect(librarySchema.safeParse(frontImageOnly).success).toBe(true)
+    expect(() => saveNote(withMedia, { ...input, front: 'Q', back: '   ', backMedia: [] })).toThrow(
+      '答案不能为空',
+    )
+    expect(() =>
+      saveNote(withMedia, { ...input, front: '   ', back: 'A', frontMedia: [] }),
+    ).toThrow('问题不能为空')
+    expect(() =>
+      saveNote(withMedia, {
+        ...input,
+        type: 'cloze',
+        front: '',
+        back: '',
+        frontMedia: [mediaMeta.id],
+      }),
+    ).toThrow('问题不能为空')
+  })
 })
 
 describe('bulk import and edit', () => {

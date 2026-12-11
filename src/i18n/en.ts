@@ -14,7 +14,9 @@ import { personalizationMessages } from './personalization'
 import { inputEnglish } from './input.en'
 import { appearanceMessages } from './appearance'
 import { syncMessages } from './sync'
+import { logMessages } from './logs'
 export const en = {
+  ...logMessages,
   ...syncMessages,
   ...inputEnglish,
   ...appearanceMessages,
@@ -943,6 +945,21 @@ export const en = {
   '{p0} 个媒体': 'Media: {p0}',
   顽固卡: 'Leech',
   '正式遗忘 {p0} 次': 'Review lapses: {p0}',
+  卡片检查器: 'Card inspector',
+  显示或隐藏卡片检查器: 'Toggle card inspector',
+  '选择左侧卡片查看正面、答案与 FSRS 调度详情。':
+    'Select a card to inspect its front, answer, and FSRS schedule.',
+  卡片类型: 'Card type',
+  当前状态: 'Status',
+  记忆稳定性: 'Stability',
+  记忆难度: 'Difficulty',
+  复习与遗忘: 'Reviews & lapses',
+  下次到期: 'Next due',
+  尚未开始: 'Not scheduled yet',
+  关联摘录: 'Linked excerpt',
+  查看练习历史: 'View practice history',
+  '{days} 天': '{days} d',
+  '{reps} 次复习 · {lapses} 次遗忘': '{reps} reviews · {lapses} lapses',
   '编辑卡片 {p0}': 'Edit card {p0}',
   '删除卡片 {p0}': 'Delete card {p0}',
   恢复: 'Resume',
@@ -1033,6 +1050,22 @@ export const en = {
   返回: 'Back',
   检查到期卡片: 'Check for due cards',
   '请先选中正面中需要挖空的文字。': 'Select text on the front to turn into a cloze.',
+  'Markdown 格式工具栏': 'Markdown formatting toolbar',
+  '加粗 · Ctrl / ⌘ + B': 'Bold · Ctrl / ⌘ + B',
+  '斜体 · Ctrl / ⌘ + I': 'Italic · Ctrl / ⌘ + I',
+  '删除线 · Ctrl / ⌘ + Shift + X': 'Strikethrough · Ctrl / ⌘ + Shift + X',
+  '二级标题 · Ctrl / ⌘ + Shift + H': 'Heading · Ctrl / ⌘ + Shift + H',
+  '行内代码 · Ctrl / ⌘ + E': 'Inline code · Ctrl / ⌘ + E',
+  '代码块 · Ctrl / ⌘ + Alt + C': 'Code block · Ctrl / ⌘ + Alt + C',
+  '无序列表 · Ctrl / ⌘ + Shift + 8': 'Bulleted list · Ctrl / ⌘ + Shift + 8',
+  '有序列表 · Ctrl / ⌘ + Shift + 7': 'Numbered list · Ctrl / ⌘ + Shift + 7',
+  '引用 · Ctrl / ⌘ + Shift + 9': 'Quote · Ctrl / ⌘ + Shift + 9',
+  '链接 · Ctrl / ⌘ + K': 'Link · Ctrl / ⌘ + K',
+  '数学公式 · Ctrl / ⌘ + Shift + M': 'Math formula · Ctrl / ⌘ + Shift + M',
+  展开上下排布: 'Stack vertically',
+  左右并排: 'Side by side',
+  展开为上下排列便于长文输入: 'Stack front and back vertically for wider writing space',
+  恢复左右并排输入: 'Return to side-by-side layout',
   '暂不支持嵌套挖空，请选择尚未挖空的文字。':
     'Nested clozes are not supported. Select text outside an existing cloze.',
   '最多支持 99 个挖空编号。': 'Up to 99 cloze numbers are supported.',
@@ -1082,6 +1115,7 @@ export const en = {
   '挖空格式应为 {{c1::答案}} 或 {{c1::答案::提示}}，编号为 1–99，不支持嵌套挖空。':
     'Use {{c1::answer}} or {{c1::answer::hint}}, with numbers 1–99. Nested clozes are not supported.',
   '挖空答案不能为空。': 'A cloze answer cannot be empty.',
+  问题不能为空: 'The question cannot be empty',
   答案不能为空: 'The answer cannot be empty',
   卡片所属笔记不存在: "The card's note does not exist",
   笔记所属卡组不存在: "The note's deck does not exist",
@@ -1525,6 +1559,13 @@ export const en = {
   判题结果: 'Judge result',
   '有未完成的同题练习时，查看往次代码会计为查看答案。':
     'Viewing past code counts as revealing the answer for unfinished practices of the same problem.',
+  总练习: 'Total practices',
+  通过率: 'Pass rate',
+  练习检查器: 'Practice inspector',
+  '选择左侧练习查看提交代码与判题详情。':
+    'Select a practice session to inspect submitted code and judge results.',
+  仍要查看代码: 'Reveal code anyway',
+  提交记录: 'Submissions',
   '{count} 次练习': '{count} practices',
   '没有符合筛选条件的练习。': 'No practices match these filters.',
   '还没有练习记录。提交题目后可在这里查看。':
@@ -1580,6 +1621,11 @@ export const en = {
     'Drafts are saved on this device so you can continue after restarting. They enter reviews and backups only after you confirm and save them as cards.',
   保存草稿: 'Save draft',
   '尚未完成时可先保存草稿，下次继续编辑。': 'Save an unfinished draft to continue editing later.',
+  '当前卡片有未保存的编辑内容，确定放弃并关闭吗？':
+    'This card has unsaved changes. Discard them and close?',
+  继续编辑: 'Keep editing',
+  放弃并关闭: 'Discard and close',
+  '{count} 字': '{count} chars',
   重新读取草稿: 'Reload drafts',
   '无法读取制卡草稿，已有草稿未被覆盖。请重试或重新打开应用。':
     'Cannot load card drafts. Existing drafts have not been overwritten. Try again or reopen the app.',
@@ -1696,6 +1742,10 @@ export const en = {
   文件版本: 'File version',
   文件原文: 'Working file',
   已接受版本: 'Accepted version',
+  差异对比: 'Diff',
+  待处理: 'Pending',
+  '暂无内容差异。': 'No content differences.',
+  使用说明: 'How it works',
   未变化: 'Unchanged',
   文件已修改: 'Modified',
   文件已改名: 'Renamed',
@@ -1892,4 +1942,27 @@ export const en = {
   文档目录: 'Document contents',
   本章已完成: 'Chapter completed',
   待前章完成: 'Waiting for earlier chapters',
+  '请填写问题内容或添加正面附件。': 'Enter a question or attach front media.',
+  '请填写答案内容或添加背面附件。': 'Enter an answer or attach back media.',
+  '撤销 · Ctrl / ⌘ + Z': 'Undo · Ctrl / ⌘ + Z',
+  '重做 · Ctrl / ⌘ + Shift + Z': 'Redo · Ctrl / ⌘ + Shift + Z',
+  上一张: 'Previous',
+  下一张: 'Next',
+  '下一张 · 返回新建卡片': 'Next · Return to new card',
+  连续添加卡片导航: 'Continuous card creation navigation',
+  '本次第 {current} / {total} 张': 'Card {current} of {total} in this session',
+  '新建卡片 · 已添加 {total} 张': 'New card · {total} added',
+  保存并返回新建: 'Save & back to new',
+  保存修改: 'Save changes',
+  有未保存的修改: 'Unsaved changes',
+  '当前卡片有未保存的修改，请先保存后再切换。':
+    'This card has unsaved changes. Save before switching.',
+  '已保存对第 {p0} 张卡片的修改。': 'Saved changes to card {p0}.',
+  恢复为新卡前: 'Before resetting to new',
+  '确定将这张卡片恢复为新卡吗？复习进度、记忆稳定性和顽固标记将被重置，历史复习记录会保留，操作支持撤销。':
+    'Reset this card to new? Its review progress, memory stability, and leech flag will be reset. Review history is kept, and you can undo this action.',
+  '确定将所选的 {count} 张卡片恢复为新卡吗？复习进度、记忆稳定性和顽固标记将被重置，历史复习记录会保留，操作支持撤销。':
+    'Reset {count} selected cards to new? Their review progress, memory stability, and leech flags will be reset. Review history is kept, and you can undo this action.',
+  卡片已恢复为新卡: 'Card reset to new',
+  '已将 {count} 张卡片恢复为新卡': 'Reset {count} cards to new',
 } as const

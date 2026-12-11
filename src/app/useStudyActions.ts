@@ -6,6 +6,7 @@ import { inputDefaults } from '../input/defaults'
 import type { InputController } from '../input/controller'
 import type { Operation } from '../core/operations'
 import { useNotifications } from '../notifications'
+import { useOptionalLogs } from '../logs'
 import type { BatchEdit } from '../core/batch'
 import type { AnkiImportPlan, AnkiSelection } from '../core/anki/changes'
 import type { CardAction } from '../core/scheduler'
@@ -73,6 +74,7 @@ export function useStudyActions({
   canGoForward?: ReturnType<typeof useAppNavigation>['canGoForward']
 }) {
   const { dismissNotificationContext } = useNotifications()
+  const logs = useOptionalLogs()
 
   const mixedRatio = ref(studySettings(library.value).cardsPerReading)
   watch(
@@ -247,6 +249,11 @@ export function useStudyActions({
       void undoLastAction()
       return
     }
+    if (primary && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'j') {
+      event.preventDefault()
+      logs?.toggleLogPanel()
+      return
+    }
     if (primary || event.altKey) return
     const key = event.key.toLowerCase()
     if (key === 'a' && !event.shiftKey) {
@@ -296,6 +303,50 @@ export function useStudyActions({
           .map((command) => [input.bindings(command.id).join(' / '), command.title] as const)
       : legacyShortcuts,
   )
+  const shortcutContextLabels: Record<string, string> = {
+    global: '全局',
+    review: '复习',
+    editor: '编辑器',
+    material: '学习材料',
+  }
+  const shortcutGroups = computed(() => {
+    if (!input) {
+      return [
+        {
+          context: 'global',
+          title: '全局',
+          items: legacyShortcuts.map(([keys, title], index) => ({
+            id: `legacy-${index}`,
+            title,
+            chords: [keys],
+          })),
+        },
+      ]
+    }
+    const order = ['global', 'review', 'editor', 'material']
+    const grouped = new Map<
+      string,
+      Array<{ id: string; title: string; chords: readonly string[] }>
+    >()
+    for (const command of input.commands.value) {
+      const chords = input.bindings(command.id)
+      if (!chords.length) continue
+      const list = grouped.get(command.context) ?? []
+      list.push({ id: command.id, title: command.title, chords })
+      grouped.set(command.context, list)
+    }
+    return [...grouped.entries()]
+      .sort((a, b) => {
+        const ia = order.indexOf(a[0])
+        const ib = order.indexOf(b[0])
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+      })
+      .map(([context, items]) => ({
+        context,
+        title: shortcutContextLabels[context] ?? context,
+        items,
+      }))
+  })
   if (input) {
     const operations: Record<string, { available?: () => boolean; execute: () => unknown }> = {
       'app.back': { available: () => !!canGoBack?.value, execute: () => goBack?.() },
@@ -332,6 +383,11 @@ export function useStudyActions({
       'app.shortcuts': {
         execute: () => {
           modal.value = 'shortcuts'
+        },
+      },
+      'app.logs': {
+        execute: () => {
+          logs?.toggleLogPanel()
         },
       },
     }
@@ -418,6 +474,7 @@ export function useStudyActions({
     undoLastAction,
     globalKeydown,
     shortcuts,
+    shortcutGroups,
     saveSearch,
     deleteSearch,
     importNotes,

@@ -10,8 +10,14 @@ import { computed, nextTick, ref, useId } from 'vue'
 import { X } from '@lucide/vue'
 import { isTextEditing } from '../shortcuts'
 
-const props = defineProps<{ title: string; busy?: boolean; error?: string; wide?: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{
+  title: string
+  busy?: boolean
+  error?: string
+  wide?: boolean
+  preventOutsideClose?: boolean
+}>()
+const emit = defineEmits<{ close: []; outsideAttempt: [] }>()
 const panel = ref<HTMLElement>()
 // AppModal is controlled by its parent rather than a DialogTrigger. Reka's
 // default close handler only restores a registered trigger, so retain the
@@ -60,9 +66,11 @@ function pointerDown(event: PointerEvent) {
       : undefined
 }
 function pointerUp(event: PointerEvent) {
-  const close = outsidePointer === event.pointerId && outside(event)
+  const matched = outsidePointer === event.pointerId && outside(event)
   outsidePointer = undefined
-  if (close && !props.busy) emit('close')
+  if (!matched || props.busy) return
+  if (props.preventOutsideClose) emit('outsideAttempt')
+  else emit('close')
 }
 function cancelPointer() {
   outsidePointer = undefined
@@ -220,6 +228,10 @@ dialog:modal {
 .app-modal-panel .modal-content > [data-slot='footer'] {
   flex: 0 0 auto;
 }
+.app-modal-panel .modal-content > [data-slot='header'] {
+  background: var(--app-panel-mid);
+  border-bottom: 1px solid var(--ui-border-muted);
+}
 .app-modal-body {
   min-height: 0;
   overflow-y: auto;
@@ -235,5 +247,9 @@ dialog:modal {
 }
 .app-modal-panel .modal-header {
   margin: 0;
+}
+.app-modal-panel .modal-header h2 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-weight-semibold);
 }
 </style>

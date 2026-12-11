@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import { t } from '../i18n'
 import { UiButton } from './ui'
+
 defineProps<{
   modelValue: 'library' | 'inbox' | 'connections'
   inboxCount: number
@@ -9,39 +9,9 @@ defineProps<{
   disabled?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: 'library' | 'inbox' | 'connections'] }>()
-const navigation = ref<HTMLElement>(),
-  indicator = ref<HTMLElement>()
-let observer: ResizeObserver | undefined
-function position() {
-  const nav = navigation.value,
-    background = indicator.value
-  const active = nav?.querySelector<HTMLElement>('button[aria-pressed="true"]')
-  if (!nav || !background || !active?.offsetWidth) return
-  const first = !background.hasAttribute('data-visible')
-  if (first) background.style.transition = 'none'
-  background.style.transform = `translateX(${active.offsetLeft}px)`
-  background.style.width = `${active.offsetWidth}px`
-  background.style.height = `${active.offsetHeight}px`
-  background.setAttribute('data-visible', '')
-  if (first) {
-    void background.offsetHeight
-    background.style.transition = ''
-  }
-}
-onMounted(() => {
-  observer = new ResizeObserver(position)
-  if (navigation.value) {
-    observer.observe(navigation.value)
-    navigation.value.querySelectorAll('button').forEach((button) => observer!.observe(button))
-  }
-  position()
-})
-onUpdated(position)
-onBeforeUnmount(() => observer?.disconnect())
 </script>
 <template>
-  <nav ref="navigation" class="material-sections" :aria-label="t('材料工作区')">
-    <span ref="indicator" class="material-section-indicator" aria-hidden="true" />
+  <nav class="material-sections" :aria-label="t('材料工作区')">
     <UiButton
       variant="ghost"
       :aria-pressed="modelValue === 'library'"
@@ -69,44 +39,50 @@ onBeforeUnmount(() => observer?.disconnect())
 </template>
 <style scoped>
 .material-sections {
-  position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   width: fit-content;
   max-width: 100%;
-  gap: 0.25rem;
-  margin-bottom: 1.5rem;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  margin-bottom: 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
 }
-.material-sections > button {
-  position: relative;
-  z-index: 1;
+.material-sections > :deep(button.ui-button) {
+  min-height: 1.875rem;
+  padding-inline: 0.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-}
-.material-sections > button[aria-pressed='true'] {
-  color: var(--app-nav-ink);
-}
-.material-section-indicator {
-  position: absolute;
-  left: 0;
-  top: 0;
-  background: var(--app-selected);
-  border-radius: var(--app-radius);
-  pointer-events: none;
-  visibility: hidden;
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-meta);
   transition:
-    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    width 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
 }
-.material-section-indicator[data-visible] {
-  visibility: visible;
+.material-sections > :deep(button.ui-button:hover:not([aria-pressed='true'])) {
+  background: var(--app-fill-hover);
+  color: var(--ui-text);
+}
+.material-sections > :deep(button.ui-button[aria-pressed='true']) {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  box-shadow: var(--shadow-card);
 }
 .material-section-count {
-  font-size: var(--font-size-meta);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  padding: 0 0.3rem;
+  border-radius: var(--radius-xs);
+  background: var(--app-selected);
+  color: var(--green);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
-}
-@media (prefers-reduced-motion: reduce) {
-  .material-section-indicator {
-    transition: none;
-  }
 }
 </style>

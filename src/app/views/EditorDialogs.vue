@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
 import { UiInput, UiTextarea, UiCheckbox, UiButton } from '../../components/ui'
 import URadioGroup from '@nuxt/ui/components/RadioGroup.vue'
 import { t } from '../../i18n'
@@ -9,6 +10,8 @@ import { studySettings } from '../../core/study-settings'
 import ImportNotes from '../../components/ImportNotes.vue'
 import { colors } from '../../core/model'
 import { useApplication } from '../context'
+
+const noteEditor = useTemplateRef<InstanceType<typeof NoteEditor>>('noteEditor')
 const {
   workspace,
   library,
@@ -159,10 +162,12 @@ const {
     :error="notice?.error ? t(notice.text) : undefined"
     v-if="modal === 'card'"
     wide
+    prevent-outside-close
     :title="editingId ? t('编辑卡片') : t('添加卡片')"
     :busy="busy"
-    @close="modal = null"
+    @close="noteEditor ? noteEditor.requestClose('close-button') : (modal = null)"
     ><NoteEditor
+      ref="noteEditor"
       :library="library"
       :note="editingNote"
       :initial="sourceDraft"
@@ -199,10 +204,15 @@ const {
     @close="modal = null"
     ><p class="confirmation-text">{{ t(confirmation.message) }}</p>
     <div class="form-actions">
-      <UiButton variant="secondary" type="submit" :disabled="busy" @click="modal = null">
+      <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
         {{ t('取消') }}</UiButton
-      ><UiButton variant="danger" type="submit" :disabled="busy" @click="confirmAction">
-        {{ t('确认删除') }}
+      ><UiButton
+        :variant="confirmation.confirmVariant ?? 'danger'"
+        type="submit"
+        :disabled="busy"
+        @click="confirmAction"
+      >
+        {{ t(confirmation.confirmLabel ?? '确认删除') }}
       </UiButton>
     </div></AppModal
   >

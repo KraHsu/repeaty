@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { Terminal } from '@lucide/vue'
 import { SettingField, SettingGroup, UiButton, UiNotice } from '../components/ui'
 import { t } from '../i18n'
+import { useOptionalLogs } from '../logs'
+import { useOptionalNotifications } from '../notifications'
 import { createExportFile } from './exports'
 import {
   experienceStatus,
@@ -18,8 +21,12 @@ import {
   type DesktopRelease,
 } from './experience'
 
+const logs = useOptionalLogs()
+const notifications = useOptionalNotifications()
 const status = shallowRef<DesktopExperienceStatus>()
 const release = shallowRef<DesktopRelease | null>()
+const reportData = shallowRef<Record<string, unknown> | null>(null)
+const reportLogId = shallowRef<number | null>(null)
 const busy = ref(''),
   error = ref(''),
   feedback = ref(''),
@@ -80,8 +87,22 @@ async function cancel() {
 const inspect = () =>
   run('diagnostics', async () => {
     const next = await diagnosticReport()
-    if (alive) report.value = JSON.stringify(next, null, 2)
+    if (alive) {
+      reportData.value = next
+      report.value = JSON.stringify(next, null, 2)
+      reportLogId.value =
+        logs?.appendLog({
+          level: 'info',
+          channel: 'diagnostics',
+          summary: '诊断信息已生成并记录到输出日志。',
+          raw: report.value,
+        }) ?? null
+    }
   })
+function openReportLog() {
+  if (reportLogId.value !== null) logs?.openLogPanel({ entryId: reportLogId.value })
+  else logs?.openLogPanel({ channel: 'diagnostics' })
+}
 const copy = () =>
   run('copy', async () => {
     try {
@@ -126,12 +147,28 @@ onMounted(async () => {
     /* A progress listener failure does not bypass download verification. */
   }
 })
+watch(error, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'error', 'system', {
+      title: '桌面设置异常',
+      presentation: 'toast',
+    })
+  }
+})
+watch(feedback, (value) => {
+  if (value && notifications) {
+    notifications.notify(value, 'info', 'system', {
+      title: '操作提示',
+      skipLog: true,
+    })
+  }
+})
 </script>
 
 <template>
   <div class="desktop-experience" :aria-busy="!!busy">
-    <UiNotice v-if="error" tone="error">{{ t(error) }}</UiNotice>
-    <p v-if="feedback" role="status">{{ t(feedback) }}</p>
+    <UiNotice v-if="!notifications && error" tone="error">{{ t(error) }}</UiNotice>
+    <p v-if="!notifications && feedback" role="status">{{ t(feedback) }}</p>
     <SettingGroup :title="t('启动与后台')" :description="t('这些设置仅保存在当前设备。')">
       <UiNotice v-if="status?.configurationError" tone="warning">{{
         t('桌面设置读取失败，已使用安全默认值；保存新设置前不会覆盖原文件。')
@@ -242,20 +279,37 @@ onMounted(async () => {
           >{{ t('反馈问题') }}</a
         >
       </div>
-      <template v-if="report"
-        ><SettingField
+      <template v-if="report">
+        <dl v-if="reportData" class="desktop-diagnostics-summary">
+          <div v-if="reportData.version" class="desktop-diagnostic-row">
+            <dt>{{ t('版本') }}</dt>
+            <dd>{{ String(reportData.version) }}</dd>
+          </div>
+          <div v-if="reportData.platform" class="desktop-diagnostic-row">
+            <dt>{{ t('系统') }}</dt>
+            <dd>
+              {{ String(reportData.platform)
+              }}{{ reportData.architecture ? ` · ${String(reportData.architecture)}` : '' }}
+            </dd>
+          </div>
+        </dl>
+        <SettingField
           type="textarea"
-          :label="t('诊断信息')"
+          :label="t('原始诊断 JSON')"
           :model-value="report"
           :readonly="true"
           :monospace="true"
-          :rows="10"
+          :rows="8"
         />
         <div class="desktop-actions">
           <UiButton :disabled="!!busy" @click="copy">{{ t('复制') }}</UiButton
-          ><UiButton :disabled="!!busy" @click="exportReport">{{ t('导出诊断信息') }}</UiButton>
-        </div></template
-      >
+          ><UiButton :disabled="!!busy" @click="exportReport">{{ t('导出诊断信息') }}</UiButton
+          ><UiButton v-if="logs" variant="ghost" @click="openReportLog">
+            <Terminal :size="15" aria-hidden="true" />
+            {{ t('在日志面板查看') }}
+          </UiButton>
+        </div>
+      </template>
     </SettingGroup>
   </div>
 </template>
@@ -289,6 +343,25 @@ onMounted(async () => {
   overflow: auto;
   font-family: var(--font-body);
   font-size: var(--font-size-body);
+}
+.desktop-diagnostics-summary {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+.desktop-diagnostic-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  font-size: var(--font-size-meta);
+}
+.desktop-diagnostic-row dt {
+  color: var(--ui-text-muted);
+}
+.desktop-diagnostic-row dd {
+  margin: 0;
+  color: var(--ui-text);
+  font-family: var(--font-mono);
 }
 summary {
   cursor: pointer;

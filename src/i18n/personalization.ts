@@ -3,8 +3,8 @@ export const personalizationMessages = {
   全部: 'All',
   阅读: 'Reading',
   复制: 'Copy',
-  '在设置中调整快捷键、鼠标手势、菜单、阅读字体和配色。选区查询可在插件页面安装。':
-    'Customize shortcuts, mouse gestures, menus, reading fonts and colors in Settings. Install Selection lookup from Plugins.',
+  '在设置中调整快捷键、菜单、阅读字体和配色。选区查询可在插件页面安装。':
+    'Customize shortcuts, menus, reading fonts and colors in Settings. Install Selection lookup from Plugins.',
   打开设置: 'Open settings',
   菜单与工具栏: 'Menus and toolbars',
   操作: 'Controls',
@@ -23,7 +23,6 @@ export const personalizationMessages = {
   复制选中文字: 'Copy selected text',
   切换阅读预览: 'Toggle reading preview',
   '无法复制，请使用系统的复制操作。': 'Could not copy. Use the system copy action.',
-  快捷键与鼠标手势: 'Shortcuts and mouse gestures',
   语言与翻译: 'Language and translations',
   语言: 'Language',
   '未翻译的条目使用英文。可导出语言包补充译文，再导入到当前学习库；不会翻译或修改学习内容。':

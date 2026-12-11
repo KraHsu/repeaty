@@ -1,5 +1,6 @@
 import { t } from '../i18n'
 import { computed } from 'vue'
+import { semanticizeNotification } from '../semantic-errors'
 import type {
   SourceInput,
   SourceDetailsUpdate,
@@ -51,7 +52,9 @@ export function useSourceActions({
       canUndoReading: workspace.canUndoReading.value,
       readingUndoId: workspace.readingUndo.value?.id,
       saveReading,
-      actionError: notice.value?.error ? t(notice.value.text) : undefined,
+      actionError: notice.value?.error
+        ? t(semanticizeNotification(notice.value.text, { level: 'error' }).text)
+        : undefined,
       readProperties: (id: string) => workspace.readSourceProperties(id, ownerScope),
       workbench: {
         setPriority: (kind, id, value) =>
@@ -72,22 +75,24 @@ export function useSourceActions({
     }
   })
   async function saveSource(input: SourceInput, scope: string) {
-    return run(() => workspace.saveSource(input, scope), '材料已保存')
+    return run(() => workspace.saveSource(input, scope), '材料已保存', { presentation: 'toast' })
   }
   async function editSourceDetails(update: SourceDetailsUpdate) {
-    return run(() => workspace.editSourceDetails(update), '材料信息已保存')
+    return run(() => workspace.editSourceDetails(update), '材料信息已保存', {
+      presentation: 'toast',
+    })
   }
   async function saveSourceExcerpt(input: SaveSourceExcerptInput) {
-    return run(() => workspace.saveSourceExcerpt(input), '摘录已保存')
+    return run(() => workspace.saveSourceExcerpt(input), '摘录已保存', { presentation: 'toast' })
   }
   async function deleteSource(id: string, scope: string) {
-    return run(() => workspace.deleteSource(id, scope), '材料已删除')
+    return run(() => workspace.deleteSource(id, scope), '材料已删除', { presentation: 'toast' })
   }
   async function arrangeSource(update: SourceQueueUpdate) {
-    return run(() => workspace.arrangeSource(update), '阅读安排已保存')
+    return run(() => workspace.arrangeSource(update), '阅读安排已保存', { presentation: 'toast' })
   }
   async function arrangeSources(update: SourceBatchUpdate) {
-    return run(() => workspace.arrangeSources(update), '阅读安排已保存')
+    return run(() => workspace.arrangeSources(update), '阅读安排已保存', { presentation: 'toast' })
   }
   async function undoReading() {
     return run(() => workspace.undoReadingArrangement(workspace.scope.value), '阅读安排已撤销')

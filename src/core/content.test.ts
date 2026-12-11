@@ -91,6 +91,23 @@ describe('Markdown and math rendering', () => {
       ),
     ).toContain('<strong>中文：</strong> 中文中文')
   })
+  it('renders bold, italic, and strikethrough after Chinese commas and inside CJK punctuation', () => {
+    expect(renderMarkdown('，**123**')).toContain('，<strong>123</strong>')
+    expect(renderMarkdown('**甲**，**123**')).toContain('<strong>甲</strong>，<strong>123</strong>')
+    expect(renderMarkdown('**甲**、**乙**、**丙**')).toContain(
+      '<strong>甲</strong>、<strong>乙</strong>、<strong>丙</strong>',
+    )
+    expect(renderMarkdown('**中文：**，**123**')).toContain(
+      '<strong>中文：</strong>，<strong>123</strong>',
+    )
+    expect(renderMarkdown('测试，**123**测试')).toContain('测试，<strong>123</strong>测试')
+    expect(renderMarkdown('测试**“123”**测试')).toContain('测试<strong>“123”</strong>测试')
+    expect(renderMarkdown('测试，**（123）**测试')).toContain('测试，<strong>（123）</strong>测试')
+    expect(renderMarkdown('测试，**123%**测试')).toContain('测试，<strong>123%</strong>')
+    expect(renderMarkdown('*甲*，*123*')).toContain('<em>甲</em>，<em>123</em>')
+    expect(renderMarkdown('测试~~“123”~~测试')).toContain('测试<s>“123”</s>测试')
+    expect(renderMarkdown('~~甲~~，~~123~~')).toContain('<s>甲</s>，<s>123</s>')
+  })
   it('highlights explicit fence languages and aliases, safely falling back for unknown or oversized code', () => {
     expect(renderMarkdown('```python\ndef answer():\n    return 42\n```')).toContain('hljs-keyword')
     expect(renderMarkdown('```js\nconst answer = "<script>";\n```')).toContain('hljs-keyword')

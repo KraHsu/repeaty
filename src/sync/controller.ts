@@ -1,5 +1,6 @@
 import { computed, shallowRef } from 'vue'
 import { z } from 'zod'
+import { t } from '../i18n'
 import type { Library } from '../core/model'
 import type { RetiredNote } from '../desktop/retirement'
 import {
@@ -53,6 +54,7 @@ export const emptySyncUiState = (): SyncUiState => ({
   pending: 0,
   conflicts: [],
   preview: null,
+  diagnostics: null,
   message: null,
   error: null,
   blockedReason: null,
@@ -744,20 +746,29 @@ export function createSyncController(
             errors: z.array(z.string()).max(100),
           })
           .parse(await call('diagnostics'))
+        const issues = report.errors.map(syncErrorMessage)
+        const payload = {
+          protocol: report.protocol,
+          mode: report.mode,
+          enabled: report.enabled,
+          paused: report.paused,
+          relayConfigured: report.relayConfigured,
+          hasAccessToken: report.hasAccessToken,
+          issues,
+        }
         update({
-          message: JSON.stringify(
-            {
-              protocol: report.protocol,
-              mode: report.mode,
-              enabled: report.enabled,
-              paused: report.paused,
-              relayConfigured: report.relayConfigured,
-              hasAccessToken: report.hasAccessToken,
-              issues: report.errors.map(syncErrorMessage),
-            },
-            null,
-            2,
-          ),
+          diagnostics: {
+            ...payload,
+            rawJson: JSON.stringify(payload, null, 2),
+          },
+          message: issues.length
+            ? t('同步诊断完成：协议 v{protocol}，记录了 {count} 项近期问题。', {
+                protocol: report.protocol,
+                count: issues.length,
+              })
+            : t('同步诊断完成：协议 v{protocol}，当前未发现错误。', {
+                protocol: report.protocol,
+              }),
         })
         break
       }

@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPinia, disposePinia } from 'pinia'
 import { createApp, nextTick, shallowRef } from 'vue'
 import SyncSettings from './SyncSettings.vue'
 import { setLocale } from '../i18n'
+import { useLogs } from '../logs'
+import { useNotifications } from '../notifications'
 import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncUiState } from '../sync/ui'
 
 let unmount: (() => void) | undefined
@@ -338,4 +341,87 @@ it('uses the registered English catalog for sync controls and guidance', async (
   expect(host.textContent).toContain('Save relay settings')
   expect(host.textContent).toContain('Test relay connection')
   expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+})
+
+it('renders a semantic diagnostics summary and sends status notices as floating popups', async () => {
+  const pinia = createPinia()
+  const logs = useLogs(pinia)
+  const notifications = useNotifications(pinia)
+  const rawJson = JSON.stringify(
+    {
+      protocol: 2,
+      mode: 'public-relay',
+      enabled: true,
+      paused: false,
+      relayConfigured: true,
+      hasAccessToken: true,
+      issues: ['中继请求过于频繁，请稍后重试。'],
+    },
+    null,
+    2,
+  )
+  const state = shallowRef(initial())
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp(SyncSettings).use(pinia)
+  app.provide(syncUiKey, {
+    state,
+    run: async (action) => {
+      if (action.type === 'check') {
+        state.value = {
+          ...state.value,
+          message: '中继连接正常，协议兼容。',
+        }
+      } else if (action.type === 'diagnostics') {
+        state.value = {
+          ...state.value,
+          message: '同步诊断完成：协议 v2，记录了 1 项近期问题。',
+          diagnostics: {
+            protocol: 2,
+            mode: 'public-relay',
+            enabled: true,
+            paused: false,
+            relayConfigured: true,
+            hasAccessToken: true,
+            issues: ['中继请求过于频繁，请稍后重试。'],
+            rawJson,
+          },
+        }
+      }
+    },
+  })
+  app.mount(host)
+  unmount = () => {
+    app.unmount()
+    disposePinia(pinia)
+  }
+  await nextTick()
+
+  await click('配置中继或添加设备')
+  await click('测试中继连接')
+  await nextTick()
+  // Status notice goes to the floating popup center rather than an inline banner at top of settings.
+  expect(host.textContent).not.toContain('中继连接正常，协议兼容。')
+  expect(
+    notifications.notifications.value.some((entry) =>
+      String(entry.text).includes('中继连接正常，协议兼容。'),
+    ),
+  ).toBe(true)
+
+  await click('查看同步诊断')
+  await nextTick()
+  expect(
+    notifications.notifications.value.some((entry) =>
+      String(entry.text).includes('同步诊断完成：协议 v2'),
+    ),
+  ).toBe(true)
+  expect(host.textContent).toContain('公网中继')
+  expect(host.textContent).not.toContain('"relayConfigured"')
+  expect(logs.entries.value).toHaveLength(1)
+  expect(logs.entries.value[0]!.channel).toBe('sync')
+  expect(logs.entries.value[0]!.raw).toContain('"relayConfigured": true')
+
+  await click('在日志面板查看')
+  expect(logs.open.value).toBe(true)
+  expect(logs.selectedId.value).toBe(logs.entries.value[0]!.id)
 })

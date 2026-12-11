@@ -203,21 +203,17 @@ it('does not report failed persistence as saved and ignores old-scope completion
 it('normalizes malformed imported settings and applies independent instance state', async () => {
   expect(
     normalizeInputPreferences({
-      gestures: {
-        enabled: 'true',
-        threshold: NaN,
-        width: 500,
-        color: 'url(x)',
-        bindings: { LL: 'x', LR: 'plugin:ok:run' },
+      shortcuts: {
+        'app.add': ['k', 'K'],
+        bad: ['NotAKey'],
+        __proto__: ['A'],
       },
+      // Legacy mouse gesture fields in older saved settings are safely ignored.
+      gestures: { enabled: true },
     }),
-  ).toMatchObject({
-    gestures: {
-      enabled: false,
-      threshold: 18,
-      width: 12,
-      color: '#6fa880',
-      bindings: { LR: 'plugin:ok:run' },
+  ).toEqual({
+    shortcuts: {
+      'app.add': ['K'],
     },
   })
   const a = setup().controller,

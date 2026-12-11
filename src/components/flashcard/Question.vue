@@ -10,6 +10,7 @@ onMounted(() => {
 </script>
 <template>
   <div
+    v-if="card.front.trim()"
     class="card-question"
     :class="{ 'long-content': card.front.length > 300 }"
     role="heading"

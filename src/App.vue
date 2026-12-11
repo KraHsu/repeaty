@@ -17,6 +17,7 @@ import NetworkConsentDialog from './app/views/NetworkConsentDialog.vue'
 import { t, locale, connectSystemLanguage } from './i18n'
 import { Database, Repeat2 } from '@lucide/vue'
 import NotificationCenter from './components/NotificationCenter.vue'
+import LogPanel from './components/logs/LogPanel.vue'
 import PluginViewBoundary from './components/PluginViewBoundary.vue'
 import {
   PlatformSettings,
@@ -29,8 +30,12 @@ import { createApplication } from './app/createApplication'
 import { provideApplication } from './app/context'
 import { PracticeHistoryPanel, SettingsPage } from './app/view-components'
 import { SIDEBAR_MIN_WIDTH, useSidebarLayout } from './app/useSidebarLayout'
+import { useLogPanelLayout } from './composables/useLogPanelLayout'
+import { useLogs } from './logs'
 import { useColorTheme } from './app/useColorTheme'
+import { useAutoHideScrollbars } from './composables/useAutoHideScrollbars'
 useColorTheme()
+useAutoHideScrollbars()
 onScopeDispose(connectSystemLanguage())
 const componentLocales = {
   en,
@@ -78,6 +83,18 @@ const {
   resizeWithKeyboard,
   resetWidth,
 } = useSidebarLayout({ desktop: !!DesktopTitlebar, scope: workspace.scope, ready })
+const { open: logPanelOpen } = useLogs()
+const {
+  height: logPanelHeight,
+  maxHeight: logPanelMaxHeight,
+  resizing: logPanelResizing,
+  startResize: startLogResize,
+  moveResize: moveLogResize,
+  endResize: endLogResize,
+  cancelResize: cancelLogResize,
+  resizeWithKeyboard: resizeLogWithKeyboard,
+  resetHeight: resetLogHeight,
+} = useLogPanelLayout({ scope: workspace.scope, ready })
 const settingsTarget = ref<string>()
 const settingsCategory = ref<string>()
 const detailsTarget = ref<string>()
@@ -117,8 +134,12 @@ watch(workspace.scope, () => {
         'desktop-window': DesktopTitlebar,
         'sidebar-collapsed': sidebarCollapsed,
         'sidebar-resizing': sidebarResizing,
+        'log-panel-open': logPanelOpen,
       }"
-      :style="{ '--sidebar-width': `${sidebarWidth}px` }"
+      :style="{
+        '--sidebar-width': `${sidebarWidth}px`,
+        '--log-panel-offset': logPanelOpen ? `${logPanelHeight}px` : '0px',
+      }"
     >
       <component v-if="DesktopTitlebar" :is="DesktopTitlebar" />
       <AppSidebar
@@ -145,7 +166,8 @@ watch(workspace.scope, () => {
         @dblclick="resetWidth"
       />
       <main class="main-content" tabindex="-1">
-        <AppHeader /><NotificationCenter />
+        <AppHeader />
+        <NotificationCenter teleport :bottom-offset="logPanelOpen ? logPanelHeight : 0" />
         <component
           :is="WorkspaceNotice"
           v-if="WorkspaceNotice"
@@ -211,6 +233,17 @@ watch(workspace.scope, () => {
         <SourceView v-else-if="tab === 'sources'" @settings="configureSettings" />
         <BackupPage v-else />
       </main>
+      <LogPanel
+        :height="logPanelHeight"
+        :max-height="logPanelMaxHeight"
+        :resizing="logPanelResizing"
+        @start-resize="startLogResize"
+        @move-resize="moveLogResize"
+        @end-resize="endLogResize"
+        @cancel-resize="cancelLogResize"
+        @resize-with-keyboard="resizeLogWithKeyboard"
+        @reset-height="resetLogHeight"
+      />
       <EditorDialogs /><BackupDialogs /><StudyDialogs /><AutomationDialog /><NetworkConsentDialog />
     </div>
   </UApp>

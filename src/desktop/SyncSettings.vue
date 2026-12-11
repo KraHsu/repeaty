@@ -2,11 +2,16 @@
 import { computed, inject, onUnmounted, shallowRef, watch } from 'vue'
 import { locale, t } from '../i18n'
 import { SettingField, SettingGroup, UiButton, UiCollapsible, UiNotice } from '../components/ui'
-import { ChevronDown } from '@lucide/vue'
+import { ChevronDown, Terminal } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
 import { isValidRelayUrl, syncUiKey, type SyncAction } from '../sync/ui'
+import { useOptionalLogs } from '../logs'
+import { useOptionalNotifications } from '../notifications'
 
 const controller = inject(syncUiKey, undefined)
+const logs = useOptionalLogs()
+const notifications = useOptionalNotifications()
+const lastDiagnosticsLogId = shallowRef<number | null>(null)
 const state = computed(() => controller?.state.value)
 const pendingAction = shallowRef<SyncAction['type'] | null>(null)
 const setupOpen = shallowRef(!state.value?.groupId || !state.value?.relayUrl)
@@ -120,6 +125,60 @@ watch(
   },
 )
 
+watch(
+  () => state.value?.message,
+  (message) => {
+    if (message && notifications) {
+      notifications.notify(message, 'info', 'sync', {
+        title: '同步提示',
+        skipLog: true,
+      })
+    }
+  },
+)
+
+watch(
+  () => localError.value || state.value?.error,
+  (errorMessage) => {
+    if (errorMessage && notifications) {
+      notifications.notify(errorMessage, 'error', 'sync', {
+        title: '学习库同步异常',
+        presentation: 'toast',
+      })
+    }
+  },
+)
+
+watch(
+  () => state.value?.diagnostics,
+  (report) => {
+    if (!report) {
+      lastDiagnosticsLogId.value = null
+      return
+    }
+    lastDiagnosticsLogId.value =
+      logs?.appendLog({
+        level: report.issues.length ? 'warning' : 'info',
+        channel: 'sync',
+        summary: report.issues.length
+          ? t('同步诊断完成：协议 v{protocol}，记录了 {count} 项近期问题。', {
+              protocol: report.protocol,
+              count: report.issues.length,
+            })
+          : t('同步诊断完成：协议 v{protocol}，当前未发现错误。', {
+              protocol: report.protocol,
+            }),
+        raw: report.rawJson,
+      }) ?? null
+  },
+)
+
+function openDiagnosticsLog() {
+  if (lastDiagnosticsLogId.value !== null)
+    logs?.openLogPanel({ entryId: lastDiagnosticsLogId.value })
+  else logs?.openLogPanel({ channel: 'sync' })
+}
+
 onUnmounted(() => {
   alive = false
   generation++
@@ -141,7 +200,18 @@ async function run(action: SyncAction): Promise<boolean> {
   else pendingAction.value = action.type
   localError.value = ''
   try {
+    const previousMessage = controller.state.value.message
     await controller.run(action)
+    if (alive && current === generation && notifications) {
+      const nextMessage = controller.state.value.message
+      // Re-notify when repeating the same check produces the same status text.
+      if (nextMessage && nextMessage === previousMessage) {
+        notifications.notify(nextMessage, 'info', 'sync', {
+          title: '同步提示',
+          skipLog: true,
+        })
+      }
+    }
     return alive && current === generation && controller.state.value.phase !== 'error'
   } catch {
     // Transport exceptions may contain tokens or invitation keys. Only render safe copy.
@@ -226,7 +296,10 @@ async function copyInvite() {
   localError.value = ''
   try {
     await navigator.clipboard.writeText(value)
-    if (alive && current === generation && state.value?.invite === value) copied.value = true
+    if (alive && current === generation && state.value?.invite === value) {
+      copied.value = true
+      notifications?.notify('邀请已复制。', 'info', 'sync', { title: '已复制', skipLog: true })
+    }
   } catch {
     if (alive && current === generation) localError.value = '无法复制邀请，请显示后手动复制。'
   }
@@ -317,10 +390,12 @@ function fieldLabel(field: string) {
 
 <template>
   <div class="sync-settings" :aria-busy="busy" :aria-label="t('设备同步')">
-    <UiNotice v-if="localError || state?.error" tone="error">{{
+    <UiNotice v-if="!notifications && (localError || state?.error)" tone="error">{{
       t(localError || state?.error || '')
     }}</UiNotice>
-    <p v-if="state?.message" class="sync-message" role="status">{{ t(state.message) }}</p>
+    <UiNotice v-if="!notifications && state?.message" tone="info" role="status">{{
+      t(state.message)
+    }}</UiNotice>
 
     <SettingGroup
       :title="t('公网中继同步')"
@@ -573,9 +648,60 @@ function fieldLabel(field: string) {
         t('查看协议版本、中继配置状态和错误分类。诊断不包含正文、中继地址、密钥或访问令牌。')
       "
     >
-      <UiButton :disabled="unavailable" @click="run({ type: 'diagnostics' })">{{
-        t('查看同步诊断')
-      }}</UiButton>
+      <div class="sync-actions">
+        <UiButton :disabled="unavailable" @click="run({ type: 'diagnostics' })">{{
+          t('查看同步诊断')
+        }}</UiButton>
+        <UiButton v-if="logs && state?.diagnostics" variant="ghost" @click="openDiagnosticsLog">
+          <Terminal :size="15" aria-hidden="true" />
+          {{ t('在日志面板查看') }}
+        </UiButton>
+      </div>
+      <div v-if="state?.diagnostics" class="sync-diagnostics-summary">
+        <dl class="sync-facts">
+          <div class="sync-fact-row">
+            <dt class="sync-fact-label">{{ t('协议版本') }}</dt>
+            <dd class="sync-fact-value">v{{ state.diagnostics.protocol }}</dd>
+          </div>
+          <div class="sync-fact-row">
+            <dt class="sync-fact-label">{{ t('同步模式') }}</dt>
+            <dd>{{ t('公网中继') }}</dd>
+          </div>
+          <div class="sync-fact-row">
+            <dt class="sync-fact-label">{{ t('状态') }}</dt>
+            <dd>
+              {{
+                t(
+                  !state.diagnostics.enabled
+                    ? '未启用'
+                    : state.diagnostics.paused
+                      ? '已暂停'
+                      : '运行中',
+                )
+              }}
+            </dd>
+          </div>
+          <div class="sync-fact-row">
+            <dt class="sync-fact-label">{{ t('中继配置') }}</dt>
+            <dd>{{ t(state.diagnostics.relayConfigured ? '已配置' : '未配置') }}</dd>
+          </div>
+          <div class="sync-fact-row">
+            <dt class="sync-fact-label">{{ t('访问令牌') }}</dt>
+            <dd>{{ t(state.diagnostics.hasAccessToken ? '已配置' : '未配置') }}</dd>
+          </div>
+          <div class="sync-fact-row">
+            <dt class="sync-fact-label">{{ t('近期问题') }}</dt>
+            <dd>
+              <ul v-if="state.diagnostics.issues.length" class="sync-issues-list">
+                <li v-for="(issue, index) in state.diagnostics.issues" :key="index">
+                  {{ t(issue) }}
+                </li>
+              </ul>
+              <span v-else>{{ t('无异常') }}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
     </SettingGroup>
 
     <AppModal v-if="leaving" :title="t('退出同步组')" :busy="busy" @close="leaving = false">
@@ -685,6 +811,15 @@ function fieldLabel(field: string) {
 .sync-facts {
   display: grid;
   gap: 0.75rem;
+}
+.sync-diagnostics-summary {
+  padding-top: 0.5rem;
+}
+.sync-issues-list {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 0.25rem;
 }
 .sync-fact-row {
   display: grid;

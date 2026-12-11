@@ -76,8 +76,10 @@
   font-family: var(--font-mono);
 }
 .workspace-identity h2 {
-  margin: 0.2rem 0;
+  margin: 0.15rem 0 0.25rem;
+  font-family: var(--font-heading);
   font-size: var(--font-size-section);
+  font-weight: var(--font-weight-semibold);
   overflow-wrap: anywhere;
 }
 .workspace-active > .ui-button,
@@ -85,7 +87,7 @@
   flex-shrink: 0;
 }
 .workspace-review-heading {
-  padding: 1.5rem;
+  padding: 1.25rem 1.5rem;
   flex-wrap: wrap;
 }
 .workspace-review-title {
@@ -94,7 +96,9 @@
 }
 .workspace-review h2,
 .workspace-welcome h2 {
+  font-family: var(--font-heading);
   font-size: var(--font-size-section);
+  font-weight: var(--font-weight-semibold);
   margin: 0;
 }
 .workspace-review-heading .form-note {
@@ -147,11 +151,45 @@
 }
 .workspace-file-search > .form-note {
   margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-file-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.125rem;
+  margin: 0 0.5rem 0.625rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
+}
+.workspace-file-scope > :deep(button.ui-button) {
+  justify-content: center;
+  min-height: 1.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
+  transition:
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
+}
+.workspace-file-scope > :deep(button.ui-button.selected) {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  box-shadow: var(--shadow-card);
+}
+.workspace-scope-count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .workspace-files > :deep([data-slot='root']) {
   display: flex;
   width: calc(100% - 1rem);
-  margin: 0 0.5rem 1rem;
+  margin: 0 0.5rem 0.75rem;
 }
 .workspace-file-list {
   max-height: 26rem;
@@ -211,35 +249,43 @@
   padding: 1.5rem 1.5rem 1rem;
 }
 .workspace-document-heading h3 {
-  margin: 0 0 0.35rem;
-  font-size: var(--font-size-body);
+  margin: 0 0 0.25rem;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-headline);
   font-weight: var(--font-weight-semibold);
   overflow-wrap: anywhere;
 }
 .workspace-document-status {
   flex-shrink: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-xs);
-  padding: 0.15rem 0.45rem;
+  background: var(--app-panel-mid);
+  padding: 0.15rem 0.5rem;
 }
 .workspace-document-toolbar {
   gap: 0.75rem;
   flex-wrap: wrap;
   padding: 0 1.5rem 1rem;
-  border-bottom: 1px solid var(--app-soft-line);
+  border-bottom: 1px solid var(--ui-border-muted);
 }
 .workspace-versions {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--ui-bg-muted);
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
 }
 .workspace-versions > .ui-button {
   min-height: var(--ui-control-height);
-  font-size: var(--font-size-meta);
+  font-size: var(--font-size-caption);
+  border: 0;
   border-radius: var(--radius-sm);
+  color: var(--ui-text-muted);
+  transition:
+    background-color var(--motion-base) ease-out,
+    color var(--motion-base) ease-out;
 }
 @media (pointer: fine) {
   .workspace-versions > .ui-button {
@@ -248,9 +294,23 @@
 }
 .workspace-versions > .selected {
   background: var(--ui-bg);
-  color: var(--app-nav-ink);
-  border: 1px solid var(--ui-border);
-  box-shadow: none;
+  color: var(--ui-text);
+  box-shadow: var(--shadow-card);
+}
+.workspace-diff-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+.diff-add-count {
+  color: var(--ui-success);
+}
+.diff-remove-count {
+  color: var(--ui-error);
 }
 .workspace-document-body {
   padding: 1.25rem 1.5rem 1.5rem;
@@ -269,20 +329,75 @@
   font-size: var(--font-size-meta);
   line-height: var(--line-height-ui);
 }
-.workspace-raw {
+.workspace-raw,
+.workspace-diff {
   min-height: 12rem;
   max-height: 27rem;
   overflow: auto;
   overscroll-behavior: contain;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-code-bg);
   font-family: var(--font-mono);
   font-size: var(--font-size-meta);
   line-height: var(--line-height-reading);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
   text-align: left;
   margin: 0;
   min-width: 0;
   tab-size: 2;
+}
+.workspace-raw {
+  padding: 0.875rem 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workspace-diff-empty {
+  margin: 0;
+  padding: 1.5rem 1rem;
+  font-family: var(--font-ui);
+  color: var(--ui-text-muted);
+  text-align: center;
+}
+.workspace-diff-lines {
+  display: grid;
+  padding: 0.375rem 0;
+}
+.workspace-diff-line {
+  display: grid;
+  grid-template-columns: 2.75rem 2.75rem 1.25rem minmax(0, 1fr);
+  align-items: baseline;
+  padding: 0.05rem 0.75rem 0.05rem 0.25rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workspace-diff-line.is-add {
+  background: color-mix(in srgb, var(--ui-success) 13%, transparent);
+}
+.workspace-diff-line.is-remove {
+  background: color-mix(in srgb, var(--ui-error) 13%, transparent);
+}
+.workspace-diff-num {
+  padding-right: 0.5rem;
+  text-align: right;
+  color: var(--ui-text-dimmed);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.workspace-diff-sign {
+  text-align: center;
+  font-weight: var(--font-weight-semibold);
+  color: var(--ui-text-muted);
+  user-select: none;
+}
+.workspace-diff-line.is-add .workspace-diff-sign {
+  color: var(--ui-success);
+}
+.workspace-diff-line.is-remove .workspace-diff-sign {
+  color: var(--ui-error);
+}
+.workspace-diff-text {
+  color: var(--ui-text);
 }
 .workspace-empty {
   display: grid;

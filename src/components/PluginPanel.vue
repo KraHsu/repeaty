@@ -495,8 +495,13 @@ async function refreshPlugins() {
           v-model="filter"
           :items="filters"
           :content="false"
+          color="neutral"
           class="plugin-filters"
-          :ui="{ list: 'w-full', trigger: 'flex-1 justify-center' }"
+          :ui="{
+            list: 'w-full plugin-filter-list',
+            indicator: 'plugin-filter-indicator',
+            trigger: 'flex-1 justify-center plugin-filter-trigger',
+          }"
         />
         <div class="plugin-directory-heading">
           <span>{{ t('插件') }}</span
@@ -565,7 +570,7 @@ async function refreshPlugins() {
               </span>
               <UiButton
                 v-if="entry.official && canInstallOfficial(entry.official)"
-                variant="primary"
+                variant="secondary"
                 class="plugin-install-button px-3 text-xs font-medium"
                 :disabled="locked"
                 :busy="installingId === entry.id"
