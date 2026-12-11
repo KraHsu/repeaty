@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { openMobilePageGrid } from './fixtures/settings-flow'
 import {
   sidebarDragFlow,
   sidebarKeyboardFlow,
@@ -37,13 +38,17 @@ test('small web screens keep horizontal navigation instead of the desktop icon r
   await expect(separator).toHaveAttribute('aria-valuenow', '360')
   for (const width of [500, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
+    await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
     await expect(separator).toHaveCount(0)
     await expect(page.locator('.sidebar-toggle')).toHaveCount(0)
     await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-collapsed/)
-    const settings = page.locator('.main-nav').getByRole('button', { name: '设置', exact: true })
-    await expect(settings.locator('.nav-label')).toBeVisible()
-    await expect(page.locator('.sidebar-help .nav-label')).toBeVisible()
+    await expect(page.locator('.mobile-cmdbar')).toBeVisible()
+    const sheetNav = await openMobilePageGrid(page)
+    const settings = sheetNav.getByRole('button', { name: '设置', exact: true })
+    await expect(settings.locator('.mobile-grid-tile__label')).toBeVisible()
+    await expect(sheetNav.locator('.sidebar-help .mobile-grid-tile__label')).toBeVisible()
     await settings.click()
+    await expect(page.locator('#mobile-page-grid-sheet')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }

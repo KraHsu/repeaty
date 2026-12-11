@@ -388,3 +388,52 @@ it.each(['card', 'reading'] as const)(
     }
   },
 )
+
+it('renders accessible compact mixed-session controls and closes cleanly after leaving reading', async () => {
+  setLocale('zh-CN')
+  const onClose = vi.fn()
+  const leaveReading = vi.fn(async () => true)
+  const props = shallowReactive({
+    library: fixture(),
+    now,
+    scope: 'local:mobile-mixed',
+    busy: false,
+    cardsPerReading: 2,
+    leaveReading,
+    undoCard: async () => true,
+    undoReading: async () => true,
+    canUndoReading: false,
+  })
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({
+    render: () =>
+      h(
+        MixedSession,
+        { ...props, onClose },
+        {
+          card: () => h('div', { 'data-test': 'card-slot' }, 'Card'),
+          reading: () => h('div', { 'data-test': 'reading-slot' }, 'Reading'),
+        },
+      ),
+  })
+  app.use(createPinia()).mount(host)
+  await nextTick()
+  try {
+    expect(host.querySelector('.mixed-header h1')?.textContent).toBe('混合学习')
+    expect(host.querySelector('.mixed-header [role=status]')?.textContent).toContain(
+      '已复习 0 次 · 已处理 0 篇',
+    )
+    const closeBtn = [...host.querySelectorAll<HTMLButtonElement>('.mixed-actions button')].find(
+      (button) => button.textContent?.trim() === '结束混合学习',
+    )!
+    expect(closeBtn).toBeDefined()
+    closeBtn.click()
+    await nextTick()
+    await nextTick()
+    expect(onClose).toHaveBeenCalledOnce()
+  } finally {
+    app.unmount()
+    host.remove()
+  }
+})

@@ -5,8 +5,12 @@ import { fixture } from '../../src/core/test-fixtures'
 import type { PluginBundle } from '../../src/plugins/package'
 import { storedLibrary } from './stored-library'
 import {
+  clickMainNav,
+  closeMobilePageGrid,
   confirmPluginAction,
   enableInstalledPlugin,
+  isMobileShell,
+  openMobilePageGrid,
   openPluginManager,
   selectPlugin,
 } from './settings-flow'
@@ -52,6 +56,29 @@ async function headerFrame(page: Page) {
 }
 
 async function containedNavigation(page: Page) {
+  if (await isMobileShell(page)) {
+    const sheetNav = await openMobilePageGrid(page)
+    const entries = await sheetNav.locator('.mobile-grid-tile').evaluateAll((entries) =>
+      entries.map((entry) => {
+        const button = entry.getBoundingClientRect()
+        const navigation = entry.closest('.main-nav')!.getBoundingClientRect()
+        const label = entry.querySelector('.mobile-grid-tile__label')?.getBoundingClientRect()
+        return {
+          name: entry.getAttribute('aria-label') || entry.textContent,
+          buttonFits: button.left >= navigation.left - 1 && button.right <= navigation.right + 1,
+          labelFits:
+            !label?.width || (label.left >= button.left - 1 && label.right <= button.right + 1),
+        }
+      }),
+    )
+    expect(entries.length).toBeGreaterThan(0)
+    for (const entry of entries) {
+      expect(entry.buttonFits, `${entry.name} stays inside the navigation`).toBe(true)
+      expect(entry.labelFits, `${entry.name} stays inside its button`).toBe(true)
+    }
+    await closeMobilePageGrid(page)
+    return
+  }
   const entries = await page.locator('.main-nav .nav-link').evaluateAll((entries) =>
     entries.map((entry) => {
       const button = entry.getBoundingClientRect()
@@ -143,11 +170,14 @@ export async function pluginPagesFlow(page: Page, info: TestInfo, edition: 'web'
     await page.evaluate((value) => {
       document.documentElement.style.fontSize = `${value * 100}%`
     }, scale)
-    await nav(page, '设置').click()
+    if (edition === 'web' && width <= 720) {
+      await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+    }
+    await clickMainNav(page, '设置')
     await expect(page.locator('.app-page-header h1')).toHaveText('设置')
     await expect.poll(async () => (await probe(page)).timers).toBe(0)
     const host = await headerFrame(page)
-    await nav(page, 'Plugin notebook').click()
+    await clickMainNav(page, 'Plugin notebook')
     await expect(page.locator('.app-page-header h1')).toHaveText('Plugin notebook')
     await expect(page.locator('.main-content .page')).toHaveCount(1)
     const plugin = await headerFrame(page)

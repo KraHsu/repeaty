@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { notesAfterSourceRekey } from './source-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
@@ -8,8 +8,15 @@ import type { Library } from '../../src/core/model'
 import { parseArchive } from '../../src/core/archive'
 import { createSourceDeck } from './source-flow'
 import { importReading, moveReading, readingMarkdown } from './reading-flow'
+import {
+  clickSourceReaderAction,
+  exitMobileSourceReader,
+  isMobileSourceReader,
+  openMobileSourceIfList,
+} from './source-controls'
 
 export async function queueView(page: Page, name: '待阅读' | '稍后阅读' | '已归档' | '全部材料') {
+  await exitMobileSourceReader(page)
   await page
     .getByRole('navigation', { name: '阅读队列', exact: true })
     .getByRole('button', { name: new RegExp(`^${name}`) })
@@ -124,7 +131,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   )
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await setResponsiveViewport(page, 390, 844)
-  await page.getByRole('button', { name: '稍后阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '稍后阅读')
   await expect(dialog.getByLabel('下次阅读日期')).toHaveValue(tomorrow)
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await page.screenshot({
@@ -148,7 +155,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Queue B', exact: true })).toBeVisible()
   await page.reload()
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await expect(page.locator('.source-list-title')).toHaveText(['Queue B'])
   await queueView(page, '稍后阅读')
   await expect(page.locator('.source-list-title')).toHaveText(['Queue A'])
@@ -160,28 +167,37 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('reading-queue-zh.png'), fullPage: true })
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
-  await page
+  await clickMainNav(page, 'Sources')
+  await exitMobileSourceReader(page)
+  const englishReadLaterTab = page
     .getByRole('navigation', { name: 'Reading queue', exact: true })
     .getByRole('button', { name: /^Read later/ })
-    .click()
+  await englishReadLaterTab.click()
+  await expect(englishReadLaterTab).toHaveAttribute('aria-pressed', 'true')
   await page.locator('.source-list-title').filter({ hasText: 'Queue A' }).click()
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Reading queue' })
-      .getByRole('button', { name: /^Read later/ }),
-  ).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('button', { name: 'Read now', exact: true })).toBeVisible()
-  await expect(page.getByLabel('Study priority', { exact: true })).toHaveAttribute('value', '1')
-  await page.getByLabel('Study priority', { exact: true }).click()
-  await expect(
-    page.getByRole('option').filter({ has: page.locator('[data-select-value="1"]') }),
-  ).toHaveAttribute('aria-selected', 'true')
-  await page
-    .getByRole('option')
-    .filter({ has: page.locator('[data-select-value="1"]') })
-    .press('Escape')
-  await page.getByRole('button', { name: 'Read later', exact: true }).click()
+  if (await isMobileSourceReader(page)) {
+    await page
+      .locator('.source-mobile-reader-header')
+      .getByRole('button', { name: 'More actions', exact: true })
+      .click()
+    const actionsSheet = page.locator('.source-mobile-actions-sheet')
+    await expect(actionsSheet).toBeVisible()
+    await expect(actionsSheet.getByRole('button', { name: 'Read now', exact: true })).toBeVisible()
+    await actionsSheet.getByRole('button', { name: 'Read later', exact: true }).click()
+  } else {
+    await expect(englishReadLaterTab).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'Read now', exact: true })).toBeVisible()
+    await expect(page.getByLabel('Study priority', { exact: true })).toHaveAttribute('value', '1')
+    await page.getByLabel('Study priority', { exact: true }).click()
+    await expect(
+      page.getByRole('option').filter({ has: page.locator('[data-select-value="1"]') }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await page
+      .getByRole('option')
+      .filter({ has: page.locator('[data-select-value="1"]') })
+      .press('Escape')
+    await page.getByRole('button', { name: 'Read later', exact: true }).click()
+  }
   const englishDialog = page.getByRole('dialog', { name: 'Read later', exact: true })
   const englishShortcuts = englishDialog.getByRole('group', { name: 'Quick schedule' })
   await expect(englishShortcuts.getByRole('button', { name: /^Tomorrow/ })).toHaveAttribute(
@@ -209,7 +225,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   )
   await setInterfaceLanguage(page, 'zh-CN')
 
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
@@ -218,11 +234,12 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
     planned.queue,
   )
   expect(backup.library.sources.find((source) => source.id === first.id)!.studyPriority).toBe(1)
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await queueView(page, '稍后阅读')
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await openMobileSourceIfList(page, 'Queue A')
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.locator('.source-reader')).toHaveCount(0)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'queue.repeaty', mimeType: 'application/zip', buffer: bytes })
@@ -236,7 +253,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   // Changing only wall-clock time leaves real timers running. The application's
   // regular clock tick must make the deferred material available without a write.
   await page.clock.setFixedTime(new Date(`${later}T12:00:00`))
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await expect(page.locator('.source-list-title')).toHaveText(['Queue A', 'Queue B'], {
     timeout: 15000,
   })

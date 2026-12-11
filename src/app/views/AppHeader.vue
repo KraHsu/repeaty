@@ -5,6 +5,9 @@ import { Undo2, Redo2, Terminal } from '@lucide/vue'
 import { DraftWorkbench } from '@repeaty-platform'
 import { useOptionalLogs } from '../../logs'
 import { useApplication } from '../context'
+const props = withDefaults(defineProps<{ mobileShell?: boolean }>(), {
+  mobileShell: false,
+})
 const {
   workspace,
   mcpSelection,
@@ -21,7 +24,7 @@ const {
 const logs = useOptionalLogs()
 </script>
 <template>
-  <header class="topbar">
+  <header v-if="!props.mobileShell" class="topbar">
     <div class="topbar-context">
       <strong v-if="mixed || review" class="topbar-session-title">{{
         mixed ? t('混合学习') : t('复习')

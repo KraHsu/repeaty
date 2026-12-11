@@ -1,6 +1,27 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch, type Component } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import {
+  Bell,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Folder,
+  Globe,
+  Keyboard,
+  Languages,
+  Layers,
+  ListOrdered,
+  Palette,
+  Plug,
+  Puzzle,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Wrench,
+} from '@lucide/vue'
 import { t } from '../i18n'
+import { desktopEdition } from '../edition'
 import { usePlugins } from '../plugins'
 import { usePluginManager } from '../plugins/manager'
 import { createApplicationSettings } from '../settings/application'
@@ -9,7 +30,7 @@ import type { SettingsCategoryNode, SettingsContribution, SettingsEntry } from '
 import SettingsContent from './SettingsContent.vue'
 import AppPage from './AppPage.vue'
 import BranchedMenu from './ui/BranchedMenu.vue'
-import { UiSelect } from './ui'
+import { UiButton, UiInput, UiSelect } from './ui'
 import '../styles/settings-plugins.css'
 
 const props = defineProps<{
@@ -122,6 +143,109 @@ const categoryOptions = computed(() =>
       .join(' / '),
   })),
 )
+const narrowViewport = useMediaQuery('(max-width: 720px)')
+const wideViewport = useMediaQuery('(min-width: 721px)')
+const isMobile = computed(() => !desktopEdition && narrowViewport.value && !wideViewport.value)
+const mobileDetailOpen = ref(false)
+const mobileSearch = ref('')
+
+type MobileCategoryRow = {
+  node: SettingsCategoryNode
+  title: string
+  isPluginOnly: boolean
+  searchableText: string
+}
+type MobileCategoryGroup = {
+  key: string
+  title: string
+  rows: MobileCategoryRow[]
+}
+
+function buildMobileRow(node: SettingsCategoryNode, title: string): MobileCategoryRow {
+  const nodeEntries = collectSettingsCategoryEntries(node)
+  const isPluginOnly =
+    nodeEntries.length > 0 && nodeEntries.every((entry) => Boolean(entry.pluginId))
+  const searchableText = [
+    node.key,
+    title,
+    ...nodeEntries.flatMap((entry) => [
+      entry.contribution.title ?? '',
+      entry.contribution.description ?? '',
+      ...(entry.contribution.fields ?? []).map((field) => field.label),
+    ]),
+  ]
+    .join(' ')
+    .toLocaleLowerCase()
+  return { node, title, isPluginOnly, searchableText }
+}
+
+const mobileGroups = computed<MobileCategoryGroup[]>(() => {
+  const search = mobileSearch.value.trim().toLocaleLowerCase()
+  const groups: MobileCategoryGroup[] = []
+  for (const root of categories.value) {
+    const rows: MobileCategoryRow[] = []
+    if (root.children.length > 0) {
+      if (root.entries.length > 0) rows.push(buildMobileRow(root, root.title))
+      for (const { node, depth } of flatten(root.children, 0)) {
+        const label =
+          depth === 0
+            ? node.title
+            : node.key
+                .split('.')
+                .slice(1)
+                .map(
+                  (_, index, path) =>
+                    navigation.value.find(
+                      ({ node: ancestor }) =>
+                        ancestor.key === `${root.key}.${path.slice(0, index + 1).join('.')}`,
+                    )?.node.title,
+                )
+                .filter(Boolean)
+                .join(' / ')
+        rows.push(buildMobileRow(node, label || node.title))
+      }
+    } else {
+      rows.push(buildMobileRow(root, root.title))
+    }
+    const filteredRows = search
+      ? rows.filter(
+          (row) =>
+            root.title.toLocaleLowerCase().includes(search) || row.searchableText.includes(search),
+        )
+      : rows
+    if (filteredRows.length > 0) {
+      groups.push({ key: root.key, title: root.title, rows: filteredRows })
+    }
+  }
+  return groups
+})
+
+function categoryIcon(key: string, isPluginOnly: boolean): Component {
+  if (isPluginOnly) return Puzzle
+  if (key.includes('appearance')) return Palette
+  if (key.includes('notifications')) return Bell
+  if (key.includes('input')) return Keyboard
+  if (key.includes('language')) return Languages
+  if (key.includes('search')) return Search
+  if (key.includes('reading')) return BookOpen
+  if (key.includes('queue')) return ListOrdered
+  if (key.includes('review') || key === 'study') return Layers
+  if (key.includes('mcp')) return Plug
+  if (key.includes('sync')) return RefreshCw
+  if (key.includes('proxy')) return Globe
+  if (key.includes('workspace')) return Folder
+  if (key.includes('ai') || key === 'tools') return Wrench
+  return SlidersHorizontal
+}
+
+function categoryTone(key: string, isPluginOnly: boolean): 'accent' | 'info' | 'warn' | 'gray' {
+  if (isPluginOnly) return 'accent'
+  if (key.includes('notifications')) return 'warn'
+  if (key.startsWith('connections')) return 'info'
+  if (key.startsWith('workspace') || key.startsWith('tools') || key.includes('input')) return 'gray'
+  return 'accent'
+}
+
 const active = computed(
   () => navigation.value.find(({ node }) => node.key === selected.value)?.node,
 )
@@ -130,11 +254,36 @@ watch(navigation, (items) => {
   if (!items.some(({ node }) => node.key === selected.value)) {
     selected.value = items[0]?.node.key ?? ''
     focusOwner.value = undefined
+    mobileDetailOpen.value = false
   }
 })
+watch(isMobile, (mobile, wasMobile) => {
+  if (!mobile) {
+    mobileDetailOpen.value = false
+    mobileSearch.value = ''
+    return
+  }
+  if (wasMobile === false && active.value) {
+    mobileDetailOpen.value = true
+  }
+})
+watch(
+  () => pluginScope.value,
+  () => {
+    mobileDetailOpen.value = false
+    mobileSearch.value = ''
+  },
+)
 function selectCategory(key: string) {
   selected.value = key
   focusOwner.value = undefined
+}
+function openMobileCategory(key: string) {
+  selectCategory(key)
+  mobileDetailOpen.value = true
+}
+function closeMobileDetail() {
+  mobileDetailOpen.value = false
 }
 let handledTarget: string | undefined
 let handledCategory: string | undefined
@@ -147,6 +296,7 @@ watch(
     }
     if (key !== handledCategory && navigation.value.some(({ node }) => node.key === key)) {
       selectCategory(key)
+      if (isMobile.value) mobileDetailOpen.value = true
       handledCategory = key
     }
   },
@@ -161,6 +311,7 @@ watch(
     }
     if (id !== handledTarget && entries.value.some((entry) => entry.pluginId === id)) {
       configurePlugin(id)
+      if (isMobile.value) mobileDetailOpen.value = true
       handledTarget = id
     }
   },
@@ -169,8 +320,94 @@ watch(
 </script>
 
 <template>
-  <AppPage class="settings-page" :title="t('设置')" :description="t('管理软件和插件的偏好设置。')">
-    <div class="settings-layout">
+  <AppPage
+    class="settings-page"
+    :class="{
+      'settings-mobile-root-active': isMobile && !mobileDetailOpen,
+      'settings-mobile-detail-active': isMobile && mobileDetailOpen,
+    }"
+    :title="isMobile && mobileDetailOpen ? undefined : t('设置')"
+    :description="t('管理软件和插件的偏好设置。')"
+  >
+    <div v-if="isMobile" class="settings-mobile-stack">
+      <div v-if="!mobileDetailOpen" class="settings-mobile-root">
+        <div class="settings-mobile-search">
+          <UiInput
+            v-model="mobileSearch"
+            type="search"
+            icon="i-lucide-search"
+            :aria-label="t('搜索')"
+            :placeholder="t('搜索')"
+          />
+        </div>
+        <div v-if="mobileGroups.length" class="settings-mobile-groups">
+          <section v-for="group in mobileGroups" :key="group.key" class="settings-mobile-section">
+            <h2 class="settings-mobile-group-label">{{ group.title }}</h2>
+            <ul class="settings-mobile-group">
+              <li v-for="row in group.rows" :key="row.node.key" class="settings-mobile-item">
+                <button
+                  type="button"
+                  class="settings-mobile-row"
+                  :data-category-key="row.node.key"
+                  :aria-current="selected === row.node.key ? 'true' : undefined"
+                  @click="openMobileCategory(row.node.key)"
+                >
+                  <span
+                    class="settings-mobile-tile"
+                    :data-tone="categoryTone(row.node.key, row.isPluginOnly)"
+                    aria-hidden="true"
+                  >
+                    <component :is="categoryIcon(row.node.key, row.isPluginOnly)" :size="17" />
+                  </span>
+                  <span class="settings-mobile-row__title">{{ row.title }}</span>
+                  <span v-if="row.isPluginOnly" class="settings-mobile-plugin-tag">{{
+                    t('插件')
+                  }}</span>
+                  <ChevronRight :size="18" class="settings-mobile-row__chev" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <p v-else class="settings-mobile-empty" role="status">
+          {{ t('此分类暂时没有可配置的选项。') }}
+        </p>
+      </div>
+
+      <template v-else>
+        <header class="settings-mobile-detail-header">
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="settings-mobile-back"
+            :aria-label="t('返回')"
+            @click="closeMobileDetail"
+          >
+            <ChevronLeft :size="20" aria-hidden="true" />
+            <span>{{ t('设置') }}</span>
+          </UiButton>
+          <h2 :id="`${domId}-panel-title`" class="settings-mobile-detail-title">
+            {{ active?.title }}
+          </h2>
+        </header>
+        <section
+          :id="`${domId}-content`"
+          class="settings-panel settings-mobile-detail"
+          role="group"
+          :aria-labelledby="`${domId}-panel-title`"
+        >
+          <SettingsContent
+            :key="selected"
+            :entries="visible"
+            :scope="pluginScope"
+            :focus-owner="focusOwner"
+            @details="showPluginDetails"
+          />
+        </section>
+      </template>
+    </div>
+
+    <div v-else class="settings-layout">
       <div class="settings-mobile-category">
         <label :for="`${domId}-mobile-category`">{{ t('设置分类') }}</label>
         <UiSelect

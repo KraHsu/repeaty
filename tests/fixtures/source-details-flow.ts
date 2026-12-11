@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, isMobileShell, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Library } from '../../src/core/model'
@@ -8,10 +8,15 @@ import { parseArchive } from '../../src/core/archive'
 import { restoreNavigation } from './source-navigation-flow'
 import { sourceQuote } from './source-flow'
 import { importReading, moveReading, readingText, saveReading } from './reading-flow'
-import { showSourceFilters } from './source-controls'
+import {
+  clickSourceReaderAction,
+  exitMobileSourceReader,
+  openMobileSourceIfList,
+  showSourceFilters,
+} from './source-controls'
 
 export async function openSourceDetails(page: Page) {
-  await page.getByRole('button', { name: '编辑材料信息', exact: true }).click()
+  await clickSourceReaderAction(page, '编辑材料信息')
   return page.getByRole('dialog', { name: '编辑材料信息', exact: true })
 }
 export async function changeSourceDetails(page: Page, title: string, url = '') {
@@ -50,9 +55,10 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await setResponsiveViewport(page, 390, 844)
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
+  await exitMobileSourceReader(page)
   await page.locator('.source-list-title').filter({ hasText: data.root.title }).click()
-  await page.getByRole('button', { name: 'Edit source details', exact: true }).click()
+  await clickSourceReaderAction(page, 'Edit source details')
   const english = page.getByRole('dialog', { name: 'Edit source details', exact: true })
   await english.getByLabel('Source title', { exact: true }).fill(rootTitle)
   await english.getByLabel('Source URL (optional)', { exact: true }).fill(rootUrl)
@@ -68,19 +74,25 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   await page.screenshot({ path: info.outputPath('source-details-en.png'), fullPage: true })
   await english.getByRole('button', { name: 'Cancel', exact: true }).click()
   await setInterfaceLanguage(page, 'zh-CN')
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
-  await page.locator('.source-list-title').filter({ hasText: data.root.title }).click()
+  await clickMainNav(page, '学习材料')
   await showSourceFilters(page)
   await page.getByLabel('搜索材料', { exact: true }).fill(data.root.title)
+  await page.locator('.source-list-title').filter({ hasText: data.root.title }).click()
   dialog = await openSourceDetails(page)
   await dialog.getByLabel('材料标题', { exact: true }).fill(rootTitle)
   await dialog.getByLabel('来源链接（可选）', { exact: true }).fill(rootUrl)
   await page.screenshot({ path: info.outputPath('source-details-zh.png'), fullPage: true })
   await dialog.getByLabel('材料标题', { exact: true }).press('Enter')
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '没有匹配的材料', exact: true })).toBeVisible()
+  if (await isMobileShell(page)) {
+    await expect(page.locator('.source-list')).toContainText('没有找到材料。')
+  } else {
+    await expect(page.getByRole('heading', { name: '没有匹配的材料', exact: true })).toBeVisible()
+  }
+  await showSourceFilters(page)
   await page.getByLabel('搜索材料', { exact: true }).fill(rootTitle)
   await expect(page.locator('.source-list-title')).toHaveText([rootTitle])
+  await openMobileSourceIfList(page, rootTitle)
   await expect(page.getByRole('heading', { name: rootTitle, exact: true })).toBeVisible()
   await expect(page.locator('.source-reader-heading a')).toHaveAttribute('href', rootUrl)
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
@@ -105,7 +117,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   await expect(page.locator('.source-reader-heading a')).toHaveCount(0)
   const child = (await read()).sources.find((s) => s.id === data.early.id)!
   expect(child).toEqual({ ...oldChild, title: childTitle, reading: child.reading })
-  await page.getByRole('button', { name: '查看出处', exact: true }).click()
+  await clickSourceReaderAction(page, '查看出处')
   const context = page.getByRole('dialog', { name: rootTitle, exact: true })
   await expect(context.locator('.source-original mark')).toHaveText(sourceQuote)
   await expect(context.locator('.source-url')).toHaveAttribute('href', rootUrl)
@@ -115,12 +127,15 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
       .evaluate((el) => el.previousSibling?.textContent?.length),
   ).toBe(child.origin!.start)
   await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await showSourceFilters(page)
   await page.getByLabel('搜索材料', { exact: true }).fill(rootTitle)
+  await openMobileSourceIfList(page, rootTitle)
   await expect(
     page.getByRole('button', { name: `打开摘录「${childTitle}」`, exact: true }),
   ).toBeVisible()
   await expect(page.locator('.source-excerpt-list h4').first()).toHaveText(childTitle)
 
+  await showSourceFilters(page)
   await page.getByLabel('搜索材料', { exact: true }).fill('同处副本')
   await selectUiValue(page.getByLabel('材料类型', { exact: true }), 'excerpt')
   await page.getByRole('button', { name: '阅读筛选结果', exact: true }).click()
@@ -136,7 +151,9 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   await expect(page.getByRole('heading', { name: '本轮结束', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '再读一轮', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '返回材料', exact: true }).click()
+  await showSourceFilters(page)
   await page.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await openMobileSourceIfList(page)
   await expect(page.locator('.source-text, .source-markdown-preview')).toHaveAttribute(
     'aria-busy',
     'false',
@@ -152,7 +169,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
     expect(identity).toEqual(priorIdentity)
   }
 
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -162,20 +179,22 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
     [...sources].sort((a, b) => a.id.localeCompare(b.id))
   // Leaving the reader flushes its newest position before the export starts.
   expect(ordered(backup.library.sources)).toEqual(ordered(exportedSources))
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await showSourceFilters(page)
   await page.getByLabel('搜索材料', { exact: true }).fill(rootTitle)
+  await openMobileSourceIfList(page, rootTitle)
   await changeSourceDetails(page, 'Temporary edit after backup')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'details.repeaty', mimeType: 'application/zip', buffer: bytes })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.reload()
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await showSourceFilters(page)
   await page.getByLabel('搜索材料', { exact: true }).fill(rootTitle)
+  await openMobileSourceIfList(page, rootTitle)
   await expect(page.getByRole('heading', { name: rootTitle, exact: true })).toBeVisible()
   const restored = await read()
   for (const source of exportedSources) {

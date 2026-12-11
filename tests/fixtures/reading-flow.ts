@@ -4,13 +4,19 @@ import {
   previewCollection,
   commitCollection,
 } from './collection-controls'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Library } from '../../src/core/model'
 import { parseArchive } from '../../src/core/archive'
 import { createSourceDeck } from './source-flow'
-import { showSourceText } from './source-controls'
+import {
+  clickSourceReaderAction,
+  exitMobileSourceReader,
+  isMobileSourceReader,
+  openMobileSourceIfList,
+  showSourceText,
+} from './source-controls'
 
 export const readingText = Array.from(
   { length: 180 },
@@ -28,17 +34,21 @@ export async function importReading(
   format: 'plain' | 'markdown',
   text: string,
 ) {
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
+  await exitMobileSourceReader(page)
   const dialog = await openCollection(page)
   await fillCollectionText(dialog, { title, format, text })
   await previewCollection(dialog)
   await commitCollection(dialog)
+  const openedMobileReader = await isMobileSourceReader(page)
+  if (openedMobileReader) await exitMobileSourceReader(page)
   // Collection shows all saved documents. Queue scenarios explicitly enter the
   // ready queue that the former reading-import entry selected automatically.
   await page
     .getByRole('navigation', { name: '阅读队列', exact: true })
     .getByRole('button', { name: /^待阅读/ })
     .click()
+  if (openedMobileReader) await openMobileSourceIfList(page, title)
   // Collection opens the imported material even if its list row is on a later page.
   await expect(page.locator('.source-reader h2').first()).toHaveText(title)
   await showSourceText(page)
@@ -88,7 +98,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   await saveReading(page)
   const resized = (await read()).sources[0]!.reading!
   expect(Math.abs(resized.offset - first.offset)).toBeLessThan(200)
-  await page.getByRole('button', { name: '从头阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '从头阅读')
   await expect.poll(async () => (await read()).sources[0]!.reading?.offset).toBe(0)
   expect(await page.locator('.source-text').evaluate((element) => element.scrollTop)).toBe(0)
 
@@ -101,7 +111,8 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   expect(markdown.reading).toMatchObject({ view: 'preview' })
   expect(markdown.reading!.offset).toBeGreaterThan(500)
   await page.reload()
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
+  await openMobileSourceIfList(page, 'Markdown reading')
   await expect(page.getByRole('heading', { name: 'Markdown reading', exact: true })).toBeVisible()
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
   await saveReading(page)
@@ -120,17 +131,27 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   ).toBe(true)
   await page.screenshot({ path: info.outputPath('reading-zh.png'), fullPage: true })
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
+  await exitMobileSourceReader(page)
   await page.locator('.source-list-title').filter({ hasText: markdown.title }).click()
-  await page.getByRole('button', { name: 'Save reading position', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Continue reading', exact: true })).toHaveCount(2)
-  await expect(page.getByRole('status').filter({ hasText: 'Reading position saved' })).toBeVisible()
+  await clickSourceReaderAction(page, 'Save reading position')
+  if (await isMobileSourceReader(page)) {
+    await expect(page.locator('.reading-progress')).toHaveAttribute('data-reading-status', 'saved')
+    await exitMobileSourceReader(page)
+    await expect(page.locator('.source-list-item .source-mobile-progress')).toHaveCount(2)
+  } else {
+    await expect(page.getByRole('button', { name: 'Continue reading', exact: true })).toHaveCount(2)
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Reading position saved' }),
+    ).toBeVisible()
+  }
   await setInterfaceLanguage(page, 'zh-CN')
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
+  await exitMobileSourceReader(page)
   await page.locator('.source-list-title').filter({ hasText: markdown.title }).click()
   // Capture the state being exported after focus and layout changes settle.
   await saveReading(page)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   // Leaving the reader flushes its latest position. Compare the backup to that
   // persisted state, including the exact timestamp, rather than the pre-flush state.
   await expect(page.getByRole('heading', { name: '数据与备份', exact: true })).toBeVisible()
@@ -142,16 +163,17 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   expect(archive.library.sources.find((source) => source.id === markdown.id)!.reading).toEqual(
     backedUp,
   )
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
+  await openMobileSourceIfList(page, 'Markdown reading')
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
-  await page.getByRole('button', { name: '从头阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '从头阅读')
   await expect
     .poll(
       async () =>
         (await read()).sources.find((source) => source.id === markdown.id)!.reading?.offset,
     )
     .toBe(0)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await clickMainNav(page, '数据与备份')
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'reading.repeaty', mimeType: 'application/zip', buffer: bytes })
@@ -160,20 +182,27 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   expect((await read()).sources.find((source) => source.id === markdown.id)!.reading).toEqual(
     backedUp,
   )
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
+  await openMobileSourceIfList(page, 'Markdown reading')
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
   expect(
     await page.locator('.source-markdown-preview').evaluate((element) => element.scrollTop),
   ).toBeGreaterThan(100)
-  await page
-    .locator('.source-list-item')
-    .filter({ hasText: 'Plain reading' })
-    .getByRole('button', { name: '继续阅读', exact: true })
-    .click()
+  if (await isMobileSourceReader(page)) {
+    await exitMobileSourceReader(page)
+    await page.locator('.source-list-title').filter({ hasText: 'Plain reading' }).click()
+  } else {
+    await page
+      .locator('.source-list-item')
+      .filter({ hasText: 'Plain reading' })
+      .getByRole('button', { name: '继续阅读', exact: true })
+      .click()
+  }
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
   await expect(page.locator('.source-text')).toBeInViewport({ ratio: 0.6 })
   await saveReading(page)
   await page.reload()
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
+  await openMobileSourceIfList(page, 'Plain reading')
   await expect(page.getByRole('heading', { name: 'Plain reading', exact: true })).toBeVisible()
 }

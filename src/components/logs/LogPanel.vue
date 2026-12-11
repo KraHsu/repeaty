@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, shallowRef } from 'vue'
+import { computed, onUnmounted, shallowRef, watch } from 'vue'
 import { createExportFile } from '@repeaty-platform'
 import { t } from '../../i18n'
 import { useLogs, type LogChannel, type LogLevel } from '../../logs'
@@ -7,11 +7,17 @@ import { LOG_PANEL_MIN_HEIGHT } from '../../composables/useLogPanelLayout'
 import LogPanelToolbar from './LogPanelToolbar.vue'
 import LogEntryRow from './LogEntryRow.vue'
 
-const props = defineProps<{
-  height: number
-  maxHeight: number
-  resizing: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    height: number
+    maxHeight: number
+    resizing: boolean
+    mobileSheet?: boolean
+  }>(),
+  {
+    mobileSheet: false,
+  },
+)
 
 const emit = defineEmits<{
   startResize: [event: PointerEvent]
@@ -152,28 +158,79 @@ async function exportAll() {
   showFeedback('日志已导出。')
 }
 
+let outsidePointer: number | undefined
+
+function handleScrimPointerDown(event: PointerEvent) {
+  outsidePointer =
+    event.target === event.currentTarget && event.isPrimary && event.button === 0
+      ? event.pointerId
+      : undefined
+}
+
+function handleScrimPointerUp(event: PointerEvent) {
+  const matched =
+    outsidePointer !== undefined &&
+    outsidePointer === event.pointerId &&
+    event.target === event.currentTarget
+  outsidePointer = undefined
+  if (matched) closeLogPanel()
+}
+
+function handleScrimPointerCancel() {
+  outsidePointer = undefined
+}
+
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !event.defaultPrevented) {
+  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
     event.preventDefault()
     closeLogPanel()
   }
 }
 
+watch(
+  () => open.value && props.mobileSheet,
+  (active, _previous, onCleanup) => {
+    outsidePointer = undefined
+    if (!active) return
+    window.addEventListener('keydown', handleKeydown, true)
+    onCleanup(() => {
+      window.removeEventListener('keydown', handleKeydown, true)
+    })
+  },
+  { immediate: true },
+)
+
 onUnmounted(() => {
   clearTimeout(feedbackTimer)
+  window.removeEventListener('keydown', handleKeydown, true)
 })
 </script>
 
 <template>
+  <div
+    v-if="open && mobileSheet"
+    class="log-panel-scrim"
+    aria-hidden="true"
+    @pointerdown="handleScrimPointerDown"
+    @pointerup="handleScrimPointerUp"
+    @pointercancel="handleScrimPointerCancel"
+  />
   <section
     v-if="open"
     class="log-panel"
-    :class="{ 'log-panel-resizing': resizing }"
-    :style="{ height: `${props.height}px` }"
+    :class="{
+      'log-panel-resizing': resizing && !mobileSheet,
+      'log-panel-mobile-sheet': mobileSheet,
+    }"
+    :style="mobileSheet ? undefined : { height: `${props.height}px` }"
+    :role="mobileSheet ? 'dialog' : undefined"
+    :aria-modal="mobileSheet ? true : undefined"
     :aria-label="t('输出日志')"
     @keydown="handleKeydown"
   >
+    <div v-if="mobileSheet" class="log-panel-grabber" aria-hidden="true" />
     <div
+      v-if="!mobileSheet"
       class="log-panel-resizer"
       role="separator"
       tabindex="0"
@@ -377,6 +434,37 @@ onUnmounted(() => {
   font-family: var(--font-mono);
   font-size: 0.68rem;
   color: var(--ui-text-muted);
+}
+.log-panel-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-sheet, 1000) - 1);
+  background: var(--scrim);
+}
+.log-panel-grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--app-text-tertiary, var(--ui-text-muted));
+  margin: 8px auto 4px;
+  flex-shrink: 0;
+}
+.log-panel-mobile-sheet {
+  left: 0;
+  right: 0;
+  top: calc(var(--safe-top, 0px) + 10px);
+  bottom: 0;
+  height: auto;
+  z-index: var(--z-sheet, 1000);
+  border-top: 1px solid var(--ui-border-accented);
+  border-radius: var(--sheet-radius, 12px) var(--sheet-radius, 12px) 0 0;
+  box-shadow: var(--shadow-modal);
+  padding-bottom: var(--safe-bottom, 0px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.log-panel-mobile-sheet .log-status-shortcuts {
+  display: none;
 }
 @media (max-width: 720px) {
   .log-panel {

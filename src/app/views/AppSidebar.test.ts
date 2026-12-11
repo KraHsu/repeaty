@@ -1,16 +1,33 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, h, ref } from 'vue'
+import { resetNavigationPreferences, setNavigationPreference } from '../../navigation-preferences'
 import AppSidebar from './AppSidebar.vue'
 
-const context = vi.hoisted(() => ({ application: {} as Record<string, unknown> }))
+const context = vi.hoisted(() => ({
+  application: {} as Record<string, unknown>,
+  workspaceBrowser: undefined as unknown,
+  workspacePendingCount: { value: 0 },
+  workspaceDetectionError: { value: false },
+}))
 vi.mock('../context', () => ({ useApplication: () => context.application }))
 vi.mock('../../edition', () => ({ desktopEdition: true }))
-vi.mock('@repeaty-platform', () => ({
-  WorkspaceBrowser: undefined,
-  workspacePendingCount: 0,
-  workspaceDetectionError: '',
-}))
+vi.mock('@repeaty-platform', async () => {
+  const { ref } = await import('vue')
+  context.workspacePendingCount = ref(0)
+  context.workspaceDetectionError = ref(false)
+  return {
+    get WorkspaceBrowser() {
+      return context.workspaceBrowser
+    },
+    get workspacePendingCount() {
+      return context.workspacePendingCount
+    },
+    get workspaceDetectionError() {
+      return context.workspaceDetectionError
+    },
+  }
+})
 vi.mock('@nuxt/ui/components/Button.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -26,6 +43,10 @@ vi.mock('@nuxt/ui/components/Button.vue', async () => {
 const cleanups: (() => void)[] = []
 afterEach(() => {
   cleanups.splice(0).forEach((stop) => stop())
+  context.workspaceBrowser = undefined
+  context.workspacePendingCount.value = 0
+  context.workspaceDetectionError.value = false
+  resetNavigationPreferences()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -118,4 +139,58 @@ it('realigns the active background when a viewport change only moves links and r
   expect(removed).toHaveBeenCalledWith('resize', listener)
   expect(disconnect).toHaveBeenCalledOnce()
   expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(17)
+})
+
+it('renders shared navigation preferences, plugin pages, and workspace pending counts from useNavigationItems', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  context.workspaceBrowser = {}
+  context.workspacePendingCount.value = 4
+  setNavigationPreference('hidden', ['data'])
+  setNavigationPreference('order', ['settings', 'workspace', 'overview'])
+
+  const pluginEntry = {
+    key: 'review-history/page',
+    pluginId: 'review-history',
+    contribution: { id: 'page', title: '答题历史' },
+  }
+  const openPluginPage = vi.fn()
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('overview'),
+    review: ref(),
+    mixed: ref(),
+    modal: ref(),
+    navigate: vi.fn(),
+    openHistory: vi.fn(),
+    pluginPages: ref([pluginEntry]),
+    activePluginPage: ref(),
+    openPluginPage,
+  }
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: false, canToggle: true }) })
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    host.remove()
+  })
+
+  const navIds = [...host.querySelectorAll<HTMLElement>('.main-nav [data-navigation-id]')].map(
+    (el) => el.dataset.navigationId,
+  )
+  expect(navIds.slice(0, 3)).toEqual(['settings', 'workspace', 'overview'])
+  expect(navIds).not.toContain('data')
+  expect(navIds).toContain('plugin:review-history/page')
+  expect(host.querySelector('.workspace-nav .nav-count')?.textContent).toBe('4')
+
+  host.querySelector<HTMLButtonElement>('[data-plugin-page="review-history/page"]')?.click()
+  expect(openPluginPage).toHaveBeenCalledWith('review-history', 'page')
 })

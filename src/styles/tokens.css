@@ -42,6 +42,17 @@
   --radius-pill: 6px;
   --app-radius: var(--radius-md);
   --app-section-gap: 1.25rem;
+  /* Mobile safe-area, shell chrome, touch, and stacking tokens. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mobile-topbar-h: 50px;
+  --mobile-cmdbar-h: 62px;
+  --touch-min: 44px;
+  --sheet-radius: 12px;
+  --z-tabbar: 30;
+  --z-dock: 40;
+  --z-sheet: 1000;
+  --z-toast: 1200;
   /* Subtle hairline elevation (strictly <= 2px; surfaces separate via 1px border + three-depth tone). */
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-popover: 0 1px 2px rgba(0, 0, 0, 0.08);
@@ -63,6 +74,8 @@
   /* Light three-depth counterpart: deepest rail (#ececef) | mid canvas (#f2f2f5) | lightest surface (#ffffff). */
   --app-rail: #ececef;
   --app-rail-vibrancy: rgba(236, 236, 239, 0.82);
+  --mobile-cmdbar-bg: rgba(236, 236, 239, 0.86);
+  --app-text-tertiary: rgba(28, 28, 30, 0.62);
   --app-canvas: #f2f2f5;
   --app-panel-mid: #f2f2f5;
   --app-surface-subtle: #f7f7fa;
@@ -115,6 +128,8 @@
   --scrollbar-thumb-active: rgba(255, 255, 255, 0.54);
   --app-rail: #1c1c1e;
   --app-rail-vibrancy: rgba(28, 28, 30, 0.8);
+  --mobile-cmdbar-bg: rgba(28, 28, 30, 0.82);
+  --app-text-tertiary: rgba(255, 255, 255, 0.55);
   --app-canvas: #2c2c2e;
   --app-panel-mid: #2c2c2e;
   --app-surface-subtle: #3a3a3c;
@@ -153,4 +168,12 @@
   --app-rating-easy-bg: transparent;
   --app-rating-easy-hover: rgba(130, 190, 255, 0.14);
   --app-rating-easy-border: transparent;
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
 }

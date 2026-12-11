@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { Library } from '../../src/core/model'
@@ -21,7 +21,7 @@ async function openBatch(page: Page, operation: 'priority' | 'defer' | 'archive'
   return dialog
 }
 async function selectTopicBatch(page: Page) {
-  await page.getByRole('button', { name: /^(学习材料|Sources)$/ }).click()
+  await clickMainNav(page, /^(学习材料|Sources)$/)
   await showSourceFilters(page)
   await selectUiValue(page.getByLabel(/^(材料类型|Source type)$/), 'excerpt')
   await selectUiValue(page.getByLabel(/^(优先级筛选|Filter by priority)$/), 'high')

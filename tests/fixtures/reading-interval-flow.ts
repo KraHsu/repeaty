@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { notesAfterSourceRekey } from './source-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
@@ -11,16 +11,18 @@ import { importReading, moveReading, readingText, saveReading } from './reading-
 import { queueView } from './reading-queue-flow'
 import { startRound } from './reading-round-flow'
 import { saveIndependentExcerpt, selectForExcerpt } from './source-excerpt-flow'
+import { clickSourceReaderAction, exitMobileSourceReader } from './source-controls'
 
 export async function openReadSchedule(page: Page, days: number) {
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
-  await page.getByRole('button', { name: '读过，安排下次', exact: true }).click()
+  await clickSourceReaderAction(page, '读过，安排下次')
   const dialog = page.getByRole('dialog', { name: '读过，安排下次', exact: true })
   await expect(dialog.locator('[aria-current="step"]')).toHaveText(`${days}天`)
   return dialog
 }
 
 async function selectSource(page: Page, title: string) {
+  await exitMobileSourceReader(page)
   await page.locator('.source-list-title').filter({ hasText: title }).click()
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
@@ -110,13 +112,14 @@ export async function readingIntervalFlow(
   await queueView(page, '稍后阅读')
   await selectSource(page, root.title)
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
+  await exitMobileSourceReader(page)
   await page
     .getByRole('navigation', { name: 'Reading queue', exact: true })
     .getByRole('button', { name: /^Read later/ })
     .click()
   await selectSource(page, root.title)
-  await page.getByRole('button', { name: 'Read and schedule next', exact: true }).click()
+  await clickSourceReaderAction(page, 'Read and schedule next')
   const english = page.getByRole('dialog', { name: 'Read and schedule next', exact: true })
   await expect(english.locator('[aria-current="step"]')).toHaveText('3 days')
   await expect(english.locator('.source-interval-date')).toContainText(
@@ -131,17 +134,18 @@ export async function readingIntervalFlow(
   await english.getByRole('button', { name: 'Save reading schedule', exact: true }).click()
   await expect(english).toHaveCount(0)
   await setInterfaceLanguage(page, 'zh-CN')
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await queueView(page, '稍后阅读')
   await selectSource(page, root.title)
   const second = (await read()).sources.find((source) => source.id === root.id)!
   expect(second.readingIntervalDays).toBe(3)
   expect(second.queue!.availableOn).toBe(threeDays)
-  await page.getByRole('button', { name: '稍后阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '稍后阅读')
   const manual = page.getByRole('dialog', { name: '稍后阅读', exact: true })
   await manual.getByLabel('下次阅读日期').fill('2099-06-12')
   await manual.getByRole('button', { name: '保存阅读安排', exact: true }).click()
   await expect(manual).toHaveCount(0)
+  await page.setViewportSize({ width: 1280, height: 900 })
   await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
   await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
   const custom = (await read()).sources.find((source) => source.id === root.id)!

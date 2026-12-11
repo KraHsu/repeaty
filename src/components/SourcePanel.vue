@@ -1,9 +1,21 @@
 <script setup lang="ts">
 import { UiButton, UiInput, UiSelect, UiCheckbox, UiTextarea, UiCollapsible } from './ui'
+import '../styles/content-pages.css'
 import URadioGroup from '@nuxt/ui/components/RadioGroup.vue'
 import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
-import { FileText, Plus, Upload } from '@lucide/vue'
+import { useMediaQuery } from '@vueuse/core'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  FileText,
+  PanelRight,
+  Plus,
+  Quote,
+  Upload,
+} from '@lucide/vue'
 import { t, locale, duration, type DisplayMessage } from '../i18n'
+import { desktopEdition } from '../edition'
 import { useOptionalNotifications } from '../notifications'
 import type { Library } from '../core/model'
 import {
@@ -169,6 +181,7 @@ function collected(ids: readonly string[], destination: 'inbox' | 'library') {
     view.value = 'all'
     page.value = 0
     selectedId.value = ids[0] ?? ''
+    if (isMobile.value && ids[0]) mobileReaderOpen.value = true
   }
 }
 async function filed(id: string) {
@@ -625,7 +638,10 @@ async function resume(id: string) {
 }
 let navigationGeneration = 0
 async function openSource(id: string) {
-  if (id === selectedId.value) return true
+  if (id === selectedId.value) {
+    if (isMobile.value) mobileReaderOpen.value = true
+    return true
+  }
   const generation = ++navigationGeneration,
     scope = props.scope
   if (!(await flushEditor())) return false
@@ -638,6 +654,7 @@ async function openSource(id: string) {
     return false
   editingContent.value = false
   selectedId.value = id
+  if (isMobile.value) mobileReaderOpen.value = true
   const entry = props.library.sources.find((source) => source.id === id)
   if (entry?.reading)
     props.reading.record(
@@ -783,6 +800,55 @@ watch([() => source.value?.id, () => source.value?.mediaId], () => {
   schedulingRead.value = false
   resettingInterval.value = false
 })
+const narrowViewport = useMediaQuery('(max-width: 720px)')
+const wideViewport = useMediaQuery('(min-width: 721px)')
+const isMobile = computed(() => !desktopEdition && narrowViewport.value && !wideViewport.value)
+const mobileReaderOpen = ref(Boolean(props.session))
+const mobileActionsOpen = ref(false)
+const liveReadingFraction = ref<number | null>(null)
+const contextPanel = ref<HTMLElement>()
+const mobileReaderActive = computed(
+  () =>
+    isMobile.value &&
+    section.value === 'library' &&
+    (inRound.value || (mobileReaderOpen.value && !!source.value)),
+)
+const mobileListHidden = computed(() => isMobile.value && !mobileReaderActive.value)
+watch(
+  isMobile,
+  (mobile, wasMobile) => {
+    if (!mobile) {
+      mobileActionsOpen.value = false
+      return
+    }
+    if (wasMobile === false && source.value && section.value === 'library') {
+      mobileReaderOpen.value = true
+    }
+  },
+  { flush: 'sync' },
+)
+watch(
+  () => props.scope,
+  () => {
+    mobileReaderOpen.value = Boolean(props.session)
+    mobileActionsOpen.value = false
+    liveReadingFraction.value = null
+  },
+  { flush: 'sync' },
+)
+watch(
+  () => props.session,
+  (session) => {
+    if (session && isMobile.value) mobileReaderOpen.value = true
+  },
+)
+watch([() => source.value?.id, () => source.value?.mediaId], ([id]) => {
+  liveReadingFraction.value = null
+  if (!id) {
+    mobileReaderOpen.value = false
+    mobileActionsOpen.value = false
+  }
+})
 const canMove = computed(
   () =>
     !props.busy &&
@@ -790,7 +856,7 @@ const canMove = computed(
     !moving.value &&
     !loading.value &&
     !error.value &&
-    (!!reader.value?.ready || editingContent.value),
+    (!!reader.value?.ready || editingContent.value || mobileListHidden.value),
 )
 // Locating an excerpt only moves within the already loaded immutable text.
 // Background persistence must not disable its focused keyboard control.
@@ -827,7 +893,7 @@ async function leaveSession() {
   moving.value = true
   try {
     if (!(await flushEditor())) return false
-    return !source.value || !!error.value || (await savePosition())
+    return !source.value || !!error.value || mobileListHidden.value || (await savePosition())
   } finally {
     moving.value = false
   }
@@ -863,7 +929,11 @@ defineExpose({
       arranging.value ||
       loading.value ||
       undoing.value ||
-      (!!source.value && !editingContent.value && !error.value && !reader.value?.ready),
+      (!!source.value &&
+        !editingContent.value &&
+        !error.value &&
+        !mobileListHidden.value &&
+        !reader.value?.ready),
   ),
 })
 function showRound(next: ReadingRound) {
@@ -911,7 +981,7 @@ async function beginRound(filter?: SourceFilter) {
   moving.value = true
   emit('clearNotice')
   try {
-    if (source.value && !(await savePosition())) return
+    if (source.value && !mobileListHidden.value && !(await savePosition())) return
     if (!alive || props.scope !== scope) return
     const next = startReadingRound(props.library.sources, today.value, chosen, props.library)
     if (!next.entries.length) return
@@ -1266,6 +1336,7 @@ async function save() {
     view.value = 'ready'
     page.value = 0
     selectedId.value = props.library.sources.at(-1)?.id ?? ''
+    if (isMobile.value && selectedId.value) mobileReaderOpen.value = true
   }
 }
 async function remove() {
@@ -1355,12 +1426,83 @@ const readerActions = computed<MenuAction[]>(() => [
       ]
     : []),
 ])
+function onReaderPosition(update: ReadingUpdate) {
+  liveReadingFraction.value = update.position.fraction
+  props.reading.record(update)
+}
+function sourceProgressPercent(entry: Source) {
+  const fraction = entry.reading?.fraction
+  if (typeof fraction === 'number' && Number.isFinite(fraction) && fraction > 0) {
+    return Math.max(0, Math.min(100, Math.round(fraction * 100)))
+  }
+  const offset = entry.reading?.offset ?? 0
+  if (offset > 0 && entry.characters > 0) {
+    return Math.max(0, Math.min(100, Math.round((offset / entry.characters) * 100)))
+  }
+  return 0
+}
+const readingPercent = computed(() => {
+  const current = source.value
+  if (!current) return 0
+  if (
+    liveReadingFraction.value !== null &&
+    Number.isFinite(liveReadingFraction.value) &&
+    liveReadingFraction.value >= 0
+  ) {
+    return Math.max(0, Math.min(100, Math.round(liveReadingFraction.value * 100)))
+  }
+  const offset = current.reading?.offset ?? 0
+  const length = text.value.length || current.characters
+  if (offset > 0 && length > 0) {
+    return Math.max(0, Math.min(100, Math.round((offset / length) * 100)))
+  }
+  return sourceProgressPercent(current)
+})
+async function closeMobileReader() {
+  if (props.busy || moving.value || arranging.value) return
+  if (props.session) {
+    await finishSession()
+    return
+  }
+  if (round.value) {
+    await stopRound()
+    mobileActionsOpen.value = false
+    mobileReaderOpen.value = false
+    return
+  }
+  const scope = props.scope
+  if (!(await flushEditor()) || (reader.value?.ready && !(await savePosition()))) return
+  if (!alive || scope !== props.scope) return
+  mobileActionsOpen.value = false
+  mobileReaderOpen.value = false
+}
+async function openMobileContext() {
+  contextOpen.value = true
+  mobileActionsOpen.value = false
+  await nextTick()
+  contextPanel.value?.scrollIntoView({ block: 'start' })
+}
+function handleMobileExcerpt() {
+  if (excerpt.value) {
+    openExcerpt()
+    return
+  }
+  void openMobileContext()
+}
+function runMobileAction(action: () => unknown) {
+  mobileActionsOpen.value = false
+  void action()
+}
 </script>
 
 <template>
   <AppPage
     class="sources-page"
-    :title="session ? undefined : t('学习材料')"
+    :class="{
+      'source-mobile-reader-active': mobileReaderActive,
+      'source-mobile-list-active': isMobile && !mobileReaderActive,
+    }"
+    :title="session || mobileReaderActive ? undefined : t('学习材料')"
     :description="t('保存原文，选取摘录制作卡片。')"
   >
     <template #actions>
@@ -1374,6 +1516,7 @@ const readerActions = computed<MenuAction[]>(() => [
             view = 'all'
             page = 0
             selectedId = ids[0] ?? ''
+            if (isMobile && ids[0]) mobileReaderOpen = true
           }
         "
       />
@@ -1415,7 +1558,7 @@ const readerActions = computed<MenuAction[]>(() => [
       </UiButton>
     </template>
     <MaterialSections
-      v-if="collection && !session && !inRound"
+      v-if="collection && !session && !inRound && !mobileReaderActive"
       :model-value="section"
       :inbox-count="inboxCount"
       :connections="!!$slots.connections"
@@ -1710,6 +1853,12 @@ const readerActions = computed<MenuAction[]>(() => [
                 <span v-if="entry.kind === 'excerpt'" class="source-kind-badge">{{
                   t('摘录')
                 }}</span>
+                <ChevronRight
+                  v-if="isMobile && !(bulkOpen || selection.size)"
+                  :size="16"
+                  class="source-list-chev"
+                  aria-hidden="true"
+                />
               </div>
               <div class="source-item-meta">
                 <span class="source-format-chip">{{
@@ -1739,6 +1888,15 @@ const readerActions = computed<MenuAction[]>(() => [
                 >
                   {{ t(priorityBadges[effectivePriorityGroups.get(entry.id) ?? 'normal']) }}
                 </span>
+              </div>
+              <div v-if="isMobile && entry.reading" class="source-mobile-progress">
+                <span class="source-mobile-progress-track" aria-hidden="true">
+                  <span
+                    class="source-mobile-progress-fill"
+                    :style="{ width: `${sourceProgressPercent(entry)}%` }"
+                  />
+                </span>
+                <span class="source-mobile-progress-pct">{{ sourceProgressPercent(entry) }}%</span>
               </div>
               <div v-if="entry.reading" class="source-item-reading">
                 <span>{{
@@ -1826,6 +1984,42 @@ const readerActions = computed<MenuAction[]>(() => [
           </div>
         </section>
         <section v-else-if="source" class="source-reader app-section-stack">
+          <header v-if="mobileReaderActive" class="source-mobile-reader-header">
+            <UiButton
+              variant="ghost"
+              type="button"
+              class="source-mobile-back"
+              :disabled="busy || moving || arranging"
+              :aria-label="t('返回材料')"
+              @click="closeMobileReader"
+            >
+              <ChevronLeft :size="20" aria-hidden="true" />
+              <span>{{ t('返回材料') }}</span>
+            </UiButton>
+            <span class="source-mobile-reader-title">{{ source.title }}</span>
+            <div class="source-mobile-header-tools">
+              <UiButton
+                variant="ghost"
+                type="button"
+                class="source-mobile-icon-btn"
+                :aria-expanded="contextOpen"
+                :aria-label="t('上下文')"
+                @click="openMobileContext"
+              >
+                <PanelRight :size="19" aria-hidden="true" />
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                type="button"
+                class="source-mobile-icon-btn"
+                :aria-expanded="mobileActionsOpen"
+                :aria-label="t('更多操作')"
+                @click="mobileActionsOpen = true"
+              >
+                <Ellipsis :size="20" aria-hidden="true" />
+              </UiButton>
+            </div>
+          </header>
           <div class="source-reader-heading">
             <div>
               <span v-if="source.kind === 'excerpt'" class="source-kind-badge">{{
@@ -2103,6 +2297,7 @@ const readerActions = computed<MenuAction[]>(() => [
             </div>
             <div class="app-section-divider app-section-stack">
               <SourceReader
+                v-if="!mobileListHidden"
                 :actions="readerActions"
                 :hold-reading="reading.holdForAction"
                 :editable="!!workbench && !session"
@@ -2134,7 +2329,7 @@ const readerActions = computed<MenuAction[]>(() => [
                   library.media.find((item) => item.id === source?.document?.originalMediaId)?.name
                 "
                 @select="select"
-                @position="reading.record($event)"
+                @position="onReaderPosition($event)"
                 @wiki="openWiki"
                 @wiki-preview="openWiki"
                 @open="openDocumentSource"
@@ -2274,6 +2469,7 @@ const readerActions = computed<MenuAction[]>(() => [
         />
         <aside
           v-if="source && !roundEnded"
+          ref="contextPanel"
           class="source-context-panel app-section-grid"
           v-show="contextOpen"
           :aria-label="t('材料上下文')"
@@ -2735,6 +2931,255 @@ const readerActions = computed<MenuAction[]>(() => [
         </div>
       </div></AppModal
     >
+    <div
+      v-if="mobileReaderActive && source && !editingContent && !roundEnded"
+      class="source-mobile-reader-safe"
+      aria-hidden="true"
+    />
+    <div
+      v-if="mobileReaderActive && source && !editingContent && !roundEnded"
+      class="source-mobile-reader-dock"
+      role="toolbar"
+      :aria-label="t('学习材料')"
+    >
+      <UiButton
+        variant="ghost"
+        type="button"
+        class="source-mobile-dock-icon"
+        :disabled="busy || moving || arranging"
+        :aria-label="t('返回')"
+        @click="closeMobileReader"
+      >
+        <ChevronLeft :size="21" aria-hidden="true" />
+      </UiButton>
+      <UiButton
+        variant="ghost"
+        type="button"
+        class="source-mobile-dock-progress"
+        :disabled="busy || !reader?.ready"
+        :aria-label="t('保存阅读位置')"
+        @click="remember"
+      >
+        <span class="source-mobile-progress-track" aria-hidden="true">
+          <span class="source-mobile-progress-fill" :style="{ width: `${readingPercent}%` }" />
+        </span>
+        <span class="source-mobile-progress-pct">{{ readingPercent }}%</span>
+      </UiButton>
+      <UiButton
+        variant="ghost"
+        type="button"
+        class="source-mobile-dock-excerpt"
+        :class="{ 'has-selection': !!excerpt }"
+        :disabled="busy"
+        :aria-label="excerpt ? t('保存为摘录') : t('摘录')"
+        @click="handleMobileExcerpt"
+      >
+        <Quote :size="18" aria-hidden="true" />
+        <span>{{ t('摘录') }}</span>
+        <span v-if="savedExcerpts.length" class="source-mobile-dock-count">{{
+          savedExcerpts.length
+        }}</span>
+      </UiButton>
+      <UiButton
+        v-if="queueState !== 'archived'"
+        variant="primary"
+        type="button"
+        class="source-mobile-dock-cta"
+        :disabled="!canMove"
+        @click="openReadSchedule"
+      >
+        {{ t('读过，安排下次') }}
+      </UiButton>
+      <UiButton
+        v-else
+        variant="primary"
+        type="button"
+        class="source-mobile-dock-cta"
+        :disabled="busy || arranging || moving"
+        @click="arrange({ type: 'restore' })"
+      >
+        {{ t('加入待阅读') }}
+      </UiButton>
+    </div>
+    <AppModal
+      v-if="isMobile && mobileActionsOpen && source"
+      :title="t('更多操作')"
+      @close="mobileActionsOpen = false"
+    >
+      <div class="source-mobile-actions-sheet">
+        <div class="source-mobile-actions-group">
+          <UiButton
+            v-if="excerpt"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy"
+            @click="runMobileAction(openExcerpt)"
+          >
+            {{ t('保存为摘录') }}
+          </UiButton>
+          <UiButton
+            v-if="excerpt"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || !library.decks.length"
+            @click="runMobileAction(() => excerpt && emit('create', excerpt, source!.format))"
+          >
+            {{ t('用摘录制卡') }}
+          </UiButton>
+          <UiButton
+            v-if="source.kind === 'excerpt' && original"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy"
+            @click="runMobileAction(() => (originOpen = true))"
+          >
+            {{ t('查看出处') }}
+          </UiButton>
+          <UiButton
+            v-if="source.kind === 'excerpt'"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || !library.decks.length"
+            @click="runMobileAction(createFromWholeExcerpt)"
+          >
+            {{ t('用此摘录制卡') }}
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            @click="openMobileContext"
+          >
+            {{ t('上下文') }}
+          </UiButton>
+          <UiButton
+            v-if="workbench && !session && !editingContent && editableText"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || moving || loading || !!error"
+            @click="runMobileAction(beginEdit)"
+          >
+            {{ t('编辑正文') }}
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || moving || arranging || exporting || savingDetails || editingContent"
+            @click="runMobileAction(openDetails)"
+          >
+            {{ t('编辑材料信息') }}
+          </UiButton>
+        </div>
+        <div class="source-mobile-actions-group">
+          <UiButton
+            v-if="queueState !== 'archived'"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="!canMove"
+            @click="runMobileAction(openReadSchedule)"
+          >
+            {{ t('读过，安排下次') }}
+          </UiButton>
+          <UiButton
+            v-if="queueState !== 'ready'"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || arranging || moving"
+            @click="runMobileAction(() => arrange({ type: 'restore' }))"
+          >
+            {{ t('加入待阅读') }}
+          </UiButton>
+          <UiButton
+            v-if="queueState !== 'archived'"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || arranging || moving"
+            @click="runMobileAction(openDefer)"
+          >
+            {{ t('稍后阅读') }}
+          </UiButton>
+          <UiButton
+            v-if="queueState !== 'archived'"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || arranging || moving"
+            @click="runMobileAction(() => arrange({ type: 'archive' }))"
+          >
+            {{ t('归档材料') }}
+          </UiButton>
+          <UiButton
+            v-if="source.readingIntervalDays || source.adaptiveReading"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || arranging || moving"
+            @click="runMobileAction(openIntervalReset)"
+          >
+            {{ t('重置间隔') }}
+          </UiButton>
+        </div>
+        <div class="source-mobile-actions-group">
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || !reader?.ready"
+            @click="runMobileAction(remember)"
+          >
+            {{ t('保存阅读位置') }}
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || !reader?.ready"
+            @click="runMobileAction(() => reader?.restart())"
+          >
+            {{ t('从头阅读') }}
+          </UiButton>
+          <UiButton
+            v-if="source.versions?.length"
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="busy || moving"
+            @click="runMobileAction(() => (versionsOpen = true))"
+          >
+            {{ t('历史版本') }}
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row"
+            :disabled="loading || !!error || exporting"
+            @click="runMobileAction(download)"
+          >
+            {{ t('导出原文') }}
+          </UiButton>
+        </div>
+        <div class="source-mobile-actions-group">
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="source-mobile-action-row source-danger-action"
+            :disabled="(busy && !reading.savingId.value) || exporting || moving"
+            @click="runMobileAction(openDelete)"
+          >
+            {{ t('删除材料') }}
+          </UiButton>
+        </div>
+      </div>
+    </AppModal>
   </AppPage>
 </template>
 
@@ -3414,6 +3859,152 @@ const readerActions = computed<MenuAction[]>(() => [
     transition: none;
   }
 }
+.source-list-chev {
+  color: var(--ui-text-muted);
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+.source-mobile-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.source-mobile-progress-track {
+  flex: 1;
+  min-width: 2.5rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--app-fill-hover);
+  overflow: hidden;
+  display: block;
+}
+.source-mobile-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--ui-primary);
+}
+.source-mobile-progress-pct {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+.source-mobile-reader-header {
+  position: sticky;
+  top: var(--safe-top, 0px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--mobile-topbar-h, 50px);
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0;
+  background: var(--app-rail-vibrancy);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+.source-mobile-back {
+  min-height: 44px;
+  padding-inline: 0.5rem;
+  gap: 0.125rem;
+  color: var(--ui-primary);
+  font-weight: var(--font-weight-medium);
+  flex-shrink: 0;
+}
+.source-mobile-reader-title {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: var(--font-weight-semibold);
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-mobile-header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+.source-mobile-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  color: var(--ui-text-muted);
+}
+.source-mobile-reader-safe {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--safe-bottom, 0px) + 18px);
+  background: var(--app-rail);
+  z-index: 39;
+  pointer-events: none;
+}
+.source-mobile-reader-dock {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--safe-bottom, 0px) + 10px);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.4375rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  background: var(--app-rail-vibrancy);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: var(--shadow-popover);
+}
+.source-mobile-dock-icon {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ui-text);
+}
+.source-mobile-dock-progress {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 0.375rem;
+  gap: 0.5rem;
+}
+.source-mobile-dock-excerpt {
+  min-height: 44px;
+  padding-inline: 0.625rem;
+  gap: 0.3rem;
+  flex-shrink: 0;
+  color: var(--ui-text);
+  font-size: var(--font-size-meta);
+}
+.source-mobile-dock-excerpt.has-selection {
+  background: var(--app-accent-tint);
+  color: var(--ui-primary);
+}
+.source-mobile-dock-count {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-muted);
+}
+.source-mobile-dock-cta {
+  min-height: 44px;
+  padding-inline: 0.75rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: var(--font-size-control);
+}
 @media (max-width: 720px) {
   .source-filters,
   .source-reader {
@@ -3433,6 +4024,97 @@ const readerActions = computed<MenuAction[]>(() => [
     margin-inline: -1rem;
     margin-block-end: -1rem;
     padding-inline: 1rem;
+  }
+  .sources-page.source-mobile-list-active .source-reader,
+  .sources-page.source-mobile-list-active .source-queue-empty,
+  .sources-page.source-mobile-list-active .source-context-panel,
+  .sources-page.source-mobile-list-active .reading-splitter {
+    display: none;
+  }
+  .sources-page.source-mobile-list-active .source-list {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid var(--app-soft-line);
+    border-bottom: 1px solid var(--app-soft-line);
+    border-radius: 0;
+    background: transparent;
+    gap: 0;
+  }
+  .sources-page.source-mobile-list-active .source-list-item {
+    padding: 0.75rem 0.25rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .sources-page.source-mobile-list-active .source-list-item + .source-list-item {
+    border-top: 1px solid var(--app-soft-line);
+  }
+  .sources-page.source-mobile-list-active .source-list-item.selected {
+    background: transparent;
+  }
+  .sources-page.source-mobile-list-active .source-list-title {
+    min-height: 44px;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .sources-page.source-mobile-list-active .source-item-reading {
+    display: none;
+  }
+  .sources-page.source-mobile-list-active .source-list-switch :deep(button.ui-button),
+  .sources-page.source-mobile-list-active .source-queue-filters :deep(button.ui-button),
+  .sources-page.source-mobile-list-active .source-tools :deep(button.ui-button),
+  .sources-page.source-mobile-list-active .source-list-pages :deep(button.ui-button) {
+    min-height: var(--touch-min, 44px);
+    white-space: nowrap;
+  }
+  .sources-page.source-mobile-reader-active {
+    padding-top: 0;
+    padding-bottom: calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 48px);
+  }
+  .sources-page.source-mobile-reader-active .source-list,
+  .sources-page.source-mobile-reader-active .source-studio-bar,
+  .sources-page.source-mobile-reader-active .source-filters,
+  .sources-page.source-mobile-reader-active .source-selection-toolbar,
+  .sources-page.source-mobile-reader-active .reading-splitter,
+  .sources-page.source-mobile-reader-active .source-header-actions,
+  .sources-page.source-mobile-reader-active .source-control-strip,
+  .sources-page.source-mobile-reader-active .reading-progress {
+    display: none;
+  }
+  .sources-page.source-mobile-reader-active .source-reader {
+    padding: 0.75rem 0 1.5rem;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .sources-page.source-mobile-reader-active .source-reader h2 {
+    font-size: 1.375rem;
+    line-height: 1.3;
+  }
+  .sources-page.source-mobile-reader-active :deep(.source-markdown-preview) {
+    max-height: max(
+      16rem,
+      calc(
+        100dvh - var(--mobile-topbar-h, 50px) - var(--mobile-cmdbar-h, 62px) -
+          var(--safe-top, 0px) - var(--safe-bottom, 0px) - 110px
+      )
+    );
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    font-size: var(--font-size-reading, 1.0625rem);
+    line-height: var(--line-height-reading, 1.75);
+  }
+  .sources-page.source-mobile-reader-active :deep(.source-markdown-preview blockquote) {
+    border-left-width: 1px;
+  }
+  .sources-page.source-mobile-reader-active :deep(.source-text) {
+    font-size: var(--font-size-reading, 1.0625rem);
+    line-height: var(--line-height-reading, 1.75);
   }
 }
 </style>

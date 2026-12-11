@@ -1170,72 +1170,14 @@
     }
   }
   @media (max-width: 720px) {
-    .app-layout:not(.desktop-window) .sidebar-content {
-      overflow: visible;
-    }
+    /* Mobile shell (.sidebar / .main-nav / .topbar) is exclusively owned by src/styles/shell.css. */
     .app-layout:not(.desktop-window) {
-      display: block;
-    }
-    .app-layout:not(.desktop-window) .sidebar {
-      position: relative;
-      inset: auto;
-      width: 100%;
-      height: auto;
-      padding: 19px 20px 0;
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
-      display: block;
-    }
-    .app-layout:not(.desktop-window) .brand {
-      font-size: var(--font-size-brand);
-      justify-content: center;
-      padding: 0;
-    }
-    .app-layout:not(.desktop-window) .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: var(--radius-sm);
-    }
-    .app-layout:not(.desktop-window) .brand-mark svg {
-      width: 22px;
-    }
-    .app-layout:not(.desktop-window) .sidebar-label,
-    .app-layout:not(.desktop-window) .sidebar-decks,
-    .app-layout:not(.desktop-window) .sidebar-bottom {
-      display: none;
-    }
-    .app-layout:not(.desktop-window) .main-nav {
-      flex-direction: row;
-      margin-top: 17px;
-      gap: 5px;
-      justify-content: flex-start;
-      overflow-x: auto;
-    }
-    .app-layout:not(.desktop-window) .main-nav button {
-      justify-content: flex-start;
-      padding: 0 6px;
-      gap: 6px;
-      height: auto;
-      justify-content: center;
-      flex: 0 0 88px;
-      min-width: 88px;
-      border-radius: 6px 6px 0 0;
-      font-size: var(--font-size-control);
-      white-space: normal;
-      text-align: center;
-    }
-    .app-layout:not(.desktop-window) .main-nav button svg {
-      width: 16px;
-    }
-    .app-layout:not(.desktop-window) .nav-count {
-      display: none;
+      max-width: 100%;
+      overflow-x: clip;
     }
     .app-layout:not(.desktop-window) .main-content {
-      margin-left: 0;
-    }
-    .topbar {
-      height: 52px;
-      padding: 0 22px;
+      min-width: 0;
+      max-width: 100%;
     }
     .today-date {
       font-size: var(--font-size-meta);
@@ -1245,12 +1187,14 @@
       gap: 8px;
     }
     .page {
-      padding: 28px 20px;
+      padding: 20px 16px;
+      min-width: 0;
+      max-width: 100%;
     }
     .page-heading {
       gap: 12px;
       flex-wrap: wrap;
-      margin-bottom: 23px;
+      margin-bottom: 18px;
     }
     .page-heading h1 {
       font-size: var(--font-size-page);
@@ -1354,53 +1298,51 @@
       padding: 4px 8px;
     }
 
-    .modal-header {
-    }
     .modal-header h2 {
       font-size: var(--font-size-section);
     }
-    .review-space {
+    /* Narrow desktop keeps its original compact review spacing; mobile Direction B lives in review-deck.css. */
+    .desktop-window .review-space {
       padding: 24px 20px 40px;
     }
-    .review-header {
+    .desktop-window .review-header {
       gap: 8px;
     }
-    .review-header .muted {
+    .desktop-window .review-header .muted {
       font-size: var(--font-size-meta);
     }
-    .review-context {
+    .desktop-window .review-context {
       margin-top: 24px;
     }
-    .flashcard {
+    .desktop-window .flashcard {
       padding: 30px 23px 25px;
       min-height: 310px;
     }
-    .card-question {
+    .desktop-window .card-question {
       font-size: var(--font-size-reading);
       margin-top: 30px;
     }
-    .card-answer > .card-content {
+    .desktop-window .card-answer > .card-content {
       font-size: var(--font-size-reading);
     }
-    .grade-buttons {
+    .desktop-window .grade-buttons {
       gap: 7px;
     }
-
-    .grade-title {
+    .desktop-window .grade-title {
       font-size: var(--font-size-control);
     }
     .grade-title kbd {
       display: none;
     }
-    .grade-button small {
+    .desktop-window .grade-button small {
       font-size: var(--font-size-meta);
     }
-    .grade-button strong {
+    .desktop-window .grade-button strong {
       font-size: var(--font-size-meta);
       margin-top: 13px;
     }
     .review-done {
-      padding-top: 65px;
+      padding-top: 48px;
     }
     .review-done h1 {
       font-size: var(--font-size-page);
@@ -1810,7 +1752,7 @@
     font-size: var(--font-size-meta);
   }
   @media (max-width: 760px) {
-    .topbar {
+    .desktop-window .topbar {
       gap: 12px;
       flex-wrap: wrap;
       height: auto;
@@ -1818,10 +1760,10 @@
       padding-top: 8px;
       padding-bottom: 8px;
     }
-    .topbar-tools .today-date {
+    .desktop-window .topbar-tools .today-date {
       display: none;
     }
-    .topbar-tools {
+    .desktop-window .topbar-tools {
       margin-left: auto;
     }
   }
@@ -1886,18 +1828,11 @@
     font-size: max(var(--font-size-meta), 0.85em);
   }
   @media (max-width: 720px) {
-    .main-nav button {
-      justify-content: flex-start;
-      height: auto;
-      min-height: 56px;
-      padding: 8px 4px;
-    }
-    .grade-buttons {
+    .desktop-window .grade-buttons {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
     }
-
-    .grade-title {
+    .desktop-window .grade-title {
       font-size: var(--font-size-control);
     }
     .activity-chart {
@@ -2020,14 +1955,6 @@
   .plugin-shortcut {
     align-self: flex-start;
     text-align: left;
-  }
-  @media (max-width: 720px) {
-    .main-nav button {
-      justify-content: flex-start;
-      flex-direction: column;
-      gap: 4px;
-      text-wrap: balance;
-    }
   }
 
   /* The note editor keeps its actions in view while the fields scroll. */
@@ -2301,42 +2228,46 @@
   .leetcode-editor .leetcode-connection {
     margin: 4px 0;
   }
+  .note-mobile-row2 {
+    display: none;
+  }
   @media (max-width: 720px) {
-    .editor-session-bar {
+    /* Narrow desktop keeps its original compact editor layout untouched. */
+    body:has(.app-layout.desktop-window) .editor-session-bar {
       padding: 8px 16px;
     }
-    .editor-scroll {
+    body:has(.app-layout.desktop-window) .editor-scroll {
       padding: 14px 16px;
     }
-    .note-meta-panel {
+    body:has(.app-layout.desktop-window) .note-meta-panel {
       padding: 12px;
     }
-    .note-metadata {
+    body:has(.app-layout.desktop-window) .note-metadata {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
     }
-    .note-sides,
-    .leetcode-source {
+    body:has(.app-layout.desktop-window) .note-sides,
+    body:has(.app-layout.desktop-window) .leetcode-source {
       grid-template-columns: minmax(0, 1fr);
     }
-    .editor-layout-toggle {
+    body:has(.app-layout.desktop-window) .editor-layout-toggle {
       display: none;
     }
-    .note-side {
+    body:has(.app-layout.desktop-window) .note-side {
       padding: 10px 12px 12px;
     }
-    .note-side textarea {
+    body:has(.app-layout.desktop-window) .note-side textarea {
       min-height: 160px;
     }
-    .editor-discard-guard {
+    body:has(.app-layout.desktop-window) .editor-discard-guard {
       padding-inline: 16px;
     }
-    .editor-actions {
+    body:has(.app-layout.desktop-window) .editor-actions {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       padding: 12px 16px;
     }
-    .editor-actions .save-continue {
+    body:has(.app-layout.desktop-window) .editor-actions .save-continue {
       grid-column: 1 / -1;
       margin-right: 0;
     }
@@ -2413,5 +2344,272 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
+  }
+}
+
+/* Unlayered Direction B mobile large-sheet NoteEditor overrides (<= 720px non-desktop only). */
+@media (max-width: 720px) {
+  body:not(:has(.app-layout.desktop-window)) .note-editor {
+    min-width: 0;
+    max-width: 100%;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-session-bar {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-session-nav {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-scroll {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 12px 12px;
+    overflow-x: hidden;
+    scroll-padding-bottom: 64px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-meta-panel {
+    position: relative;
+    display: grid;
+    gap: 6px;
+    padding: 0 0 8px;
+    margin-bottom: 6px;
+    border: 0;
+    border-bottom: 1px solid var(--ui-border-muted);
+    border-radius: 0;
+    background: transparent;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-metadata {
+    position: relative;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-metadata .form-field {
+    gap: 2px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-metadata .form-field > label {
+    font-size: 0.72rem;
+    line-height: 1.15;
+    color: var(--ui-text-muted);
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-metadata [role='combobox'] {
+    min-height: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: var(--paper);
+    font-size: max(16px, 0.9375rem);
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-mobile-row2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-type-segmented {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: 10px;
+    background: var(--app-rail);
+    overflow: hidden;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-type-seg-btn {
+    min-height: 44px;
+    height: 44px;
+    min-width: 0;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ui-text-muted);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-medium);
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    --tw-ring-shadow: 0 0 #0000;
+    transition:
+      background-color var(--motion-base, 200ms) ease-out,
+      color var(--motion-base, 200ms) ease-out,
+      border-color var(--motion-base, 200ms) ease-out;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-type-seg-btn[aria-pressed='true'] {
+    background: var(--paper);
+    color: var(--ui-text);
+    font-weight: var(--font-weight-semibold);
+    border-color: var(--ui-border-accented);
+    box-shadow: var(--shadow-card);
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-more-toggle {
+    flex: 0 0 auto;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
+    gap: 4px;
+    border: 1px solid var(--ui-border);
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ui-text-muted);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+    --tw-ring-shadow: 0 0 #0000;
+    transition:
+      background-color var(--motion-base, 200ms) ease-out,
+      color var(--motion-base, 200ms) ease-out,
+      border-color var(--motion-base, 200ms) ease-out;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-more-toggle[aria-expanded='true'] {
+    border-color: var(--ui-primary);
+    background: var(--app-accent-tint);
+    color: var(--ui-primary);
+  }
+  body:not(:has(.app-layout.desktop-window))
+    .note-meta-panel:not(.mobile-more-open)
+    .study-priority-compact,
+  body:not(:has(.app-layout.desktop-window)) .note-meta-panel:not(.mobile-more-open) .editor-hints {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  body:not(:has(.app-layout.desktop-window))
+    .note-meta-panel.mobile-more-open
+    .study-priority-compact,
+  body:not(:has(.app-layout.desktop-window)) .note-meta-panel.mobile-more-open .note-field-plugin {
+    grid-column: 1 / -1;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-meta-panel.mobile-more-open .editor-hints {
+    padding-top: 6px;
+    gap: 6px 10px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-sides,
+  body:not(:has(.app-layout.desktop-window)) .leetcode-source {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-layout-toggle {
+    display: none;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-side {
+    padding: 6px 10px 10px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-side-heading {
+    min-height: 36px;
+    margin-bottom: 4px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-side-heading .cloze-button {
+    min-height: 44px;
+    padding-inline: 10px;
+    margin-block: -4px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-side textarea {
+    min-height: 108px;
+    font-size: max(16px, 1rem);
+    line-height: 1.55;
+    background: var(--app-rail);
+    border-radius: 10px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-tags {
+    margin-top: 10px;
+    margin-bottom: 8px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-tags input {
+    min-height: 44px;
+    font-size: max(16px, 1rem);
+    background: var(--app-rail);
+    border-radius: 10px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .note-preview {
+    margin-top: 4px;
+    margin-bottom: 12px;
+  }
+  /* Single-row horizontally-scrollable Markdown formatting bar docked directly above the footer. */
+  body:not(:has(.app-layout.desktop-window)) .editor-toolbar,
+  body:not(:has(.app-layout.desktop-window)) .editor-toolbar-docked {
+    flex: 0 0 auto;
+    position: static;
+    bottom: auto;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    min-height: 48px;
+    gap: 2px;
+    padding: 2px 6px;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--ui-border-muted);
+    border-radius: 0;
+    background: var(--app-rail-vibrancy);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-history-tools,
+  body:not(:has(.app-layout.desktop-window)) .editor-md-tools {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 2px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-md-button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    flex-shrink: 0;
+    border-radius: 8px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-discard-guard {
+    padding: 10px 14px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-discard-actions > .ui-button {
+    min-height: 44px;
+  }
+  /* Single-row sticky bottom action footer with safe-area & VisualViewport keyboard padding. */
+  body:not(:has(.app-layout.desktop-window)) .editor-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px
+      calc(
+        10px +
+          max(var(--safe-bottom, env(safe-area-inset-bottom, 0px)), var(--editor-kb-offset, 0px))
+      );
+    background: var(--app-panel-mid);
+    border-top: 1px solid var(--ui-border-muted);
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-actions > .ui-button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    height: 44px;
+    padding-inline: 12px;
+    border-radius: 10px;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-actions .save-continue {
+    margin-right: 0;
+  }
+  body:not(:has(.app-layout.desktop-window)) .editor-actions:has(.save-continue) .editor-cancel {
+    display: none;
   }
 }

@@ -1,9 +1,10 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { practiceHistoryFixture } from './practice-history'
+import { clickMainNav } from './settings-flow'
 import { selectUiValue } from './ui-flow'
 
 async function navigate(page: Page, name: string, heading = name) {
-  await page.locator('.main-nav').getByRole('button', { name, exact: true }).click()
+  await clickMainNav(page, name)
   await expect(page.locator('.app-page-header h1')).toHaveText(heading)
   await expect(page.locator('.main-content .page')).toHaveCount(1)
 }

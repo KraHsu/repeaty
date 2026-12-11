@@ -1,6 +1,6 @@
 import { selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import type { Library, MediaUpload } from '../../src/core/model'
 import { fixture, now } from '../../src/core/test-fixtures'
@@ -138,7 +138,7 @@ export async function readingFilterFlow(page: Page, read: () => Promise<Library>
 
   await setResponsiveViewport(page, 390, 844)
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
   await showSourceFilters(page)
   const englishKind = page.getByLabel('Source type', { exact: true })
   const englishPriority = page.getByLabel('Filter by priority', { exact: true })
@@ -167,7 +167,7 @@ export async function readingFilterFlow(page: Page, read: () => Promise<Library>
   await expect(counter).toHaveText('21 sources in this list · 21 ready to read')
   await page.screenshot({ path: info.outputPath('reading-filters-en.png'), fullPage: true })
   await setInterfaceLanguage(page, 'zh-CN')
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await showSourceFilters(page)
   await selectUiValue(kind, 'excerpt')
   await selectUiValue(priority, 'high')

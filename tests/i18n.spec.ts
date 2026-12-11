@@ -1,5 +1,10 @@
 import { selectUiValue } from './fixtures/ui-flow'
-import { openSettings, setInterfaceLanguage } from './fixtures/settings-flow'
+import {
+  clickMainNav,
+  isMobileShell,
+  openSettings,
+  setInterfaceLanguage,
+} from './fixtures/settings-flow'
 import { expect, test } from '@playwright/test'
 
 test.use({ locale: 'en-US' })
@@ -12,12 +17,17 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.locator('.topbar select')).toHaveCount(0)
     await setInterfaceLanguage(page, 'zh-CN')
-    await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
+    if (await isMobileShell(page)) {
+      await expect(page.locator('.mobile-topbar__title')).toHaveText('设置')
+      await expect(page.locator('.settings-mobile-detail-title')).toHaveText('界面')
+    } else {
+      await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
+    }
     await page.reload()
     await openSettings(page)
     await expect(page.getByLabel('界面语言')).toHaveAttribute('value', 'zh-CN')
     await setInterfaceLanguage(page, 'en')
-    await page.getByRole('button', { name: 'Overview', exact: true }).click()
+    await clickMainNav(page, 'Overview')
     await expect(
       page.getByRole('button', { name: 'Create deck', exact: true }).last(),
     ).toBeVisible()

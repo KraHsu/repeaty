@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openSettings } from './fixtures/settings-flow'
+import { openSettings, selectSettingsCategory } from './fixtures/settings-flow'
 
 // Playwright's Chromium defaults include --hide-scrollbars. These checks and
 // screenshots exercise the rails users actually see in Chrome and WebView.
@@ -54,6 +54,62 @@ async function typography(page: Page) {
   expect(controlFamily).toMatch(/sans-serif/i)
 }
 
+async function mobileSettingsTypography(page: Page) {
+  const stack = page.locator('.settings-mobile-stack')
+  await expect(stack).toBeVisible()
+  const checkRootHeading = async () => {
+    await expect(page.getByRole('heading', { name: '设置', exact: true })).toHaveCSS(
+      'font-size',
+      '24px',
+    )
+    const headingFamily = await page
+      .getByRole('heading', { name: '设置', exact: true })
+      .evaluate((el) => getComputedStyle(el).fontFamily)
+    expect(headingFamily).toMatch(/IBM Plex Serif/i)
+    expect(headingFamily).toMatch(/serif/i)
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+  }
+  const checkDetailControls = async () => {
+    await expect(page.locator('.settings-mobile-detail')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '界面', exact: true }).first()).toBeVisible()
+    await expect(page.getByText('界面语言', { exact: true })).toHaveCSS('font-size', '14px')
+    const select = page.getByRole('combobox', { name: '界面语言', exact: true })
+    await expect(select).toHaveCSS('font-size', '14px')
+    await expect(page.locator('.ui-setting-field [data-slot="description"]').first()).toHaveCSS(
+      'font-size',
+      '13px',
+    )
+    const detailHeadingFamily = await page
+      .locator('.settings-mobile-detail-title')
+      .evaluate((el) => getComputedStyle(el).fontFamily)
+    expect(detailHeadingFamily).toMatch(/IBM Plex Serif/i)
+    expect(detailHeadingFamily).toMatch(/serif/i)
+    const controlFamily = await select.evaluate((el) => getComputedStyle(el).fontFamily)
+    expect(controlFamily).toMatch(/IBM Plex Sans/i)
+    expect(controlFamily).toMatch(/sans-serif/i)
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+  }
+  if (await stack.locator('.settings-mobile-root').isVisible()) {
+    await checkRootHeading()
+    await selectSettingsCategory(page, 'general.appearance')
+    await checkDetailControls()
+    await stack.locator('.settings-mobile-back').click()
+    await expect(stack.locator('.settings-mobile-root')).toBeVisible()
+  } else {
+    await checkDetailControls()
+    await stack.locator('.settings-mobile-back').click()
+    await checkRootHeading()
+  }
+}
+
 test('settings shares typography roles, visible hover feedback and a responsive layout', async ({
   page,
 }, info) => {
@@ -61,12 +117,16 @@ test('settings shares typography roles, visible hover feedback and a responsive 
   await settings(page)
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 950 })
-    await typography(page)
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-      ),
-    ).toBe(true)
+    if (width <= 720) {
+      await mobileSettingsTypography(page)
+    } else {
+      await typography(page)
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true)
+    }
   }
   await page.setViewportSize({ width: 1280, height: 950 })
   const select = page.getByRole('combobox', { name: '界面语言', exact: true })

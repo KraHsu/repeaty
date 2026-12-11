@@ -295,3 +295,28 @@ it('blocks outside-click dismissal when preventOutsideClose is enabled and emits
   expect(close).not.toHaveBeenCalled()
   expect(outsideAttempt).toHaveBeenCalledTimes(1)
 })
+
+it('renders a decorative sheet grabber and preserves 0.27 scrim dismissal above a bottom-aligned sheet', async () => {
+  const { layer, panel, close } = await mountModal()
+  const grabber = panel.querySelector<HTMLElement>('.app-modal-grabber')
+  expect(grabber).not.toBeNull()
+  expect(grabber?.getAttribute('aria-hidden')).toBe('true')
+
+  // Simulate a bottom-aligned mobile sheet occupying the lower portion of a 390x844 viewport.
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    right: 390,
+    top: 240,
+    bottom: 844,
+  } as DOMRect)
+
+  // Drag starting inside the sheet and releasing on the scrim above must not dismiss.
+  pointer(panel, 'pointerdown', 20, 180, 400)
+  pointer(layer, 'pointerup', 20, 180, 80)
+  expect(close).not.toHaveBeenCalled()
+
+  // Matching primary press + release on the scrim above the sheet dismisses cleanly.
+  pointer(layer, 'pointerdown', 21, 180, 80)
+  pointer(layer, 'pointerup', 21, 180, 80)
+  expect(close).toHaveBeenCalledTimes(1)
+})

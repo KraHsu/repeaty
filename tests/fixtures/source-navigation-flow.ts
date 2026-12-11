@@ -1,5 +1,5 @@
 import { setResponsiveViewport } from './viewport-flow'
-import { setInterfaceLanguage } from './settings-flow'
+import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { notesAfterSourceRekey } from './source-flow'
 import { expect, type Page, type TestInfo, type Locator } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
@@ -223,7 +223,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
   await list.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('source-excerpts-zh.png'), fullPage: true })
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Sources', exact: true }).click()
+  await clickMainNav(page, 'Sources')
   await page.locator('.source-list-title').filter({ hasText: '导航原文' }).click()
   await selectForExcerpt(page)
   await page.getByRole('button', { name: 'Show saved excerpts', exact: true }).click()
@@ -236,7 +236,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
   await expect(page.locator('.source-excerpt-pages')).toContainText('Page 2 of 2')
   await page.screenshot({ path: info.outputPath('source-excerpts-en.png'), fullPage: true })
   await setInterfaceLanguage(page, 'zh-CN')
-  await page.getByRole('button', { name: '学习材料', exact: true }).click()
+  await clickMainNav(page, '学习材料')
   await page.locator('.source-list-title').filter({ hasText: '导航原文' }).click()
   await selectForExcerpt(page)
   await page.getByRole('button', { name: '查看已有摘录', exact: true }).click()

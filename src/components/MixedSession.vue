@@ -386,5 +386,59 @@ p {
   .mixed-header {
     padding: 1.25rem;
   }
+  :global(.app-layout:not(.desktop-window)) .mixed-header {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    column-gap: 8px;
+    min-height: calc(48px + var(--safe-top, env(safe-area-inset-top, 0px)));
+    padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 4px) 10px 6px;
+    background: var(--app-rail-vibrancy);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    border-bottom: 1px solid var(--ui-border-muted);
+    max-width: 100%;
+  }
+  :global(.app-layout:not(.desktop-window)) .mixed-header > div:first-child {
+    min-width: 0;
+    flex: 1 1 8rem;
+  }
+  :global(.app-layout:not(.desktop-window)) .mixed-header h1 {
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(.app-layout:not(.desktop-window)) .mixed-header p[role='status'] {
+    font-size: 0.75rem;
+    line-height: 1.25;
+    margin: 2px 0 0;
+    color: var(--ui-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(.app-layout:not(.desktop-window)) .mixed-header .form-note {
+    display: none;
+  }
+  :global(.app-layout:not(.desktop-window)) .mixed-actions {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 4px;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  :global(.app-layout:not(.desktop-window)) .mixed-actions :deep(.ui-button) {
+    min-height: 44px;
+    height: 44px;
+    padding-inline: 8px;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
 }
 </style>

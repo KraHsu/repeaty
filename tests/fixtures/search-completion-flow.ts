@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
+import { isMobileShell } from './settings-flow'
 import { storedLibrary } from './stored-library'
 
 async function prepare(page: Page) {
@@ -134,7 +135,13 @@ export async function searchCompletionCompositionFlow(page: Page, info: TestInfo
   await search.press('Enter')
   await expect(search).toHaveValue('tag:英语 ')
   await expect(page.getByRole('heading', { name: '全部卡片', exact: true })).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Search completion marker', exact: true }),
-  ).toBeVisible()
+  if (await isMobileShell(page)) {
+    await expect(
+      page.locator('.mobile-card-row__front', { hasText: 'Search completion marker' }),
+    ).toBeVisible()
+  } else {
+    await expect(
+      page.getByRole('button', { name: 'Search completion marker', exact: true }),
+    ).toBeVisible()
+  }
 }

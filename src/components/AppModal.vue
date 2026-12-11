@@ -147,6 +147,7 @@ const modalContent = computed(() => ({
           }"
         >
           <template #header>
+            <div class="app-modal-grabber" aria-hidden="true" />
             <header class="modal-header">
               <h2 :id="titleId">{{ title }}</h2>
               <UiButton
@@ -245,11 +246,86 @@ dialog:modal {
 .app-modal-body > .note-editor {
   flex: 1;
 }
+.app-modal-grabber {
+  display: none;
+}
 .app-modal-panel .modal-header {
   margin: 0;
 }
 .app-modal-panel .modal-header h2 {
   font-family: var(--font-heading);
   font-weight: var(--font-weight-semibold);
+}
+/* Apple bottom sheet presentation on <= 720px non-desktop only.
+   Desktop (> 720px) and narrow desktop (.desktop-window at 500x400) remain centered dialogs. */
+@media (max-width: 720px) {
+  body:not(:has(.app-layout.desktop-window)) .app-modal-layer {
+    align-items: flex-end;
+    justify-content: center;
+    padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 10px) 0 0;
+    overflow: hidden;
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-panel {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top, 0px)) - 10px);
+    display: flex;
+    flex-direction: column;
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-panel:has(.note-editor) {
+    height: calc(100dvh - var(--safe-top, env(safe-area-inset-top, 0px)) - 10px);
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-panel .modal-content {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    border: 0;
+    border-top: 1px solid var(--ui-border-accented);
+    border-radius: var(--sheet-radius, 12px) var(--sheet-radius, 12px) 0 0;
+    background: var(--app-panel-mid);
+    box-shadow: var(--shadow-modal);
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-grabber {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--ui-text-muted);
+    opacity: 0.45;
+    margin: 2px auto 6px;
+    flex: none;
+  }
+  body:not(:has(.app-layout.desktop-window))
+    .app-modal-panel
+    .modal-content
+    > [data-slot='header'] {
+    padding: 6px 12px 6px;
+    background: var(--app-panel-mid);
+    border-bottom: 1px solid var(--ui-border-muted);
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-panel .modal-header {
+    min-height: 44px;
+    gap: 10px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-panel .modal-header .ui-button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-body {
+    overscroll-behavior: contain;
+    padding: 14px 16px calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+  body:not(:has(.app-layout.desktop-window)) .app-modal-body:has(> .note-editor) {
+    flex: 1 1 auto;
+    padding: 0;
+  }
+  body:not(:has(.app-layout.desktop-window))
+    .app-modal-panel
+    .modal-content
+    > [data-slot='footer'] {
+    padding: 12px 16px calc(12px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
 }
 </style>

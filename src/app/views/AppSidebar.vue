@@ -1,177 +1,33 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, onUpdated, ref, type Component } from 'vue'
-import { navigationPreferences, orderedNavigation } from '../../navigation-preferences'
+import { onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
+import { ExternalLink, PanelLeft, Repeat2 } from '@lucide/vue'
+import { navigationPreferences } from '../../navigation-preferences'
 import { UiButton } from '../../components/ui'
 import PluginNavigationIcon from '../../components/PluginNavigationIcon.vue'
 import { version } from '../../../package.json'
 import { t } from '../../i18n'
-import {
-  Database,
-  History,
-  Files,
-  BookOpen,
-  FolderOpen,
-  ExternalLink,
-  Layers,
-  Repeat2,
-  Settings,
-  Puzzle,
-  PanelLeft,
-  CircleHelp,
-  Star,
-  ChartColumn,
-  Grid2X2,
-} from '@lucide/vue'
-import { desktopEdition } from '../../edition'
-import { WorkspaceBrowser, workspacePendingCount, workspaceDetectionError } from '@repeaty-platform'
 import { useApplication } from '../context'
+import { useNavigationItems } from '../useNavigationItems'
+
 defineProps<{ collapsed: boolean; canToggle: boolean }>()
 defineEmits<{ toggle: [] }>()
-const { library, tab, review, mixed, modal, navigate, openHistory } = useApplication()
-const { pluginPages, activePluginPage, openPluginPage } = useApplication()
-const iconOptions: Record<string, Component> = {
-  layers: Layers,
-  files: Files,
-  book: BookOpen,
-  folder: FolderOpen,
-  history: History,
-  database: Database,
-  puzzle: Puzzle,
-  settings: Settings,
-  star: Star,
-  chart: ChartColumn,
-  grid: Grid2X2,
-}
-interface NavigationItem {
-  id: string
-  label: string
-  icon?: Component
-  action: () => unknown
-  selected: boolean
-  group: string
-  pluginId?: string
-  pageId?: string
-  description?: string
-}
-const items = computed(() => {
-  const base: NavigationItem[] = [
-    {
-      id: 'overview',
-      label: '学习概览',
-      icon: Layers,
-      action: () => navigate('overview'),
-      selected: active('overview'),
-      group: 'learning',
-    },
-    {
-      id: 'cards',
-      label: '全部卡片',
-      icon: Files,
-      action: () => navigate('cards'),
-      selected: active('cards'),
-      group: 'learning',
-    },
-    {
-      id: 'sources',
-      label: '学习材料',
-      icon: BookOpen,
-      action: () => navigate('sources'),
-      selected: active('sources'),
-      group: 'learning',
-    },
-  ]
-  if (desktopEdition || library.value.practices.length)
-    base.push({
-      id: 'history',
-      label: '练习历史',
-      icon: History,
-      action: openHistory,
-      selected: active('history'),
-      group: 'learning',
-    })
-  if (WorkspaceBrowser)
-    base.push({
-      id: 'workspace',
-      label: '工作目录',
-      icon: FolderOpen,
-      action: () => navigate('workspace'),
-      selected: active('workspace'),
-      group: 'management',
-      description: workspacePendingCount.value
-        ? t('{count} 项文件修改待检查', { count: workspacePendingCount.value })
-        : workspaceDetectionError.value
-          ? t('文件检测需要检查，请打开工作目录。')
-          : undefined,
-    })
-  base.push({
-    id: 'data',
-    label: '数据与备份',
-    icon: Database,
-    action: () => navigate('data'),
-    selected: active('data'),
-    group: 'management',
-  })
-  for (const entry of pluginPages.value)
-    base.push({
-      id: `plugin:${entry.pluginId}/${entry.contribution.id}`,
-      label: entry.contribution.title,
-      icon: entry.contribution.icon,
-      action: () => openPluginPage(entry.pluginId, entry.contribution.id),
-      selected: active('plugin-page') && activePluginPage.value?.key === entry.key,
-      group: 'management',
-      pluginId: entry.pluginId,
-      pageId: entry.contribution.id,
-      description: entry.contribution.description,
-    })
-  base.push(
-    {
-      id: 'plugins',
-      label: '插件',
-      icon: Puzzle,
-      action: () => navigate('plugins'),
-      selected: active('plugins'),
-      group: 'utility',
-    },
-    {
-      id: 'settings',
-      label: '设置',
-      icon: Settings,
-      action: () => navigate('settings'),
-      selected: active('settings'),
-      group: 'utility',
-    },
-    {
-      id: 'help',
-      label: '帮助',
-      icon: CircleHelp,
-      action: () => {
-        modal.value = 'shortcuts'
-      },
-      selected: false,
-      group: 'utility',
-    },
-  )
-  return orderedNavigation(base).filter(
-    (item) =>
-      item.selected ||
-      item.id === 'settings' ||
-      item.id === 'help' ||
-      !navigationPreferences.hidden.includes(item.id),
-  )
-})
-function itemIcon(item: NavigationItem) {
-  return iconOptions[navigationPreferences.icons[item.id] ?? ''] ?? item.icon
-}
-function active(page: string) {
-  return page === 'overview'
-    ? tab.value === page || !!review.value || !!mixed.value
-    : tab.value === page && !review.value && !mixed.value
-}
+
+const { navigate } = useApplication()
+const {
+  items,
+  hasCustomOrder,
+  pendingWorkspaceCount,
+  hasWorkspaceDetectionError,
+  itemIcon,
+  usesPluginIcon,
+} = useNavigationItems()
+
 const navigation = ref<HTMLElement>()
 const selection = ref<HTMLElement>()
 let observer: ResizeObserver | undefined
 let resizeFrame: number | undefined
 const observedLinks = new Set<HTMLElement>()
+
 function positionSelection() {
   const nav = navigation.value
   const background = selection.value
@@ -194,6 +50,7 @@ function positionSelection() {
     background.style.transition = ''
   }
 }
+
 function updateSelection() {
   const links = new Set(navigation.value?.querySelectorAll<HTMLElement>('.nav-link'))
   for (const link of observedLinks) {
@@ -210,6 +67,7 @@ function updateSelection() {
   }
   positionSelection()
 }
+
 function positionAfterResize() {
   if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
   // Chromium can report resize/media changes before applying the new CSS gap,
@@ -221,6 +79,7 @@ function positionAfterResize() {
     })
   })
 }
+
 onMounted(() => {
   observer = new ResizeObserver(positionSelection)
   if (navigation.value) observer.observe(navigation.value)
@@ -229,7 +88,9 @@ onMounted(() => {
   // ResizeObserver alone does not report that positional change.
   window.addEventListener('resize', positionAfterResize)
 })
+
 onUpdated(updateSelection)
+
 onBeforeUnmount(() => {
   window.removeEventListener('resize', positionAfterResize)
   if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
@@ -237,12 +98,13 @@ onBeforeUnmount(() => {
   observedLinks.clear()
 })
 </script>
+
 <template>
   <aside
     class="sidebar"
     :data-density="navigationPreferences.density"
     :data-always-labels="navigationPreferences.labels === 'always'"
-    :data-custom-order="navigationPreferences.order.length > 0"
+    :data-custom-order="hasCustomOrder"
   >
     <div class="sidebar-tools">
       <UiButton
@@ -272,7 +134,7 @@ onBeforeUnmount(() => {
         <template v-for="(item, index) in items" :key="item.id">
           <div
             v-if="
-              !navigationPreferences.order.length &&
+              !hasCustomOrder &&
               ((item.group === 'learning' && index === 0) ||
                 (item.group === 'management' && items[index - 1]?.group !== 'management'))
             "
@@ -291,7 +153,7 @@ onBeforeUnmount(() => {
               'workspace-nav': item.id === 'workspace',
               'plugin-nav-link': !!item.pluginId,
               'nav-utility-start':
-                !navigationPreferences.order.length &&
+                !hasCustomOrder &&
                 item.group === 'utility' &&
                 items[index - 1]?.group !== 'utility',
               'sidebar-help': item.id === 'help',
@@ -304,22 +166,19 @@ onBeforeUnmount(() => {
             :data-navigation-id="item.id"
             @click="item.action()"
           >
-            <span
-              v-if="item.pluginId && !iconOptions[navigationPreferences.icons[item.id] ?? '']"
-              class="plugin-nav-icon"
-              aria-hidden="true"
+            <span v-if="usesPluginIcon(item)" class="plugin-nav-icon" aria-hidden="true"
               ><PluginNavigationIcon :component="item.icon"
             /></span>
             <component :is="itemIcon(item)" v-else :size="16" aria-hidden="true" />
             <span class="nav-label">{{ t(item.label) }}</span>
             <span
-              v-if="item.id === 'workspace' && workspacePendingCount"
+              v-if="item.id === 'workspace' && pendingWorkspaceCount"
               class="nav-count"
               aria-hidden="true"
-              >{{ workspacePendingCount }}</span
+              >{{ pendingWorkspaceCount }}</span
             >
             <span
-              v-else-if="item.id === 'workspace' && workspaceDetectionError"
+              v-else-if="item.id === 'workspace' && hasWorkspaceDetectionError"
               class="nav-count"
               aria-hidden="true"
               >!</span

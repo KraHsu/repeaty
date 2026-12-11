@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { isMobileShell } from './fixtures/settings-flow'
 
 test('card previews use stacked sections and consistent icon actions while toolbar labels stay intact', async ({
   page,
@@ -23,6 +24,56 @@ test('card previews use stacked sections and consistent icon actions while toolb
     await page.evaluate((value) => {
       document.documentElement.style.fontSize = `${value * 100}%`
     }, scale)
+    if (width <= 720) {
+      await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
+    }
+    if (await isMobileShell(page)) {
+      const mobileList = page.locator('.mobile-card-list')
+      await expect(mobileList).toBeVisible()
+      await expect(page.locator('.card-table')).toHaveCount(0)
+      const mobileRow = mobileList
+        .locator('.mobile-card-row')
+        .filter({ has: page.locator('.mobile-card-row__front', { hasText: title }) })
+        .first()
+      await expect(mobileRow).toBeVisible()
+      const mobileLayout = await mobileRow.evaluate((element) => {
+        const front = element.querySelector('.mobile-card-row__front')!.getBoundingClientRect()
+        const back = element.querySelector('.mobile-card-row__back')!.getBoundingClientRect()
+        const badge = element.querySelector('.mobile-card-badge')!.getBoundingClientRect()
+        const trigger = element.querySelector('.mobile-card-row__trigger')!.getBoundingClientRect()
+        return {
+          frontBottom: front.bottom,
+          backTop: back.top,
+          triggerHeight: trigger.height,
+          badgeWidth: badge.width,
+          fits: trigger.right <= innerWidth + 1,
+        }
+      })
+      expect(mobileLayout.backTop).toBeGreaterThanOrEqual(mobileLayout.frontBottom - 1)
+      expect(mobileLayout.triggerHeight).toBeGreaterThanOrEqual(44)
+      expect(mobileLayout.badgeWidth).toBeGreaterThan(0)
+      expect(mobileLayout.fits).toBe(true)
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true)
+      await page.screenshot({
+        path: info.outputPath(`collection-${width}-${scale}.png`),
+        fullPage: false,
+        animations: 'disabled',
+      })
+      await mobileRow.locator('.mobile-card-row__trigger').click()
+      const inspectorSheet = page.getByRole('dialog', { name: '卡片检查器', exact: true })
+      await expect(inspectorSheet).toBeVisible()
+      await expect(inspectorSheet).toContainText(title)
+      await expect(inspectorSheet.getByRole('button', { name: '编辑', exact: true })).toBeVisible()
+      await expect(inspectorSheet.getByRole('button', { name: '暂停', exact: true })).toBeVisible()
+      await expect(inspectorSheet.getByRole('button', { name: '删除', exact: true })).toBeVisible()
+      await inspectorSheet.getByRole('button', { name: '关闭弹窗', exact: true }).click()
+      await expect(inspectorSheet).toHaveCount(0)
+      continue
+    }
     const layout = await row.evaluate((element) => {
       const question = element.querySelector('.card-row-title')!.getBoundingClientRect()
       const answer = element.querySelector('.card-row-answer')!.getBoundingClientRect()
