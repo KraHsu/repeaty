@@ -38,7 +38,7 @@ function onChange(value: unknown) {
 }
 </script>
 <template>
-  <div v-if="compact" class="form-field" :title="description">
+  <div v-if="compact" class="form-field study-priority-compact" :title="description">
     <label :for="id">{{ label ?? t('学习优先级') }}</label>
     <UiSelect
       :id="id"
@@ -48,6 +48,9 @@ function onChange(value: unknown) {
       :items="options"
       @update:model-value="onChange"
     />
+    <span v-if="inheritedFrom && modelValue === undefined" class="study-priority-origin">
+      {{ t('继承来源：{p0}。', { p0: inheritedFrom }) }}
+    </span>
   </div>
   <SettingField
     v-else
@@ -61,3 +64,13 @@ function onChange(value: unknown) {
     @update:model-value="onChange"
   />
 </template>
+<style scoped>
+.study-priority-origin {
+  font-size: var(--font-size-caption);
+  line-height: 1.3;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

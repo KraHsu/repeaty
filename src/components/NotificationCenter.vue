@@ -111,6 +111,18 @@ function inspectLog(logId: number, dismissModalId?: number) {
   overflow: visible;
   pointer-events: none;
 }
+/* While an application modal is open, anchor floating notifications near the top
+   center so they stay visible without covering modal footer action buttons. */
+body:has([data-app-modal-content]) .notification-center {
+  top: 12px;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
+  top: 48px;
+}
 .notification-stack {
   display: grid;
   gap: 10px;
@@ -169,7 +181,18 @@ function inspectLog(logId: number, dismissModalId?: number) {
   .notification-center {
     right: 16px;
     bottom: calc(14px + var(--log-panel-offset, 0px));
-    width: calc(100vw - 32px);
+    width: min(360px, calc(100vw - 32px));
+  }
+  body:has([data-app-modal-content]) .notification-center {
+    top: 10px;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    width: min(360px, calc(100vw - 24px));
+    transform: translateX(-50%);
+  }
+  body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
+    top: 46px;
   }
   .inline-notifications {
     margin: 1rem;

@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/empty-workspace'
 import type { Page, Route } from '@playwright/test'
+import { openSettings } from './fixtures/settings-flow'
 
 interface RelayEvent {
   deviceId: string
@@ -237,10 +238,7 @@ function createMockRelayRouter(requiredToken: string) {
 }
 
 async function openSyncSettings(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.getByRole('treeitem', { name: '连接', exact: true }).click()
-  const syncItem = page.getByRole('treeitem', { name: '设备同步', exact: true })
-  if (await syncItem.isVisible()) await syncItem.click()
+  await openSettings(page, 'connections.sync')
   await expect(page.getByRole('heading', { name: '公网中继同步' })).toBeVisible()
 }
 

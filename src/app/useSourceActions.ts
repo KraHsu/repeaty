@@ -80,16 +80,23 @@ export function useSourceActions({
   async function editSourceDetails(update: SourceDetailsUpdate) {
     return run(() => workspace.editSourceDetails(update), '材料信息已保存', {
       presentation: 'toast',
+      context: 'source-details',
     })
   }
   async function saveSourceExcerpt(input: SaveSourceExcerptInput) {
-    return run(() => workspace.saveSourceExcerpt(input), '摘录已保存', { presentation: 'toast' })
+    return run(() => workspace.saveSourceExcerpt(input), '摘录已保存', {
+      presentation: 'toast',
+      context: 'source-excerpt',
+    })
   }
   async function deleteSource(id: string, scope: string) {
     return run(() => workspace.deleteSource(id, scope), '材料已删除', { presentation: 'toast' })
   }
   async function arrangeSource(update: SourceQueueUpdate) {
-    return run(() => workspace.arrangeSource(update), '阅读安排已保存', { presentation: 'toast' })
+    return run(() => workspace.arrangeSource(update), '阅读安排已保存', {
+      presentation: 'toast',
+      context: 'source-schedule',
+    })
   }
   async function arrangeSources(update: SourceBatchUpdate) {
     return run(() => workspace.arrangeSources(update), '阅读安排已保存', { presentation: 'toast' })
