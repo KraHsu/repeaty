@@ -1685,7 +1685,7 @@
         }
       },
       "format": { "default": "plain", "type": "string", "enum": ["plain", "markdown"] },
-      "front": { "type": "string", "minLength": 1, "maxLength": 10000 },
+      "front": { "type": "string", "maxLength": 10000 },
       "back": { "type": "string", "maxLength": 10000 },
       "tags": {
         "maxItems": 20,
