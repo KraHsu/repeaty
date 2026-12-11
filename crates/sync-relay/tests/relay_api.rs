@@ -1733,3 +1733,102 @@ async fn cors_headers_are_disabled_by_default_and_restricted_to_allowlist_when_c
 
     server_cors.stop().await;
 }
+
+#[tokio::test]
+async fn out_of_order_event_gap_backfills_idempotently_while_rejecting_equivocation() {
+    let dir = TempDir::new().unwrap();
+    let cfg = Config::for_data_dir(dir.path())
+        .with_access_token("gap-token")
+        .unwrap();
+    let server = TestServer::start(cfg).await;
+    let client = Client::new();
+
+    let group_id = "11111111-2222-4333-8444-555555555555";
+    let auth = hex_sha256("gap-auth-secret");
+    let nonce_1 = STANDARD.encode([1u8; 12]);
+    let nonce_2 = STANDARD.encode([2u8; 12]);
+    let nonce_2_alt = STANDARD.encode([9u8; 12]);
+    let ct_1 = STANDARD.encode([0x11u8; 32]);
+    let ct_2 = STANDARD.encode([0x22u8; 32]);
+    let ct_2_alt = STANDARD.encode([0x99u8; 32]);
+
+    // Sequence 2 arrives first (gap at 1): relay stores it, receivedClock stays empty.
+    let push_gap = auth_req(
+        &client,
+        reqwest::Method::POST,
+        format!("{}/v1/groups/{group_id}/events", server.base_url),
+        &auth,
+        "devA",
+        Some("gap-token"),
+    )
+    .json(&json!({
+        "events": [{
+            "deviceId": "devA",
+            "sequence": 2,
+            "nonce": nonce_2,
+            "ciphertext": ct_2,
+        }]
+    }))
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(push_gap.status(), StatusCode::OK);
+    let body_gap: Value = push_gap.json().await.unwrap();
+    assert_eq!(body_gap["receivedClock"], json!({}));
+
+    // Re-pushing [1, 2] with identical deterministic ciphertext for #2 backfills the gap cleanly.
+    let push_backfill = auth_req(
+        &client,
+        reqwest::Method::POST,
+        format!("{}/v1/groups/{group_id}/events", server.base_url),
+        &auth,
+        "devA",
+        Some("gap-token"),
+    )
+    .json(&json!({
+        "events": [
+            {
+                "deviceId": "devA",
+                "sequence": 1,
+                "nonce": nonce_1,
+                "ciphertext": ct_1,
+            },
+            {
+                "deviceId": "devA",
+                "sequence": 2,
+                "nonce": nonce_2,
+                "ciphertext": ct_2,
+            }
+        ]
+    }))
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(push_backfill.status(), StatusCode::OK);
+    let body_backfill: Value = push_backfill.json().await.unwrap();
+    assert_eq!(body_backfill["receivedClock"], json!({ "devA": 2 }));
+
+    // Pushing a different ciphertext/nonce for #2 is still rejected as true equivocation.
+    let push_equiv = auth_req(
+        &client,
+        reqwest::Method::POST,
+        format!("{}/v1/groups/{group_id}/events", server.base_url),
+        &auth,
+        "devA",
+        Some("gap-token"),
+    )
+    .json(&json!({
+        "events": [{
+            "deviceId": "devA",
+            "sequence": 2,
+            "nonce": nonce_2_alt,
+            "ciphertext": ct_2_alt,
+        }]
+    }))
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(push_equiv.status(), StatusCode::CONFLICT);
+
+    server.stop().await;
+}

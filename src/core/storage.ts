@@ -1449,6 +1449,20 @@ export function createRepository(
     async deleteSyncConfig(key: string): Promise<void> {
       await (await database).delete('syncConfig', key)
     },
+    async ensureSyncIdentity(generate: () => string): Promise<string> {
+      const db = await database
+      const tx = db.transaction('syncConfig', 'readwrite')
+      const store = tx.objectStore('syncConfig')
+      const existing = (await store.get('identity')) as { id?: unknown } | undefined
+      if (existing && typeof existing.id === 'string' && isValidDeviceId(existing.id)) {
+        await tx.done
+        return existing.id
+      }
+      const id = generate()
+      await store.put({ id }, 'identity')
+      await tx.done
+      return id
+    },
     async syncRequest(method: string, payload: Record<string, unknown> = {}): Promise<unknown> {
       const db = await database
       switch (method) {

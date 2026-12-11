@@ -363,4 +363,162 @@ describe('browser E2EE device sync end-to-end', () => {
     await controller.dispose()
     await repo.close()
   })
+
+  it('re-pushes events idempotently after a dropped relay response without false equivocation', async () => {
+    const relay = createInMemoryRelay('retry-token')
+    let postEventsCount = 0
+    let staleStatusResponses = 2
+    const flakyFetch: typeof fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/status') && init?.method === 'GET' && staleStatusResponses > 0) {
+        staleStatusResponses -= 1
+        const match = url.pathname.match(/^\/v1\/groups\/([^/]+)\/status$/)
+        return new Response(
+          JSON.stringify({
+            protocol: PROTOCOL_VERSION,
+            groupId: decodeURIComponent(match![1]!),
+            receivedClock: {},
+          }),
+          { status: 200 },
+        )
+      }
+      const isPostEvents = url.pathname.endsWith('/events') && init?.method === 'POST'
+      const response = await relay.fetchImpl(input, init)
+      if (isPostEvents) {
+        postEventsCount += 1
+        if (postEventsCount === 1) {
+          // Event was already persisted on the relay, but the response was lost in transit.
+          throw new TypeError('network reset after server commit')
+        }
+      }
+      return response
+    }
+
+    const repo = createRepository(`sync-retry-${crypto.randomUUID()}`)
+    const deck: Deck = {
+      id: 'deck-retry',
+      name: 'Retry Deck',
+      description: '',
+      color: 'sage',
+      newLimit: 20,
+      reviewLimit: 100,
+      burySiblings: false,
+      leechThreshold: 8,
+      desiredRetention: 0.9,
+      createdAt: '2026-12-11T00:00:00.000Z',
+    }
+    const initial = await repo.load()
+    await repo.save(
+      saveNote(
+        { ...emptyLibrary(), decks: [deck] },
+        {
+          deckId: deck.id,
+          type: 'basic',
+          front: 'Q',
+          back: 'A',
+          tags: [],
+          frontMedia: [],
+          backMedia: [],
+        },
+      ),
+      initial.revision,
+    )
+
+    const sync = await createBrowserDeviceSync(
+      {
+        scope: repo.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async () => {},
+      },
+      repo,
+      flakyFetch,
+    )
+    await sync.run({
+      type: 'configure',
+      relayUrl: 'https://relay.example.test',
+      accessToken: 'retry-token',
+    })
+    await sync.run({ type: 'start' })
+
+    // First exchange fails after relay stored event #1; retry must re-encrypt identically and succeed.
+    await sync.run({ type: 'exchange' })
+    expect(postEventsCount).toBe(1)
+    expect(sync.state.value.error).toBeTruthy()
+
+    // Second exchange re-pushes event #1 against the relay that already holds it.
+    await sync.run({ type: 'exchange' })
+    expect(postEventsCount).toBe(2)
+    expect(sync.state.value.error).toBeNull()
+    expect(sync.state.value.phase).toBe('idle')
+
+    await sync.dispose()
+    await repo.close()
+  })
+
+  it('uses navigator.locks per scope to serialize concurrent browser sync requests', async () => {
+    const relay = createInMemoryRelay('lock-token')
+    const acquired: string[] = []
+    let active = 0
+    let maxOverlap = 0
+    let chain = Promise.resolve()
+    const fakeLocks = {
+      request: async <T>(
+        name: string,
+        _options: unknown,
+        cb: () => Promise<T>,
+      ): Promise<T> => {
+        const previous = chain
+        let release!: () => void
+        chain = new Promise<void>((r) => {
+          release = r
+        })
+        await previous
+        acquired.push(name)
+        active += 1
+        maxOverlap = Math.max(maxOverlap, active)
+        try {
+          return await cb()
+        } finally {
+          active -= 1
+          release()
+        }
+      },
+    }
+    const previousDescriptor = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: fakeLocks,
+    })
+
+    const repo = createRepository(`sync-lock-${crypto.randomUUID()}`)
+    await repo.load()
+    try {
+      const sync = await createBrowserDeviceSync(
+        {
+          scope: repo.scope(),
+          current: () => true,
+          blockedReason: () => null,
+          apply: async () => {},
+        },
+        repo,
+        relay.fetchImpl,
+      )
+      await sync.run({
+        type: 'configure',
+        relayUrl: 'https://relay.example.test',
+        accessToken: 'lock-token',
+      })
+      await sync.run({ type: 'start' })
+      await sync.run({ type: 'exchange' })
+      expect(acquired.every((name) => name === `repeaty-sync:${repo.scope()}`)).toBe(true)
+      expect(acquired.length).toBeGreaterThanOrEqual(2)
+      expect(maxOverlap).toBe(1)
+      await sync.dispose()
+    } finally {
+      if (previousDescriptor) Object.defineProperty(navigator, 'locks', previousDescriptor)
+      else Reflect.deleteProperty(navigator as unknown as Record<string, unknown>, 'locks')
+      await repo.close()
+    }
+  })
 })

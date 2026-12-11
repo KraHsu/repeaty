@@ -14,6 +14,7 @@ import {
 import {
   CHUNK_SIZE,
   PROTOCOL_VERSION,
+  canonicalJson,
   decodeBase64,
   decodeGroupKey,
   decryptBytes,
@@ -21,7 +22,7 @@ import {
   deriveObjectKey,
   encodeBase64,
   encodeGroupKey,
-  encryptBytes,
+  encryptBytesDeterministic,
   eventAad,
   generateDeviceId,
   generateGroupKey,
@@ -133,6 +134,45 @@ function unavailableController(): DeviceSyncController {
   }
 }
 
+const LOCKED_METHODS = new Set([
+  'start',
+  'configure',
+  'join',
+  'leave',
+  'relay/status',
+  'relay/events/push',
+  'relay/events/pull',
+  'relay/objects/list',
+  'relay/objects/init',
+  'relay/objects/write',
+  'relay/objects/read',
+  'relay/objects/finish',
+  'journal/receive',
+  'objects/write',
+  'objects/finish',
+])
+
+async function withSyncLock<T>(
+  scope: string,
+  signal: AbortSignal | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  if (!locks?.request) return fn()
+  try {
+    return await locks.request(
+      `repeaty-sync:${scope}`,
+      signal ? { signal } : {},
+      () => fn(),
+    )
+  } catch (issue) {
+    if (issue instanceof DOMException && issue.name === 'AbortError') {
+      throw new Error('sync-cancelled')
+    }
+    throw issue
+  }
+}
+
 export async function createBrowserDeviceSync(
   options: DeviceSyncOptions,
   repository: BrowserSyncRepository | undefined = options.storage,
@@ -148,12 +188,17 @@ export async function createBrowserDeviceSync(
   }
 
   const relay = new BrowserRelayClient(fetchImpl)
-  let identity = await repository.readSyncConfig<SyncIdentityConfig>('identity')
-  if (!identity || !isValidDeviceId(identity.id)) {
-    identity = { id: generateDeviceId() }
-    await repository.writeSyncConfig('identity', identity)
-  }
-  const deviceId = identity.id
+  const deviceId = await withSyncLock(options.scope, undefined, async () => {
+    if (repository.ensureSyncIdentity) {
+      return repository.ensureSyncIdentity(generateDeviceId)
+    }
+    let identity = await repository.readSyncConfig<SyncIdentityConfig>('identity')
+    if (!identity || !isValidDeviceId(identity.id)) {
+      identity = { id: generateDeviceId() }
+      await repository.writeSyncConfig('identity', identity)
+    }
+    return identity.id
+  })
 
   let activeGroupId: string | null = null
   let paused = false
@@ -270,9 +315,9 @@ export async function createBrowserDeviceSync(
             ) {
               throw new Error('sync-invalid-data')
             }
-            const plaintext = textEncoder.encode(JSON.stringify(event))
+            const plaintext = textEncoder.encode(canonicalJson(event))
             const aad = eventAad(group.groupId, eventDeviceId, sequence)
-            const sealed = await encryptBytes(encKey, aad, plaintext)
+            const sealed = await encryptBytesDeterministic(encKey, aad, plaintext)
             envelopes.push({
               deviceId: eventDeviceId,
               sequence,
@@ -357,9 +402,9 @@ export async function createBrowserDeviceSync(
         case 'relay/objects/init': {
           const meta = parseObjectMeta(payload.object)
           const objectKey = await deriveObjectKey(encKey, meta.kind, meta.id, meta.hash)
-          const plaintext = textEncoder.encode(JSON.stringify(meta))
+          const plaintext = textEncoder.encode(canonicalJson(meta))
           const aad = objectMetaAad(group.groupId, objectKey)
-          const sealed = await encryptBytes(encKey, aad, plaintext)
+          const sealed = await encryptBytesDeterministic(encKey, aad, plaintext)
           const response = await relay.initObject(
             group,
             deviceId,
@@ -396,7 +441,7 @@ export async function createBrowserDeviceSync(
           }
           const objectKey = await deriveObjectKey(encKey, meta.kind, meta.id, meta.hash)
           const aad = objectChunkAad(group.groupId, objectKey, offset)
-          const sealed = await encryptBytes(encKey, aad, raw)
+          const sealed = await encryptBytesDeterministic(encKey, aad, raw)
           const response = await relay.putChunk(
             group,
             deviceId,
@@ -441,12 +486,7 @@ export async function createBrowserDeviceSync(
     }
   }
 
-  async function request(method: string, rawPayload: unknown = {}): Promise<unknown> {
-    const payload =
-      rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
-        ? (rawPayload as Record<string, unknown>)
-        : {}
-
+  async function runRequest(method: string, payload: Record<string, unknown>): Promise<unknown> {
     const journal = (await repository!.syncRequest('journal/status')) as {
       groupId: string | null
       clock: Record<string, number>
@@ -617,6 +657,17 @@ export async function createBrowserDeviceSync(
       default:
         throw new Error('sync-invalid-method')
     }
+  }
+
+  async function request(method: string, rawPayload: unknown = {}): Promise<unknown> {
+    const payload =
+      rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
+        ? (rawPayload as Record<string, unknown>)
+        : {}
+    if (LOCKED_METHODS.has(method)) {
+      return withSyncLock(options.scope, activeAbort.signal, () => runRequest(method, payload))
+    }
+    return runRequest(method, payload)
   }
 
   return createSyncController({

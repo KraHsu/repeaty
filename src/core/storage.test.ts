@@ -431,3 +431,22 @@ it.each([4, 5, 18])(
     await repo.close()
   },
 )
+
+it('allocates a single sync device identity atomically across concurrent callers', async () => {
+  const name = `sync-identity-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  await repo.load()
+  const first = 'a'.repeat(64)
+  const second = 'b'.repeat(64)
+  const third = 'c'.repeat(64)
+  const [id1, id2, id3] = await Promise.all([
+    repo.ensureSyncIdentity(() => first),
+    repo.ensureSyncIdentity(() => second),
+    repo.ensureSyncIdentity(() => third),
+  ])
+  expect(id1).toBe(first)
+  expect(id2).toBe(first)
+  expect(id3).toBe(first)
+  expect(await repo.readSyncConfig<{ id: string }>('identity')).toEqual({ id: first })
+  await repo.close()
+})

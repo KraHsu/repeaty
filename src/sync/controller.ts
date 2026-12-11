@@ -30,6 +30,7 @@ export interface BrowserSyncStorage {
   readSyncConfig<T = unknown>(key: string): Promise<T | undefined>
   writeSyncConfig(key: string, value: unknown): Promise<void>
   deleteSyncConfig(key: string): Promise<void>
+  ensureSyncIdentity?(generate: () => string): Promise<string>
   syncRequest(method: string, payload?: Record<string, unknown>): Promise<unknown>
 }
 export interface DeviceSyncOptions {
