@@ -800,6 +800,55 @@ watch([() => source.value?.id, () => source.value?.mediaId], () => {
   schedulingRead.value = false
   resettingInterval.value = false
 })
+const narrowViewport = useMediaQuery('(max-width: 720px)')
+const wideViewport = useMediaQuery('(min-width: 721px)')
+const isMobile = computed(() => !desktopEdition && narrowViewport.value && !wideViewport.value)
+const mobileReaderOpen = ref(Boolean(props.session))
+const mobileActionsOpen = ref(false)
+const liveReadingFraction = ref<number | null>(null)
+const contextPanel = ref<HTMLElement>()
+const mobileReaderActive = computed(
+  () =>
+    isMobile.value &&
+    section.value === 'library' &&
+    (inRound.value || (mobileReaderOpen.value && !!source.value)),
+)
+const mobileListHidden = computed(() => isMobile.value && !mobileReaderActive.value)
+watch(
+  isMobile,
+  (mobile, wasMobile) => {
+    if (!mobile) {
+      mobileActionsOpen.value = false
+      return
+    }
+    if (wasMobile === false && source.value && section.value === 'library') {
+      mobileReaderOpen.value = true
+    }
+  },
+  { flush: 'sync' },
+)
+watch(
+  () => props.scope,
+  () => {
+    mobileReaderOpen.value = Boolean(props.session)
+    mobileActionsOpen.value = false
+    liveReadingFraction.value = null
+  },
+  { flush: 'sync' },
+)
+watch(
+  () => props.session,
+  (session) => {
+    if (session && isMobile.value) mobileReaderOpen.value = true
+  },
+)
+watch([() => source.value?.id, () => source.value?.mediaId], ([id]) => {
+  liveReadingFraction.value = null
+  if (!id) {
+    mobileReaderOpen.value = false
+    mobileActionsOpen.value = false
+  }
+})
 const canMove = computed(
   () =>
     !props.busy &&
@@ -807,7 +856,7 @@ const canMove = computed(
     !moving.value &&
     !loading.value &&
     !error.value &&
-    (!!reader.value?.ready || editingContent.value),
+    (!!reader.value?.ready || editingContent.value || mobileListHidden.value),
 )
 // Locating an excerpt only moves within the already loaded immutable text.
 // Background persistence must not disable its focused keyboard control.
@@ -880,7 +929,11 @@ defineExpose({
       arranging.value ||
       loading.value ||
       undoing.value ||
-      (!!source.value && !editingContent.value && !error.value && !reader.value?.ready),
+      (!!source.value &&
+        !editingContent.value &&
+        !error.value &&
+        !mobileListHidden.value &&
+        !reader.value?.ready),
   ),
 })
 function showRound(next: ReadingRound) {
@@ -928,7 +981,7 @@ async function beginRound(filter?: SourceFilter) {
   moving.value = true
   emit('clearNotice')
   try {
-    if (source.value && !(await savePosition())) return
+    if (source.value && !mobileListHidden.value && !(await savePosition())) return
     if (!alive || props.scope !== scope) return
     const next = startReadingRound(props.library.sources, today.value, chosen, props.library)
     if (!next.entries.length) return
@@ -1373,50 +1426,6 @@ const readerActions = computed<MenuAction[]>(() => [
       ]
     : []),
 ])
-const narrowViewport = useMediaQuery('(max-width: 720px)')
-const wideViewport = useMediaQuery('(min-width: 721px)')
-const isMobile = computed(() => !desktopEdition && narrowViewport.value && !wideViewport.value)
-const mobileReaderOpen = ref(Boolean(props.session))
-const mobileActionsOpen = ref(false)
-const liveReadingFraction = ref<number | null>(null)
-const contextPanel = ref<HTMLElement>()
-const mobileReaderActive = computed(
-  () =>
-    isMobile.value &&
-    section.value === 'library' &&
-    (inRound.value || (mobileReaderOpen.value && !!source.value)),
-)
-watch(isMobile, (mobile, wasMobile) => {
-  if (!mobile) {
-    mobileActionsOpen.value = false
-    return
-  }
-  if (wasMobile === false && source.value && section.value === 'library') {
-    mobileReaderOpen.value = true
-  }
-})
-watch(
-  () => props.scope,
-  () => {
-    mobileReaderOpen.value = Boolean(props.session)
-    mobileActionsOpen.value = false
-    liveReadingFraction.value = null
-  },
-  { flush: 'sync' },
-)
-watch(
-  () => props.session,
-  (session) => {
-    if (session && isMobile.value) mobileReaderOpen.value = true
-  },
-)
-watch([() => source.value?.id, () => source.value?.mediaId], ([id]) => {
-  liveReadingFraction.value = null
-  if (!id) {
-    mobileReaderOpen.value = false
-    mobileActionsOpen.value = false
-  }
-})
 function onReaderPosition(update: ReadingUpdate) {
   liveReadingFraction.value = update.position.fraction
   props.reading.record(update)
@@ -2288,6 +2297,7 @@ function runMobileAction(action: () => unknown) {
             </div>
             <div class="app-section-divider app-section-stack">
               <SourceReader
+                v-if="!mobileListHidden"
                 :actions="readerActions"
                 :hold-reading="reading.holdForAction"
                 :editable="!!workbench && !session"
@@ -4087,8 +4097,15 @@ function runMobileAction(action: () => unknown) {
     line-height: 1.3;
   }
   .sources-page.source-mobile-reader-active :deep(.source-markdown-preview) {
-    max-height: none;
-    overflow: visible;
+    max-height: max(
+      16rem,
+      calc(
+        100dvh - var(--mobile-topbar-h, 50px) - var(--mobile-cmdbar-h, 62px) -
+          var(--safe-top, 0px) - var(--safe-bottom, 0px) - 110px
+      )
+    );
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
     font-size: var(--font-size-reading, 1.0625rem);
     line-height: var(--line-height-reading, 1.75);
   }
