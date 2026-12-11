@@ -33,6 +33,7 @@ type Plan = {
   checks: (() => boolean)[]
   expires: number
   fingerprint: string
+  release: () => void
 }
 const mutation = z.object({
   expectedRevision: z.number().int().nonnegative(),
@@ -80,6 +81,7 @@ export function createCollectionCommands(context: LibraryContext) {
           return { revision: context.revision, workspaceScope: scope }
         },
         discardCollection(id) {
+          plans.get(id)?.release()
           plans.delete(id)
         },
         async prepareCollection(request, signal) {
@@ -90,6 +92,8 @@ export function createCollectionCommands(context: LibraryContext) {
           }
           check()
           signal?.throwIfAborted()
+          const releasePrepare = context.holdPendingPlan()
+          try {
           const startRevision = context.revision
           const controller = signal ?? new AbortController().signal
           const files = [...(request.files ?? [])]
@@ -257,7 +261,11 @@ export function createCollectionCommands(context: LibraryContext) {
           )
           check(startRevision)
           controller.throwIfAborted()
-          for (const [id, plan] of plans) if (plan.expires < Date.now()) plans.delete(id)
+          for (const [id, plan] of plans)
+            if (plan.expires < Date.now()) {
+              plan.release()
+              plans.delete(id)
+            }
           if (plans.size >= 4) throw new Error('请先确认或取消其他收集预览。')
           plans.set(visible.id, {
             visible,
@@ -265,8 +273,12 @@ export function createCollectionCommands(context: LibraryContext) {
             checks,
             expires: Date.now() + 15 * 60_000,
             fingerprint,
+            release: context.holdPendingPlan(),
           })
           return structuredClone(visible)
+          } finally {
+            releasePrepare()
+          }
         },
         async commitCollection(input) {
           const request = mutation
@@ -284,7 +296,10 @@ export function createCollectionCommands(context: LibraryContext) {
             id = await digest(`collection:${request.operationId}`)
           check()
           const prior = receipt(context.library.value, id, fingerprint)
-          if (prior) return { sourceIds: prior.result.sourceIds, revision: context.revision }
+          if (prior) {
+            plan.release()
+            return { sourceIds: prior.result.sourceIds, revision: context.revision }
+          }
           check(request.expectedRevision)
           if (
             request.expectedRevision !== plan.visible.revision ||
@@ -352,6 +367,7 @@ export function createCollectionCommands(context: LibraryContext) {
             },
             { assets: [...uploads.values()], reason: '收集材料前', undoLabel: '收集材料' },
           )
+          plan.release()
           check()
           return { sourceIds, revision: context.revision }
         },

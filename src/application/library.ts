@@ -50,6 +50,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     operations,
     redoOperations,
   } = state
+  const pendingPlans = state.pendingPlans ?? { value: 0 }
   const { createWorkspaceRepository, desktopEdition, canReviewCard } = dependencies
 
   const backupListWarning = '修改已保存，但暂时无法读取快照列表。'
@@ -101,6 +102,16 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     }
     return pending
   }
+  function holdPendingPlan() {
+    const owner = epoch
+    let released = false
+    pendingPlans.value += 1
+    return () => {
+      if (released) return
+      released = true
+      if (owner === epoch) pendingPlans.value = Math.max(0, pendingPlans.value - 1)
+    }
+  }
   async function refreshBackups() {
     const target = repository,
       request = ++backupRead
@@ -120,6 +131,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     const owner = ++epoch
     exclusiveOwner = owner
     exclusiveActive = 0
+    pendingPlans.value = 0
     const owns = () => owner === epoch
     busy.value = true
     ready.value = false
@@ -199,6 +211,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       owner = ++epoch
       exclusiveOwner = owner
       exclusiveActive = 1
+      pendingPlans.value = 0
       repository = next
       ++backupRead
       library.value = saved.library
@@ -624,6 +637,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     undoRecordedOperation,
     undoRating,
     refreshBackups,
+    holdPendingPlan,
     draftRepository,
     canReviewCard,
     get repository() {
@@ -709,6 +723,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
         ++epoch
         exclusiveOwner = epoch
         exclusiveActive = 0
+        pendingPlans.value = 0
         ++backupRead
         initialization = undefined
         ready.value = false

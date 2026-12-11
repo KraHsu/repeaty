@@ -22,6 +22,7 @@ export function useLibrary(pinia?: Pinia) {
     backups: readonly(state.backups),
     backupError: readonly(state.backupError),
     readingUndo: readonly(state.readingUndo),
+    pendingPlans: readonly(state.pendingPlans),
     lastOperation: state.lastOperation,
     canUndoOperation: state.canUndoOperation,
     canRedoOperation: state.canRedoOperation,

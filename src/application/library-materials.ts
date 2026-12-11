@@ -200,6 +200,7 @@ type ImportPlan = {
   sources: PlannedSource[]
   importer: MaterialImporterContribution
   expiresAt: number
+  release: () => void
 }
 
 /** Library-owned transaction facade. Views and plugins never acquire the repository write port. */
@@ -214,7 +215,11 @@ export function createMaterialCommands(context: LibraryContext) {
       if (existing) return existing
       const plans = new Map<string, ImportPlan>()
       const checkPlanCapacity = () => {
-        for (const [id, plan] of plans) if (plan.expiresAt < Date.now()) plans.delete(id)
+        for (const [id, plan] of plans)
+          if (plan.expiresAt < Date.now()) {
+            plan.release()
+            plans.delete(id)
+          }
         if (plans.size >= 4) throw new Error('待确认的导入过多，请先确认或取消。')
       }
       let target: LibraryContext['repository'] | undefined
@@ -310,7 +315,10 @@ export function createMaterialCommands(context: LibraryContext) {
           throw new Error('摘录与原文不一致，请重新选取。')
         return { ...data, excerpt: { ...excerpt, locator } }
       }
-      const clear = () => plans.clear()
+      const clear = () => {
+        for (const plan of plans.values()) plan.release()
+        plans.clear()
+      }
       plugin.signal.addEventListener('abort', clear, { once: true })
       const api: MaterialHostApi = {
         capabilities() {
@@ -552,7 +560,9 @@ export function createMaterialCommands(context: LibraryContext) {
             throw new Error('关联文件路径或大小无效；每批总大小不得超过128 MB。')
           const startRevision = context.revision
           const files = [...request.files]
-          return plugin.runTask(
+          const releasePrepare = context.holdPendingPlan()
+          try {
+            return await plugin.runTask(
             { id: `import-${crypto.randomUUID()}`, title: importer.title, signal },
             async (task) => {
               const prepared: PlannedSource[] = []
@@ -727,12 +737,17 @@ export function createMaterialCommands(context: LibraryContext) {
                 sources: prepared,
                 importer,
                 expiresAt: Date.now() + 15 * 60_000,
+                release: context.holdPendingPlan(),
               })
               return structuredClone(visible)
             },
           )
+          } finally {
+            releasePrepare()
+          }
         },
         discardImport(id) {
+          plans.get(id)?.release()
           plans.delete(id)
         },
         async commitImport(request) {
@@ -745,8 +760,10 @@ export function createMaterialCommands(context: LibraryContext) {
             throw new Error('材料导入器已变化，请重新预览。')
           const id = await receiptId(request.operationId)
           const completed = prior(id, plan.fingerprint, 'import')
-          if (completed)
+          if (completed) {
+            plan.release()
             return { sourceIds: [...completed.result.sourceIds], revision: context.revision }
+          }
           revision(request.expectedRevision)
           if (request.expectedRevision !== plan.public.revision)
             throw new Error('导入预览已过期，请重新选择文件。')
@@ -778,6 +795,7 @@ export function createMaterialCommands(context: LibraryContext) {
               undoLabel: additions.length ? '导入材料' : false,
             },
           )
+          plan.release()
           assertCurrent()
           return { sourceIds, revision: context.revision }
         },

@@ -263,3 +263,93 @@ it('isolates plugin listener errors and releases subscriptions created outside t
   unsubscribe()
   effect.stop()
 })
+
+it('does not flush on window focus or visible transition, and flushes on blur or hidden', async () => {
+  const record = vi.fn().mockResolvedValue(undefined)
+  const { effect, advance } = trackingFixture(record)
+  await advance()
+
+  window.dispatchEvent(new Event('focus'))
+  await settle()
+  expect(record).not.toHaveBeenCalled()
+
+  document.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  expect(record).not.toHaveBeenCalled()
+
+  window.dispatchEvent(new Event('blur'))
+  await settle()
+  expect(record).toHaveBeenCalledTimes(1)
+  expect(record.mock.calls[0]![0][0].activeMs).toBe(1000)
+
+  await advance()
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  document.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+  expect(record).toHaveBeenCalledTimes(2)
+  expect(record.mock.calls[1]![0][0].activeMs).toBe(2000)
+
+  effect.stop()
+})
+
+it('defers automatic flushes while paused and flushes accumulated time when unpaused or closed', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-10-30T06:00:00Z'))
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  let monotonic = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => monotonic)
+  const library = shallowRef(fixture())
+  const begin = vi.fn(async () => {
+    library.value = {
+      ...library.value,
+      studySettings: [
+        { ...studySettings(library.value), statisticsSince: new Date().toISOString() },
+      ],
+    }
+  })
+  const record = vi.fn().mockResolvedValue(undefined)
+  const workspace = {
+    library,
+    scope: ref('a'),
+    ready: ref(true),
+    busy: ref(false),
+    beginStudyStatistics: begin,
+    recordStudyActivity: record,
+  } as unknown as ReturnType<typeof useLibrary>
+  const paused = ref(true)
+  const kind = ref<StudyActivity['kind']>('review')
+  const effect = effectScope()
+  const tracker = effect.run(() => useStudyActivity(workspace, kind, { paused }))!
+
+  // Initial statisticsSince setup and periodic/blur flushes stay paused during sensitive workflows.
+  await settle()
+  expect(begin).not.toHaveBeenCalled()
+  for (let i = 0; i < 31; i++) {
+    monotonic += 1000
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  window.dispatchEvent(new Event('blur'))
+  await settle()
+  expect(begin).not.toHaveBeenCalled()
+  expect(record).not.toHaveBeenCalled()
+
+  // Unpausing immediately flushes the deferred initial marker and accumulated rows.
+  paused.value = false
+  await settle()
+  expect(begin).toHaveBeenCalledOnce()
+  expect(record).toHaveBeenCalledOnce()
+  expect(record.mock.calls[0]![0][0].activeMs).toBe(31_000)
+
+  // Explicit close still persists study time even while paused.
+  paused.value = true
+  window.dispatchEvent(new KeyboardEvent('keydown'))
+  for (let i = 0; i < 2; i++) {
+    monotonic += 1000
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  await tracker.close()
+  expect(record).toHaveBeenCalledTimes(2)
+  expect(record.mock.calls[1]![0][0].activeMs).toBe(33_000)
+  effect.stop()
+})

@@ -1,7 +1,7 @@
 import { useNativeCollection } from './useNativeCollection'
 import { useDeviceSync } from './useDeviceSync'
 import { useSourceConnections } from './useSourceConnections'
-import { computed, onScopeDispose, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
 import { useReadingProgress } from '../composables/useReadingProgress'
@@ -147,6 +147,7 @@ export function createApplication() {
     })
   }
   const navigation = useAppNavigation(undefined, () => beforeLeave(true))
+  const activityPaused = ref(false)
   activity = useStudyActivity(
     workspace,
     computed(() => {
@@ -157,6 +158,7 @@ export function createApplication() {
           : 'review'
       return views.activeSource.value?.studying ? 'reading' : 'other'
     }),
+    { paused: activityPaused },
   )
   const studyActivity = activity
   onScopeDispose(plugins.setStudyHost((owner) => workspace.studyApi(owner, studyActivity)))
@@ -188,6 +190,22 @@ export function createApplication() {
       return null
     }),
     () => plugins.reloadPlugins(),
+  )
+  watch(
+    () =>
+      navigation.modal.value !== null ||
+      workspace.pendingPlans.value > 0 ||
+      !!transfers.transfer.value ||
+      !!transfers.pendingBackup.value ||
+      !!transfers.pendingSnapshot.value ||
+      deviceSync.state.value.phase === 'busy' ||
+      deviceSync.state.value.preview !== null ||
+      deviceSync.state.value.conflicts.length > 0 ||
+      deviceSync.state.value.invite !== null,
+    (value) => {
+      activityPaused.value = value
+    },
+    { immediate: true, flush: 'sync' },
   )
   watch(workspace.scope, () => {
     navigation.resetLibrary()

@@ -29,6 +29,7 @@ export interface LibraryState {
   readingUndo: Cell<ReadingUndo | undefined>
   operations: Cell<UndoEntry[]>
   redoOperations: Cell<UndoEntry[]>
+  pendingPlans?: Cell<number>
 }
 export interface CommitOptions {
   sync?: import('../sync/commit').SyncCommit
@@ -73,6 +74,7 @@ export interface LibraryContext extends LibraryState {
   undoRecordedOperation(id: string): Promise<Operation>
   undoRating(): Promise<void>
   refreshBackups(): Promise<void>
+  holdPendingPlan(): () => void
   draftRepository(scope: string): unknown
   canReviewCard: CardEligibility
 }
