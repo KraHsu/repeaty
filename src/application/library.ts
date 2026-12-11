@@ -504,13 +504,17 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
         canUndoReading(library.value, readingUndo.value),
     },
     commands: {
+      syncStorage() {
+        return repository && 'syncRequest' in repository ? repository : undefined
+      },
       async applyDeviceSync(
         expectedScope: string,
         expectedRevision: number,
         next: Library,
         options: Pick<CommitOptions, 'retired' | 'sync'>,
       ) {
-        if (!desktopEdition) throw new Error('sync-desktop-required')
+        if (!desktopEdition && !(repository && 'syncRequest' in repository))
+          throw new Error('sync-desktop-required')
         if (expectedScope !== scope.value || expectedRevision !== revision || !options.sync)
           throw new Error('sync-preview-stale')
         await commit(

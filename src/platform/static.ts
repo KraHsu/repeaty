@@ -2,12 +2,16 @@ import { ref, defineAsyncComponent, type Component } from 'vue'
 export const workspaceAvailable = ref(true)
 import { createRepository } from '../core/storage'
 import type { LearningReader } from '../core/learning-reader'
+import { createBrowserDeviceSync } from '../browser/device-sync'
 export const PlatformSettings: Component | undefined = undefined
+export const SyncSettingsPanel: Component | undefined = defineAsyncComponent(
+  () => import('../sync/SyncSettings.vue'),
+)
 export const createDeviceSync:
   | ((
       options: import('../sync/controller').DeviceSyncOptions,
     ) => Promise<import('../sync/controller').DeviceSyncController>)
-  | undefined = undefined
+  | undefined = (options) => createBrowserDeviceSync(options, options.storage)
 export const DraftWorkbench: Component | undefined = undefined
 export const DesktopTitlebar: Component | undefined = undefined
 export const WorkspaceBackupTools: Component | undefined = undefined

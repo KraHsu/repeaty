@@ -19,6 +19,7 @@ const LanguageSettings = defineAsyncComponent(() => import('../components/Langua
 export interface ApplicationSettingsOptions {
   scope: () => string
   platformSettings?: Component
+  syncSettings?: Component
 }
 
 function category(id: string, title: string): SettingsCategory {
@@ -246,6 +247,26 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
         ),
       )
     }
+  } else if (options.syncSettings) {
+    const SyncSettings = options.syncSettings
+    entries.push(
+      entry(
+        {
+          id: 'sync',
+          get title() {
+            return t('设备同步')
+          },
+          category: [category('connections', '连接'), category('sync', '设备同步')],
+          component: markRaw(
+            defineComponent({
+              name: 'SyncSettingsEntry',
+              setup: () => () => h(SyncSettings),
+            }),
+          ),
+        },
+        true,
+      ),
+    )
   }
   entries.push(
     entry(

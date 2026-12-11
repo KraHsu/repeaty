@@ -6,7 +6,7 @@ import SyncSettings from './SyncSettings.vue'
 import { setLocale } from '../i18n'
 import { useLogs } from '../logs'
 import { useNotifications } from '../notifications'
-import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncUiState } from '../sync/ui'
+import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncUiState } from './ui'
 
 let unmount: (() => void) | undefined
 const clipboard = vi.fn(async (_value: string) => {})

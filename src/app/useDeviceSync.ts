@@ -66,6 +66,7 @@ export function useDeviceSync(
             scope,
             current,
             blockedReason: () => blockedReason.value,
+            storage: workspace.syncStorage?.(),
             apply: (expectedScope, revision, library, options) =>
               workspace.applyDeviceSync(expectedScope, revision, library, options),
             afterApply,
