@@ -342,3 +342,35 @@ it('morphs the floating review dock in place and wires mobile meta, edit, and un
     host.remove()
   }
 })
+
+it('locks concurrent undoLast invocations synchronously while undo is in flight (R6)', async () => {
+  const mounted = await mountReview(false)
+  try {
+    await grade()
+    expect(mounted.props.submit).toHaveBeenCalledOnce()
+
+    let finishUndo!: (value: boolean) => void
+    const undoSpy = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishUndo = resolve
+        }),
+    )
+    mounted.props.undo = undoSpy
+    await nextTick()
+
+    const first = mounted.component.value!.undoLast()
+    expect(mounted.component.value!.locked).toBe(true)
+    const second = mounted.component.value!.undoLast()
+    expect(undoSpy).toHaveBeenCalledTimes(1)
+
+    mounted.props.library = undoReview(mounted.props.library)
+    finishUndo(true)
+    await Promise.all([first, second])
+    await flush()
+    expect(mounted.component.value!.locked).toBe(false)
+    expect(undoSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    mounted.close()
+  }
+})

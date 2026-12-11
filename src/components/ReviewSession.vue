@@ -453,9 +453,11 @@ async function grade(value: Grade) {
         : await props.recordPlainPractice(practiceEventId!, id, props.workspaceScope)
       : await props.submit(id, value, questionState.assessment, questionState.practiceId)
     if (saved) {
+      const submittedReview = practice.value ? undefined : props.library.reviews.at(-1)
+      const submittedOperationId = props.lastOperationId
       await complete?.()
-      const effects = practice.value ? undefined : props.library.reviews.at(-1)?.effects
-      const context = props.library.reviews.at(-1)?.id
+      const effects = submittedReview?.effects
+      const context = submittedReview?.id
       if (effects?.siblings.length)
         notify(
           msg('同笔记的 {count} 张关联卡片已自动暂缓至明天。', { count: effects.siblings.length }),
@@ -467,8 +469,8 @@ async function grade(value: Grade) {
       studied.value.push({
         id,
         grade: value,
-        reviewId: practice.value ? undefined : props.library.reviews.at(-1)?.id,
-        operationId: props.lastOperationId,
+        reviewId: submittedReview?.id,
+        operationId: submittedOperationId,
         practiceEventId,
       })
       completed.value++
@@ -484,15 +486,24 @@ async function undoLast() {
   const id = practice.value ? studied.value.at(-1)?.id : props.library.reviews.at(-1)?.cardId
   const reviewId = props.library.reviews.at(-1)?.id
   const eventId = studied.value.at(-1)?.practiceEventId
-  if (practice.value && eventId && !(await props.undoPlainPractice(eventId, props.workspaceScope)))
-    return
-  if (practice.value || (await props.undo())) {
-    if (practice.value) {
-      studied.value.pop()
-      completed.value = Math.max(0, completed.value - 1)
-    } else if (reviewId) rememberRatingUndo(reviewId)
-    selectNext()
-    if (queue.value.some((card) => card.id === id)) currentId.value = id
+  grading.value = true
+  try {
+    if (
+      practice.value &&
+      eventId &&
+      !(await props.undoPlainPractice(eventId, props.workspaceScope))
+    )
+      return
+    if (practice.value || (await props.undo())) {
+      if (practice.value) {
+        studied.value.pop()
+        completed.value = Math.max(0, completed.value - 1)
+      } else if (reviewId) rememberRatingUndo(reviewId)
+      selectNext()
+      if (queue.value.some((card) => card.id === id)) currentId.value = id
+    }
+  } finally {
+    grading.value = false
   }
 }
 async function changeCurrent(action: 'suspend' | 'bury') {

@@ -735,3 +735,43 @@ it('applies queue and title filters to the outline while retaining the matching 
   expect(document.body.textContent).not.toContain('Matching child')
   expect(document.body.textContent).toContain('Unrelated document')
 })
+
+it('blocks double commit while flushing a pending draft in SourceContentEditor (R6)', async () => {
+  const { source } = prepared(),
+    methods = actions()
+  let finishDraft!: () => void
+  const writeDraft = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finishDraft = resolve
+      }),
+  )
+  mount(() =>
+    h(SourceContentEditor, {
+      source,
+      text: '- 原始材料',
+      scope: 'local:one',
+      prepare: methods.prepareEditor,
+      writeDraft,
+      discardDraft: methods.discardDraft,
+      save: methods.editContent,
+    }),
+  )
+  await settle()
+  input('- 两次提交测试', '材料正文')
+  await nextTick()
+  const saveButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+    button.textContent?.includes('保存为新版本'),
+  )!
+  const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="材料正文"]')!
+  saveButton.click()
+  await nextTick()
+  expect(saveButton.disabled).toBe(true)
+  // Second trigger via shortcut while flush/writeDraft is still in flight must be ignored.
+  field.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }),
+  )
+  finishDraft()
+  await settle()
+  expect(methods.editContent).toHaveBeenCalledTimes(1)
+})

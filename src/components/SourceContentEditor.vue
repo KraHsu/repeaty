@@ -211,7 +211,14 @@ async function flush() {
   }
 }
 async function leave() {
-  if (await flush()) emit('close')
+  if (saving.value || loading.value) return
+  if (error.value && !locked.value) queueDraft()
+  saving.value = true
+  try {
+    if (await flush()) emit('close')
+  } finally {
+    if (alive) saving.value = false
+  }
 }
 async function discard() {
   if (saving.value || loading.value) return
@@ -238,9 +245,12 @@ async function discard() {
   }
 }
 async function commit() {
-  if (locked.value || !(await flush())) return
+  if (locked.value) return
+  if (error.value) queueDraft()
   saving.value = true
   try {
+    if (!(await flush())) return
+    if (!alive || stale.value || conflict.value) return
     const ok = await props.save({
       ...identity,
       ...state(),
