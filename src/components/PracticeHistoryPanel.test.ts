@@ -28,6 +28,23 @@ function mockWideViewport(matches: boolean) {
   })
 }
 
+function mockMobileViewport() {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width: 720px'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+}
+
 describe('PracticeHistoryPanel', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -137,6 +154,60 @@ describe('PracticeHistoryPanel', () => {
       expect(getAttempt).toHaveBeenCalledTimes(1)
       expect(onReveal).toHaveBeenCalledWith(latest.id)
       expect(host.querySelector('.history-inspector code')).not.toBeNull()
+    } finally {
+      app.unmount()
+      host.remove()
+    }
+  })
+
+  it('uses list-to-detail drill-down on mobile viewports with attempt switching and back navigation', async () => {
+    mockMobileViewport()
+    const library = practiceHistoryFixture(3)
+    const firstPractice = library.practices[0]!
+    library.attempts.push({
+      ...library.attempts[0]!,
+      id: 'attempt-mobile-second',
+      practiceId: firstPractice.id,
+      submittedAt: '2026-06-15T12:00:00.000Z',
+      code: 'def mobile_second(): return 7',
+    })
+
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp(PracticeHistoryPanel, { library })
+    app.use(createPinia())
+    try {
+      app.mount(host)
+      await settle()
+
+      expect(host.querySelector('.history-inspector')).toBeNull()
+      expect(host.querySelector('.history-mobile-detail-header')).toBeNull()
+      expect(host.querySelector('.attempt-code')).toBeNull()
+
+      const shells = [...host.querySelectorAll<HTMLElement>('.history-record-shell')]
+      const targetIndex = library.practices
+        .slice()
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+        .findIndex((p) => p.id === firstPractice.id)
+      shells[targetIndex]!.click()
+      await settle()
+
+      expect(host.querySelector('.history-mobile-detail-active')).not.toBeNull()
+      expect(host.querySelector('.history-mobile-detail-header')).not.toBeNull()
+      const inspector = host.querySelector('.history-inspector.is-mobile-detail')!
+      expect(inspector).not.toBeNull()
+      expect(inspector.querySelector('code')?.textContent).toBe('def mobile_second(): return 7')
+
+      const tabs = [...inspector.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      expect(tabs).toHaveLength(2)
+      tabs[0]!.click()
+      await settle()
+      expect(inspector.querySelector('code')?.textContent).toBe(library.attempts[0]!.code)
+
+      host.querySelector<HTMLButtonElement>('.history-mobile-back')!.click()
+      await settle()
+      expect(host.querySelector('.history-inspector')).toBeNull()
+      expect(host.querySelector('.history-mobile-detail-header')).toBeNull()
     } finally {
       app.unmount()
       host.remove()

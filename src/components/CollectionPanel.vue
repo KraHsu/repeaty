@@ -4,6 +4,8 @@ import { t, locale } from '../i18n'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import {
+  CheckSquare,
+  ChevronRight,
   History,
   Layers,
   PanelRight,
@@ -17,11 +19,13 @@ import {
   Trash2,
   X,
 } from '@lucide/vue'
+import AppModal from './AppModal.vue'
 import CardSearchInput from './CardSearchInput.vue'
 import CollectionSearchTools from './CollectionSearchTools.vue'
 import CardInspector from './CardInspector.vue'
 import MaterialStateIcon from './MaterialStateIcon.vue'
 import { appearance } from '../appearance'
+import { desktopEdition } from '../edition'
 import {
   cardViews,
   filterStates,
@@ -71,12 +75,28 @@ const targetDeck = ref(''),
   addTags = ref(''),
   removeTags = ref('')
 const wideScreen = useMediaQuery('(min-width: 80rem)')
+const narrowViewport = useMediaQuery('(max-width: 720px)')
+const wideViewport = useMediaQuery('(min-width: 721px)')
+const isMobile = computed(() => !desktopEdition && narrowViewport.value && !wideViewport.value)
 const inspectorOverride = shallowRef<boolean | null>(null)
-const showInspector = computed(() => inspectorOverride.value ?? wideScreen.value)
+const showInspector = computed(
+  () => !isMobile.value && (inspectorOverride.value ?? wideScreen.value),
+)
 const inspectedId = shallowRef('')
+const mobileFiltersOpen = ref(false)
+const mobileInspectorOpen = ref(false)
+const mobileMultiSelect = ref(false)
+const mobileQuickStates: readonly SearchFilter['state'][] = ['all', '待复习', '新卡片', '已暂停']
 
 watch(wideScreen, () => {
   inspectorOverride.value = null
+})
+watch(isMobile, (mobile) => {
+  if (!mobile) {
+    mobileFiltersOpen.value = false
+    mobileInspectorOpen.value = false
+    mobileMultiSelect.value = false
+  }
 })
 
 function toggleInspector() {
@@ -84,6 +104,7 @@ function toggleInspector() {
 }
 
 const cards = computed(() => cardViews(props.library))
+const deckNames = computed(() => new Map(props.library.decks.map((deck) => [deck.id, deck.name])))
 const historyCardIds = computed(() => new Set(props.library.practices.map((entry) => entry.cardId)))
 const filter = computed<SearchFilter>(() => ({
   query: query.value,
@@ -182,10 +203,12 @@ const inspectedCard = computed<CardView | null>(() => {
 watch(visible, (entries) => {
   if (!entries.length) {
     inspectedId.value = ''
+    mobileInspectorOpen.value = false
     return
   }
   if (!entries.some((card) => card.id === inspectedId.value)) {
     inspectedId.value = entries[0]!.id
+    if (mobileInspectorOpen.value) mobileInspectorOpen.value = false
   }
 })
 const selectedNotes = computed(() => [
@@ -258,9 +281,165 @@ async function editSelected() {
     removeTags.value = ''
   }
 }
+const mobileActiveFilterCount = computed(() => {
+  let count = 0
+  if (deckId.value) count++
+  if (state.value !== 'all' && !mobileQuickStates.includes(state.value)) count++
+  if (savedId.value) count++
+  return count
+})
+function cardFrontText(card: CardView) {
+  return card.front.trim() ? card.front : t('{p0} 个媒体', { p0: card.frontMedia.length })
+}
+function cardBackText(card: CardView) {
+  if (card.back.trim()) return card.back
+  if (card.backMedia.length) return t('{p0} 个媒体', { p0: card.backMedia.length })
+  return ''
+}
+function cardStatusText(card: CardView) {
+  return t(cardStatus(card, props.now, currentStudySettings.value))
+}
+function cardBadgeTone(card: CardView): 'due' | 'new' | 'warn' | 'rose' | 'gray' {
+  if (card.suspended) return 'warn'
+  if (card.leech) return 'rose'
+  if (card.schedule.state === 0) return 'new'
+  if (cardStatus(card, props.now, currentStudySettings.value) === '待复习') return 'due'
+  return 'gray'
+}
+function cardTypeLabel(card: CardView) {
+  if (card.type === 'cloze') return t('挖空 {number}', { number: Number(card.variant.slice(6)) })
+  if (card.type === 'plugin') {
+    return card.plugin?.id === 'leetcode' ? 'LeetCode' : (card.plugin?.id ?? t('插件'))
+  }
+  const base = t(noteTypes[card.type])
+  if (card.type === 'reversed') {
+    return `${base} · ${t(card.variant === 'reverse' ? '背面 → 正面' : '正面 → 背面')}`
+  }
+  return base
+}
+function cardStabilityLabel(card: CardView) {
+  if (card.schedule.state === 0 || card.schedule.stability <= 0) return '—'
+  const rounded =
+    card.schedule.stability >= 10
+      ? card.schedule.stability.toFixed(1)
+      : card.schedule.stability.toFixed(2)
+  return t('{days} 天', { days: rounded })
+}
+function cardDueLabel(card: CardView) {
+  if (card.suspended) return t('已暂停')
+  if (card.schedule.state === 0) return t('尚未开始')
+  return new Date(card.schedule.due).toLocaleString(locale.value, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+function toggleCardSelected(cardId: string, checked?: boolean) {
+  const isSelected = selected.value.includes(cardId)
+  const next = checked ?? !isSelected
+  selected.value = next
+    ? isSelected
+      ? selected.value
+      : [...selected.value, cardId]
+    : selected.value.filter((value) => value !== cardId)
+}
+function openMobileCard(card: CardView) {
+  if (mobileMultiSelect.value || selected.value.length > 0) {
+    toggleCardSelected(card.id)
+    return
+  }
+  inspectedId.value = card.id
+  mobileInspectorOpen.value = true
+}
+function toggleMobileMultiSelect() {
+  if (mobileMultiSelect.value || selected.value.length > 0) {
+    mobileMultiSelect.value = false
+    selected.value = []
+  } else {
+    mobileMultiSelect.value = true
+  }
+}
+function clearMobileFilters() {
+  query.value = ''
+  deckId.value = ''
+  state.value = 'all'
+  savedId.value = ''
+  savedName.value = ''
+}
 </script>
 <template>
-  <section class="cards-command-bar">
+  <section v-if="isMobile" class="mobile-cards-controls">
+    <div class="mobile-cards-search-row">
+      <CardSearchInput v-model="query" :library="library" />
+      <UiButton
+        variant="secondary"
+        type="button"
+        class="mobile-cards-filter-trigger"
+        :class="{ 'is-active': mobileActiveFilterCount > 0 }"
+        :aria-expanded="mobileFiltersOpen"
+        :aria-label="t('筛选笔记')"
+        @click="mobileFiltersOpen = true"
+      >
+        <SlidersHorizontal :size="17" aria-hidden="true" />
+        <span v-if="mobileActiveFilterCount" class="mobile-filter-count">{{
+          mobileActiveFilterCount
+        }}</span>
+      </UiButton>
+      <UiButton
+        variant="secondary"
+        type="button"
+        class="mobile-cards-select-trigger"
+        :class="{ 'is-active': mobileMultiSelect || selected.length > 0 }"
+        :aria-pressed="mobileMultiSelect || selected.length > 0"
+        :aria-label="t('批量选择')"
+        @click="toggleMobileMultiSelect"
+      >
+        <CheckSquare :size="17" aria-hidden="true" />
+      </UiButton>
+    </div>
+    <div class="mobile-cards-segments" role="group" :aria-label="t('筛选状态')">
+      <UiButton
+        v-for="entry in mobileQuickStates"
+        :key="entry"
+        variant="ghost"
+        type="button"
+        class="mobile-cards-segment"
+        :class="{ 'is-active': state === entry }"
+        :aria-pressed="state === entry"
+        @click="state = entry"
+      >
+        {{ entry === 'all' ? t('全部') : t(entry) }}
+      </UiButton>
+    </div>
+    <div class="mobile-cards-meta">
+      <span class="library-count" :aria-busy="loading">
+        {{ t('{p0} 张卡片 · 全库 {p1} 条笔记', { p0: result.total, p1: library.notes.length }) }}
+      </span>
+      <div class="mobile-cards-meta-actions">
+        <UiButton
+          v-if="mobileMultiSelect || selected.length > 0"
+          variant="ghost"
+          type="button"
+          class="mobile-cards-meta-btn"
+          @click="selectPage"
+        >
+          {{ allSelected ? t('取消选择') : t('选择本页') }}
+        </UiButton>
+        <UiButton
+          v-else
+          variant="ghost"
+          type="button"
+          class="mobile-cards-meta-btn"
+          @click="emit('review')"
+        >
+          <Repeat2 :size="15" aria-hidden="true" />{{ t('复习') }}
+        </UiButton>
+      </div>
+    </div>
+  </section>
+
+  <section v-else class="cards-command-bar">
     <div class="library-toolbar">
       <CardSearchInput v-model="query" :library="library" />
       <UiSelect
@@ -309,7 +488,7 @@ async function editSelected() {
       v-model:study-open="expanded"
       :saved-searches="library.savedSearches"
       :filter="filter"
-      :deck-name="library.decks.find((deck) => deck.id === deckId)?.name ?? t('全部卡组')"
+      :deck-name="deckNames.get(deckId) ?? t('全部卡组')"
       :busy="busy"
       :loading="loading"
       :error="!!result.error"
@@ -323,13 +502,58 @@ async function editSelected() {
 
   <p v-if="result.error" class="import-warning" role="alert">{{ t(result.error) }}</p>
 
-  <div class="library-count" :aria-busy="loading">
+  <div v-if="!isMobile" class="library-count" :aria-busy="loading">
     {{ t('{p0} 张卡片 · 全库 {p1} 条笔记', { p0: result.total, p1: library.notes.length }) }}
   </div>
 
   <div class="cards-workspace" :class="{ 'has-inspector': showInspector }">
     <div class="cards-main-column">
-      <div v-if="result.total" class="card-table-wrap">
+      <div v-if="result.total && isMobile" class="mobile-card-list" role="list">
+        <div
+          v-for="card in visible"
+          :key="card.id"
+          role="listitem"
+          class="mobile-card-row"
+          :class="{ 'is-selected': selected.includes(card.id) }"
+        >
+          <div v-if="mobileMultiSelect || selected.length > 0" class="mobile-card-row__check">
+            <UiCheckbox
+              :model-value="selected.includes(card.id)"
+              :value="card.id"
+              :aria-label="t('选择卡片 {p0}', { p0: card.front })"
+              @update:model-value="(checked) => toggleCardSelected(card.id, checked === true)"
+            />
+          </div>
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="mobile-card-row__trigger"
+            @click="openMobileCard(card)"
+          >
+            <div class="mobile-card-row__body">
+              <div class="mobile-card-row__top">
+                <span class="mobile-card-row__front">{{ cardFrontText(card) }}</span>
+                <span class="mobile-card-row__deck">{{ deckNames.get(card.deckId) }}</span>
+              </div>
+              <div class="mobile-card-row__bottom">
+                <span class="mobile-card-row__back">{{
+                  cardBackText(card) || cardTypeLabel(card)
+                }}</span>
+                <span class="mobile-card-badge" :data-tone="cardBadgeTone(card)">{{
+                  cardStatusText(card)
+                }}</span>
+              </div>
+            </div>
+            <ChevronRight
+              v-if="!mobileMultiSelect && !selected.length"
+              :size="16"
+              class="mobile-card-row__chev"
+              aria-hidden="true"
+            />
+          </UiButton>
+        </div>
+      </div>
+      <div v-else-if="result.total" class="card-table-wrap">
         <table class="card-table expanded-table">
           <thead>
             <tr>
@@ -541,7 +765,15 @@ async function editSelected() {
               p1: selectedNotes.length,
             })
           }}</strong>
-          <UiIconButton :label="t('取消选择')" @click="selected = []">
+          <UiIconButton
+            :label="t('取消选择')"
+            @click="
+              () => {
+                selected = []
+                mobileMultiSelect = false
+              }
+            "
+          >
             <X :size="15" />
           </UiIconButton>
         </div>
@@ -651,4 +883,221 @@ async function editSelected() {
       @close="inspectorOverride = false"
     />
   </div>
+
+  <AppModal
+    v-if="isMobile && mobileFiltersOpen"
+    :title="t('筛选笔记')"
+    @close="mobileFiltersOpen = false"
+  >
+    <div class="mobile-sheet-body">
+      <div class="mobile-sheet-fields">
+        <label class="mobile-sheet-field">
+          <span>{{ t('筛选卡组') }}</span>
+          <UiSelect
+            :items="[
+              { label: t('全部卡组'), value: '' },
+              ...library.decks.map((deck) => ({ label: deck.name, value: deck.id })),
+            ]"
+            v-model="deckId"
+            :aria-label="t('筛选卡组')"
+          />
+        </label>
+        <label class="mobile-sheet-field">
+          <span>{{ t('筛选状态') }}</span>
+          <UiSelect
+            :items="[
+              { label: t('全部状态'), value: 'all' },
+              ...filterStates
+                .filter((entry) => entry !== 'all')
+                .map((label) => ({ label: t(label), value: label })),
+            ]"
+            v-model="state"
+            :aria-label="t('筛选状态')"
+          />
+        </label>
+      </div>
+      <CollectionSearchTools
+        v-model:saved-id="savedId"
+        v-model:saved-name="savedName"
+        v-model:reschedule="reschedule"
+        v-model:study-limit="studyLimit"
+        v-model:study-open="expanded"
+        :saved-searches="library.savedSearches"
+        :filter="filter"
+        :deck-name="deckNames.get(deckId) ?? t('全部卡组')"
+        :busy="busy"
+        :loading="loading"
+        :error="!!result.error"
+        :eligible="result.eligible"
+        :save-filter="saveFilter"
+        :remove-filter="removeFilter"
+        @apply-saved="applySaved"
+        @study="
+          () => {
+            mobileFiltersOpen = false
+            startStudy()
+          }
+        "
+      />
+      <div class="mobile-sheet-footer">
+        <UiButton
+          v-if="query || deckId || state !== 'all' || savedId"
+          variant="secondary"
+          type="button"
+          @click="clearMobileFilters"
+        >
+          {{ t('清除筛选') }}
+        </UiButton>
+        <UiButton variant="primary" type="button" @click="mobileFiltersOpen = false">
+          {{ t('应用') }}
+        </UiButton>
+      </div>
+    </div>
+  </AppModal>
+
+  <AppModal
+    v-if="isMobile && mobileInspectorOpen && inspectedCard"
+    :title="t('卡片检查器')"
+    @close="mobileInspectorOpen = false"
+  >
+    <div class="mobile-sheet-body">
+      <section class="mobile-card-preview">
+        <div class="mobile-card-preview__meta">
+          <span class="mobile-card-preview__deck">{{ deckNames.get(inspectedCard.deckId) }}</span>
+          <span class="mobile-card-badge" :data-tone="cardBadgeTone(inspectedCard)">{{
+            cardStatusText(inspectedCard)
+          }}</span>
+          <span v-if="inspectedCard.leech" class="mobile-card-badge" data-tone="rose">{{
+            t('顽固卡')
+          }}</span>
+        </div>
+        <p class="mobile-card-preview__front">{{ cardFrontText(inspectedCard) }}</p>
+        <div class="mobile-card-preview__divider" aria-hidden="true" />
+        <p class="mobile-card-preview__back">{{ cardBackText(inspectedCard) || '—' }}</p>
+      </section>
+
+      <dl class="mobile-grouped-facts">
+        <div class="mobile-grouped-fact">
+          <dt>{{ t('卡片类型') }}</dt>
+          <dd>{{ cardTypeLabel(inspectedCard) }}</dd>
+        </div>
+        <div class="mobile-grouped-fact">
+          <dt>{{ t('记忆稳定性') }}</dt>
+          <dd class="mobile-fact-mono">{{ cardStabilityLabel(inspectedCard) }}</dd>
+        </div>
+        <div class="mobile-grouped-fact">
+          <dt>{{ t('记忆难度') }}</dt>
+          <dd class="mobile-fact-mono">
+            {{
+              inspectedCard.schedule.state === 0 || inspectedCard.schedule.difficulty <= 0
+                ? '—'
+                : inspectedCard.schedule.difficulty.toFixed(1)
+            }}
+          </dd>
+        </div>
+        <div class="mobile-grouped-fact">
+          <dt>{{ t('复习与遗忘') }}</dt>
+          <dd class="mobile-fact-mono">
+            {{
+              t('{reps} 次复习 · {lapses} 次遗忘', {
+                reps: inspectedCard.schedule.reps,
+                lapses: inspectedCard.schedule.lapses,
+              })
+            }}
+          </dd>
+        </div>
+        <div class="mobile-grouped-fact">
+          <dt>{{ t('下次到期') }}</dt>
+          <dd class="mobile-fact-mono">{{ cardDueLabel(inspectedCard) }}</dd>
+        </div>
+      </dl>
+
+      <div v-if="inspectedCard.tags.length" class="mobile-card-tags">
+        <span v-for="tag in inspectedCard.tags" :key="tag" class="tag">{{ tag }}</span>
+      </div>
+
+      <div class="mobile-sheet-actions">
+        <UiButton
+          variant="secondary"
+          type="button"
+          class="mobile-sheet-action"
+          @click="
+            () => {
+              const target = inspectedCard!
+              mobileInspectorOpen = false
+              emit('edit', target)
+            }
+          "
+        >
+          <Pencil :size="16" aria-hidden="true" />{{ t('编辑') }}
+        </UiButton>
+        <UiButton
+          variant="secondary"
+          type="button"
+          class="mobile-sheet-action"
+          :disabled="busy"
+          @click="change(inspectedCard.suspended ? 'resume' : 'suspend', [inspectedCard.id])"
+        >
+          <Play v-if="inspectedCard.suspended" :size="16" aria-hidden="true" />
+          <Pause v-else :size="16" aria-hidden="true" />
+          {{ inspectedCard.suspended ? t('恢复') : t('暂停') }}
+        </UiButton>
+        <UiButton
+          variant="danger"
+          type="button"
+          class="mobile-sheet-action"
+          :disabled="busy"
+          @click="
+            () => {
+              const noteId = inspectedCard!.noteId
+              mobileInspectorOpen = false
+              emit('delete', [noteId])
+            }
+          "
+        >
+          <Trash2 :size="16" aria-hidden="true" />{{ t('删除') }}
+        </UiButton>
+      </div>
+
+      <div
+        v-if="
+          canResetCard(inspectedCard, now, currentStudySettings) ||
+          historyCardIds.has(inspectedCard.id)
+        "
+        class="mobile-sheet-secondary-actions"
+      >
+        <UiButton
+          v-if="canResetCard(inspectedCard, now, currentStudySettings)"
+          variant="secondary"
+          type="button"
+          class="mobile-sheet-action"
+          :disabled="busy"
+          @click="
+            () => {
+              const cardId = inspectedCard!.id
+              mobileInspectorOpen = false
+              emit('reset', [cardId])
+            }
+          "
+        >
+          <RotateCcw :size="16" aria-hidden="true" />{{ t('恢复为新卡') }}
+        </UiButton>
+        <UiButton
+          v-if="historyCardIds.has(inspectedCard.id)"
+          variant="secondary"
+          type="button"
+          class="mobile-sheet-action"
+          @click="
+            () => {
+              const target = inspectedCard!
+              mobileInspectorOpen = false
+              emit('history', target)
+            }
+          "
+        >
+          <History :size="16" aria-hidden="true" />{{ t('查看练习历史') }}
+        </UiButton>
+      </div>
+    </div>
+  </AppModal>
 </template>

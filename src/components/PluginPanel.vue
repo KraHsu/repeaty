@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import UCard from '@nuxt/ui/components/Card.vue'
 import UTabs from '@nuxt/ui/components/Tabs.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
@@ -25,7 +26,7 @@ import { UiButton, UiCollapsible, UiNotice, UiInput } from './ui'
 import CardContent from './CardContent.vue'
 import AppModal from './AppModal.vue'
 import AppPage from './AppPage.vue'
-import { Puzzle, Download, RefreshCw } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Puzzle, Download, RefreshCw } from '@lucide/vue'
 import '../styles/settings-plugins.css'
 const { installedPlugins, pluginEnabled, pluginPreferenceError } = usePlugins()
 const {
@@ -134,8 +135,15 @@ const visibleEntries = computed(() => {
     )
   })
 })
+const narrowViewport = useMediaQuery('(max-width: 720px)')
+const wideViewport = useMediaQuery('(min-width: 721px)')
+const isMobile = computed(() => !desktopEdition && narrowViewport.value && !wideViewport.value)
+const mobileDetailOpen = ref(false)
 const selectedEntries = computed(() =>
   visibleEntries.value.filter((entry) => entry.id === selectedPlugin.value),
+)
+const mobileDetailActive = computed(
+  () => isMobile.value && mobileDetailOpen.value && selectedEntries.value.length > 0,
 )
 function selectPlugin(id: string, reveal = false, scroll = false) {
   if (!entries.value.some((entry) => entry.id === id)) return
@@ -145,18 +153,29 @@ function selectPlugin(id: string, reveal = false, scroll = false) {
   }
   selectedPlugin.value = id
   openReadmes.value.add(id)
+  if (isMobile.value) {
+    mobileDetailOpen.value = true
+    return
+  }
   if (scroll)
     void nextTick(() => {
       if (panel.value && panel.value.clientWidth > 0 && panel.value.clientWidth < 800)
         panel.value.querySelector('.plugin-settings')?.scrollIntoView({ block: 'start' })
     })
 }
+function closeMobileDetail() {
+  mobileDetailOpen.value = false
+}
+watch(isMobile, (mobile) => {
+  if (!mobile) mobileDetailOpen.value = false
+})
 watch(
   [visibleEntries, pluginScope],
   ([current]) => {
     if (!current.some((entry) => entry.id === selectedPlugin.value)) {
       selectedPlugin.value = current.find((entry) => entry.installed)?.id
       if (selectedPlugin.value) openReadmes.value.add(selectedPlugin.value)
+      mobileDetailOpen.value = false
     }
   },
   { immediate: true },
@@ -233,6 +252,7 @@ watch(
     error.value = ''
     openReadmes.value = new Set()
     selectedPlugin.value = undefined
+    mobileDetailOpen.value = false
     query.value = ''
     filter.value = 'all'
     void browseOfficial()
@@ -456,8 +476,21 @@ async function refreshPlugins() {
 <template>
   <component
     :is="embedded ? 'div' : AppPage"
-    :class="embedded ? 'settings-plugins' : 'plugins-page'"
-    v-bind="embedded ? {} : { title: t('插件'), description: storageDescription }"
+    :class="[
+      embedded ? 'settings-plugins' : 'plugins-page',
+      {
+        'plugin-mobile-list-active': isMobile && !mobileDetailActive,
+        'plugin-mobile-detail-active': mobileDetailActive,
+      },
+    ]"
+    v-bind="
+      embedded
+        ? {}
+        : {
+            title: mobileDetailActive ? undefined : t('插件'),
+            description: storageDescription,
+          }
+    "
   >
     <template v-if="!embedded" #actions>
       <UiButton variant="secondary" :disabled="locked" @click="picker?.click()">
@@ -473,7 +506,7 @@ async function refreshPlugins() {
     <UiNotice v-if="error || pluginManagerError || pluginPreferenceError" tone="error">{{
       t(error || pluginManagerError || pluginPreferenceError)
     }}</UiNotice>
-    <div v-if="embedded" class="plugin-embedded-actions">
+    <div v-if="embedded && !mobileDetailActive" class="plugin-embedded-actions">
       <UiButton :disabled="locked" @click="picker?.click()"
         ><Download :size="18" />{{ t('安装插件包') }}</UiButton
       >
@@ -481,9 +514,11 @@ async function refreshPlugins() {
         ><RefreshCw :size="18" />{{ t('重新扫描插件') }}</UiButton
       >
     </div>
-    <p v-if="embedded" class="plugin-storage-description">{{ storageDescription }}</p>
+    <p v-if="embedded && !mobileDetailActive" class="plugin-storage-description">
+      {{ storageDescription }}
+    </p>
     <div ref="panel" class="plugin-workbench">
-      <aside class="plugin-directory" :aria-label="t('插件目录')">
+      <aside v-if="!mobileDetailActive" class="plugin-directory" :aria-label="t('插件目录')">
         <UiInput
           v-model="query"
           icon="i-lucide-search"
@@ -545,6 +580,12 @@ async function refreshPlugins() {
                   )
                 }}</span>
               </span>
+              <ChevronRight
+                v-if="isMobile"
+                :size="17"
+                class="plugin-directory-chev"
+                aria-hidden="true"
+              />
             </UiButton>
             <div class="plugin-directory-actions">
               <span v-if="entry.installed" class="plugin-install-state">
@@ -601,7 +642,26 @@ async function refreshPlugins() {
           }}
         </p>
       </aside>
-      <div class="plugin-detail-pane">
+      <div v-if="!isMobile || mobileDetailActive" class="plugin-detail-pane">
+        <header v-if="mobileDetailActive && selectedEntries[0]" class="plugin-mobile-detail-header">
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="plugin-mobile-back"
+            :aria-label="t('返回')"
+            @click="closeMobileDetail"
+          >
+            <ChevronLeft :size="20" aria-hidden="true" />
+            <span>{{ t('插件') }}</span>
+          </UiButton>
+          <span class="plugin-mobile-detail-title">{{
+            t(
+              selectedEntries[0].plugin?.label ??
+                selectedEntries[0].manifest?.name ??
+                selectedEntries[0].id,
+            )
+          }}</span>
+        </header>
         <UCard
           v-for="entry in selectedEntries"
           :key="entry.id"
@@ -639,7 +699,7 @@ async function refreshPlugins() {
                   {{ t(entry.plugin?.description ?? entry.manifest!.description!) }}
                 </p>
               </div>
-              <div class="plugin-primary-actions">
+              <div v-if="!isMobile" class="plugin-primary-actions">
                 <UiButton
                   v-if="entry.official && canInstallOfficial(entry.official)"
                   variant="primary"
@@ -763,6 +823,49 @@ async function refreshPlugins() {
               <p v-else-if="!entry.bundle?.readme">{{ t('此插件包尚未提供使用说明。') }}</p>
             </template>
           </UiCollapsible>
+          <div v-if="isMobile" class="plugin-mobile-sticky-bar plugin-primary-actions">
+            <USwitch
+              v-if="entry.installed"
+              class="plugin-enabled-toggle"
+              :label="t('启用')"
+              :aria-label="
+                t('启用 {name}', {
+                  name: t(entry.plugin?.label ?? entry.manifest?.name ?? entry.id),
+                })
+              "
+              :title="t(pluginEnabled(entry.id) ? '已启用' : '未启用')"
+              :disabled="
+                locked || !entry.bundle || (entry.manifest!.kind === 'local' && !desktopEdition)
+              "
+              :model-value="pluginEnabled(entry.id)"
+              @update:model-value="
+                toggle(entry.id, $event === true, entry.trusted, entry.manifest?.name ?? entry.id)
+              "
+            />
+            <UiButton
+              v-if="entry.official && canInstallOfficial(entry.official)"
+              variant="primary"
+              class="plugin-mobile-primary-btn"
+              :disabled="locked"
+              :busy="installingId === entry.id"
+              @click="installOfficial(entry.official)"
+              >{{ t(officialAction(entry.official)) }}</UiButton
+            >
+            <UiButton
+              v-if="entry.settings.length"
+              variant="secondary"
+              :disabled="locked"
+              @click="emit('configure', entry.id)"
+              >{{ t('配置插件') }}</UiButton
+            >
+            <UiButton
+              v-if="entry.installed"
+              variant="ghost"
+              :disabled="locked"
+              @click="uninstall(entry.id)"
+              >{{ t('卸载插件') }}</UiButton
+            >
+          </div>
         </UCard>
         <div v-if="!selectedEntries.length" class="plugin-detail-empty">
           <Puzzle :size="36" aria-hidden="true" />

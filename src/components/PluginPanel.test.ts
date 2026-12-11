@@ -53,7 +53,29 @@ const bundle: PluginBundle = {
   readme: '# Example documentation',
 }
 let app: App | undefined, host: HTMLDivElement
+const originalMatchMedia = window.matchMedia
+function mockMobileViewport(mobile: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width: 720px') ? mobile : !mobile,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+}
 beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: originalMatchMedia,
+  })
   setLocale('zh-CN')
   boundary.read.mockReset().mockResolvedValue(bundle)
   boundary.catalog.mockReset().mockResolvedValue([])
@@ -764,3 +786,26 @@ it.each(['workspace', 'busy', 'active-view'] as const)(
     expectNoMutations()
   },
 )
+
+it('uses list-to-detail drill-down with a sticky bottom action bar on mobile viewports', async () => {
+  mockMobileViewport(true)
+  offer(bundle)
+  await mount()
+  expect(host.querySelector('.plugin-mobile-list-active')).not.toBeNull()
+  expect(host.querySelector('.plugin-directory')).not.toBeNull()
+  expect(host.querySelector('.plugin-detail-pane')).toBeNull()
+
+  await select('example')
+  expect(host.querySelector('.plugin-mobile-detail-active')).not.toBeNull()
+  expect(host.querySelector('.plugin-directory')).toBeNull()
+  expect(host.querySelector('.plugin-mobile-detail-header')).not.toBeNull()
+  expect(host.querySelector('.plugin-mobile-sticky-bar')).not.toBeNull()
+  expect(host.querySelectorAll('[role=switch]')).toHaveLength(1)
+  expect(host.querySelector('.readme-rendered')?.textContent).toContain('Example documentation')
+
+  host.querySelector<HTMLButtonElement>('.plugin-mobile-back')!.click()
+  await settle()
+  expect(host.querySelector('.plugin-mobile-list-active')).not.toBeNull()
+  expect(host.querySelector('.plugin-directory')).not.toBeNull()
+  expect(host.querySelector('.plugin-detail-pane')).toBeNull()
+})

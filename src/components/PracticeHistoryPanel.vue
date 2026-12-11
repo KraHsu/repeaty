@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../styles/content-pages.css'
 import UInput from '@nuxt/ui/components/Input.vue'
 import USelect from '@nuxt/ui/components/Select.vue'
 import UPagination from '@nuxt/ui/components/Pagination.vue'
@@ -7,8 +8,9 @@ import AppPage from './AppPage.vue'
 import AttemptBody from './AttemptBody.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { X } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, X } from '@lucide/vue'
 import { t, locale } from '../i18n'
+import { desktopEdition } from '../edition'
 import type { Library } from '../core/model'
 import type { Attempt, AttemptRecord } from '../core/practice-data'
 import { usePlugins } from '../plugins'
@@ -40,6 +42,11 @@ const outcome = ref('all')
 const page = ref(1)
 const pageSize = 20
 const wideScreen = useMediaQuery('(min-width: 76rem)')
+const narrowViewport = useMediaQuery('(max-width: 720px)')
+const wideViewport = useMediaQuery('(min-width: 721px)')
+const isMobile = computed(
+  () => !desktopEdition && narrowViewport.value && !wideViewport.value && !wideScreen.value,
+)
 const selectedPracticeId = shallowRef('')
 const selectedAttemptIndex = shallowRef(0)
 const revealedPracticeIds = ref(new Set<string>())
@@ -130,6 +137,7 @@ const inspectedEntry = computed(() => {
   if (!selectedPracticeId.value || !visible.value.length) return null
   return visible.value.find((entry) => entry.practice.id === selectedPracticeId.value) ?? null
 })
+const mobileDetailActive = computed(() => isMobile.value && Boolean(inspectedEntry.value))
 const inspectedAttempt = computed(() => {
   const entry = inspectedEntry.value
   if (!entry || !entry.attempts.length) return null
@@ -162,6 +170,11 @@ const statusNames = {
 } as const
 function handleRecordClick(id: string, event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null
+  if (isMobile.value) {
+    if (target?.closest('a')) return
+    selectPractice(id)
+    return
+  }
   if (target?.closest('.attempt-history-trigger, .attempt-body, a, button, summary')) return
   selectPractice(id)
 }
@@ -208,10 +221,29 @@ watch(questions, (entries) => {
 <template>
   <AppPage
     class="practice-history-page"
-    :title="t('练习历史')"
+    :class="{ 'history-mobile-detail-active': mobileDetailActive }"
+    :title="mobileDetailActive ? undefined : t('练习历史')"
     :description="t('按题目查看历次代码、判题结果和复习评分。')"
   >
-    <dl v-if="library.practices.length" class="history-kpi-strip" :aria-label="t('练习历史')">
+    <header v-if="mobileDetailActive && inspectedEntry" class="history-mobile-detail-header">
+      <UiButton
+        variant="ghost"
+        type="button"
+        class="history-mobile-back"
+        :aria-label="t('返回')"
+        @click="closeInspector"
+      >
+        <ChevronLeft :size="20" aria-hidden="true" />
+        <span>{{ t('练习历史') }}</span>
+      </UiButton>
+      <span class="history-mobile-detail-title">{{ inspectedEntry.practice.question.front }}</span>
+    </header>
+
+    <dl
+      v-if="library.practices.length && !mobileDetailActive"
+      class="history-kpi-strip"
+      :aria-label="t('练习历史')"
+    >
       <div class="history-kpi-card">
         <dt>{{ t('总练习') }}</dt>
         <dd>{{ summaryStats.total }}</dd>
@@ -228,7 +260,7 @@ watch(questions, (entries) => {
       </div>
     </dl>
 
-    <section class="history-command-bar">
+    <section v-if="!mobileDetailActive" class="history-command-bar">
       <div class="history-filters">
         <div class="history-search">
           <UInput
@@ -301,7 +333,7 @@ watch(questions, (entries) => {
     </div>
 
     <div v-else class="history-workspace" :class="{ 'has-inspector': wideScreen }">
-      <div class="history-list-column">
+      <div v-show="!mobileDetailActive" class="history-list-column">
         <div class="history-records">
           <div
             v-for="entry in visible"
@@ -309,6 +341,7 @@ watch(questions, (entries) => {
             class="history-record-shell"
             :class="{
               'is-selected': wideScreen && inspectedEntry?.practice.id === entry.practice.id,
+              'is-mobile-drillable': isMobile,
             }"
             @click="handleRecordClick(entry.practice.id, $event)"
           >
@@ -320,6 +353,9 @@ watch(questions, (entries) => {
               standalone
               @reveal="emit('reveal', $event)"
             />
+            <span v-if="isMobile" class="history-mobile-row-chev" aria-hidden="true">
+              <ChevronRight :size="17" />
+            </span>
           </div>
         </div>
         <nav v-if="pages > 1" class="pagination" :aria-label="t('练习历史分页')">
@@ -340,7 +376,12 @@ watch(questions, (entries) => {
         </nav>
       </div>
 
-      <aside v-if="wideScreen" class="history-inspector" :aria-label="t('练习检查器')">
+      <aside
+        v-if="wideScreen || mobileDetailActive"
+        class="history-inspector"
+        :class="{ 'is-mobile-detail': mobileDetailActive }"
+        :aria-label="t('练习检查器')"
+      >
         <template v-if="inspectedEntry">
           <header class="history-inspector-header">
             <div class="history-inspector-top">
@@ -350,7 +391,13 @@ watch(questions, (entries) => {
                   formatTimestamp(inspectedEntry.practice.startedAt)
                 }}</span>
               </div>
-              <UiButton variant="ghost" icon :aria-label="t('关闭')" @click="closeInspector">
+              <UiButton
+                v-if="!mobileDetailActive"
+                variant="ghost"
+                icon
+                :aria-label="t('关闭')"
+                @click="closeInspector"
+              >
                 <X class="size-4" aria-hidden="true" />
               </UiButton>
             </div>
@@ -678,6 +725,62 @@ watch(questions, (entries) => {
 }
 .history-inspector-empty p {
   margin: 0;
+}
+.history-mobile-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding-bottom: 0.625rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+.history-mobile-back {
+  min-height: 44px;
+  padding-inline: 0.375rem 0.625rem;
+  gap: 0.125rem;
+  color: var(--ui-primary);
+  font-weight: var(--font-weight-medium);
+  flex-shrink: 0;
+}
+.history-mobile-detail-title {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-record-shell.is-mobile-drillable {
+  position: relative;
+  cursor: pointer;
+}
+.history-record-shell.is-mobile-drillable :deep(.practice-history-list) {
+  padding-right: 1.75rem;
+}
+.history-mobile-row-chev {
+  position: absolute;
+  top: 50%;
+  right: 0.625rem;
+  transform: translateY(-50%);
+  color: var(--ui-text-muted);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.history-inspector.is-mobile-detail {
+  position: static;
+  max-height: none;
+  overflow: visible;
+  border-radius: var(--radius-lg);
+}
+.history-inspector.is-mobile-detail .history-attempt-tab {
+  min-height: 44px;
+  height: auto;
+  padding: 0 0.75rem;
 }
 @media (max-width: 1000px) {
   .history-filters {
