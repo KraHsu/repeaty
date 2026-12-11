@@ -727,9 +727,6 @@ const deferring = ref(false),
   arranging = ref(false),
   moving = ref(false),
   deferDate = ref('')
-watch(schedulingRead, (open) => {
-  if (!open) notifications?.dismissNotificationContext('source-schedule')
-})
 const deferOptions = computed(() => [
   { label: '明天', date: nextReadingDay(props.now, 1, scheduling.value) },
   { label: '3 天后', date: nextReadingDay(props.now, 3, scheduling.value) },

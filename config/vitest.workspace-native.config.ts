@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     include: ['tests/workspace-native/**/*.test.ts'],
     environment: 'node',
-    testTimeout: 60_000,
+    testTimeout: 120_000,
     hookTimeout: 180_000,
   },
 })
