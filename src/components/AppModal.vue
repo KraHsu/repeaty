@@ -318,6 +318,7 @@ dialog:modal {
     padding: 14px 16px calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   }
   body:not(:has(.app-layout.desktop-window)) .app-modal-body:has(> .note-editor) {
+    flex: 1 1 auto;
     padding: 0;
   }
   body:not(:has(.app-layout.desktop-window))

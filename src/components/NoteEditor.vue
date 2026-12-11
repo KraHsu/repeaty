@@ -113,8 +113,21 @@ const mobileNoteTypes = [
   { value: 'reversed', label: noteTypes.reversed },
   { value: 'cloze', label: noteTypes.cloze },
 ] as const
+function detectMobileSheet() {
+  if (typeof window === 'undefined') return false
+  if (typeof document !== 'undefined' && document.querySelector('.app-layout.desktop-window'))
+    return false
+  return typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 720px)').matches
+    : window.innerWidth <= 720
+}
+const isMobileSheet = shallowRef(detectMobileSheet())
 const mobileMoreOpen = shallowRef((props.note?.type ?? props.initial?.type ?? 'basic') === 'plugin')
 const keyboardInset = shallowRef(0)
+let mobileMediaQuery: MediaQueryList | undefined
+function updateMobileSheet() {
+  isMobileSheet.value = detectMobileSheet()
+}
 function updateKeyboardInset() {
   const viewport = typeof window !== 'undefined' ? window.visualViewport : null
   if (!viewport) {
@@ -125,6 +138,14 @@ function updateKeyboardInset() {
   keyboardInset.value = inset > 60 ? inset : 0
 }
 onMounted(() => {
+  updateMobileSheet()
+  if (typeof window !== 'undefined') {
+    if (typeof window.matchMedia === 'function') {
+      mobileMediaQuery = window.matchMedia('(max-width: 720px)')
+      mobileMediaQuery.addEventListener('change', updateMobileSheet)
+    }
+    window.addEventListener('resize', updateMobileSheet)
+  }
   const viewport = typeof window !== 'undefined' ? window.visualViewport : null
   if (!viewport) return
   updateKeyboardInset()
@@ -132,6 +153,8 @@ onMounted(() => {
   viewport.addEventListener('scroll', updateKeyboardInset)
 })
 onUnmounted(() => {
+  mobileMediaQuery?.removeEventListener('change', updateMobileSheet)
+  if (typeof window !== 'undefined') window.removeEventListener('resize', updateMobileSheet)
   const viewport = typeof window !== 'undefined' ? window.visualViewport : null
   if (!viewport) return
   viewport.removeEventListener('resize', updateKeyboardInset)
@@ -756,7 +779,7 @@ async function keepDraft() {
         >
         <section class="note-meta-panel" :class="{ 'mobile-more-open': mobileMoreOpen }">
           <div class="note-metadata">
-            <div class="form-field note-field-type">
+            <div v-if="!isMobileSheet" class="form-field note-field-type">
               <label for="note-type">{{ t('笔记类型') }}</label>
               <UiSelect
                 :items="[
@@ -814,7 +837,7 @@ async function keepDraft() {
               :disabled="busy"
             />
           </div>
-          <div class="note-mobile-row2">
+          <div v-if="isMobileSheet" class="note-mobile-row2">
             <div class="note-type-segmented" role="group" :aria-label="t('笔记类型')">
               <UiButton
                 v-for="item in mobileNoteTypes"
@@ -872,7 +895,12 @@ async function keepDraft() {
         <p v-if="form.type === 'plugin' && !selectedPlugin" class="import-warning" role="status">
           {{ t('请先在插件页面启用对应插件，再编辑或保存题目。') }}
         </p>
-        <div class="editor-toolbar" role="toolbar" :aria-label="t('Markdown 格式工具栏')">
+        <div
+          v-if="!isMobileSheet"
+          class="editor-toolbar"
+          role="toolbar"
+          :aria-label="t('Markdown 格式工具栏')"
+        >
           <div class="editor-history-tools">
             <UiButton
               variant="ghost"
@@ -1066,6 +1094,58 @@ async function keepDraft() {
             })
           }}
         </label>
+      </div>
+      <div
+        v-if="isMobileSheet"
+        class="editor-toolbar editor-toolbar-docked"
+        role="toolbar"
+        :aria-label="t('Markdown 格式工具栏')"
+      >
+        <div class="editor-history-tools">
+          <UiButton
+            variant="ghost"
+            icon
+            type="button"
+            class="editor-md-button"
+            :disabled="busy || !activeHistory.canUndo.value"
+            :aria-label="t('撤销 · Ctrl / ⌘ + Z')"
+            :title="t('撤销 · Ctrl / ⌘ + Z')"
+            @mousedown.prevent
+            @click="runTextHistory('undo')"
+          >
+            <Undo2 :size="15" aria-hidden="true" />
+          </UiButton>
+          <UiButton
+            variant="ghost"
+            icon
+            type="button"
+            class="editor-md-button"
+            :disabled="busy || !activeHistory.canRedo.value"
+            :aria-label="t('重做 · Ctrl / ⌘ + Shift + Z')"
+            :title="t('重做 · Ctrl / ⌘ + Shift + Z')"
+            @mousedown.prevent
+            @click="runTextHistory('redo')"
+          >
+            <Redo2 :size="15" aria-hidden="true" />
+          </UiButton>
+        </div>
+        <span v-if="form.format === 'markdown'" class="editor-toolbar-sep" aria-hidden="true" />
+        <div v-if="form.format === 'markdown'" class="editor-md-tools">
+          <UiButton
+            v-for="item in markdownToolbar"
+            :key="item.action"
+            variant="ghost"
+            icon
+            type="button"
+            class="editor-md-button"
+            :aria-label="t(item.label)"
+            :title="t(item.label)"
+            @mousedown.prevent
+            @click="formatMarkdown(item.action)"
+          >
+            <component :is="item.icon" :size="15" aria-hidden="true" />
+          </UiButton>
+        </div>
       </div>
       <div v-if="confirmDiscard" class="editor-discard-guard" role="alert">
         <span>{{ t('当前卡片有未保存的编辑内容，确定放弃并关闭吗？') }}</span>

@@ -1039,6 +1039,10 @@
   .app-layout:not(.desktop-window) .b-deck-overview .b-reading-band {
     padding: 12px 14px;
   }
+  .app-layout:not(.desktop-window) .b-activity-details {
+    flex: 0 0 auto;
+    width: 100%;
+  }
   .app-layout:not(.desktop-window) .b-reading-band .daily-reading-actions > .ui-button,
   .app-layout:not(.desktop-window) .b-activity-toggle {
     min-height: 44px;
