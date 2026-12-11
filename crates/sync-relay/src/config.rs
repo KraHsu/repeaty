@@ -19,6 +19,7 @@ pub struct Config {
     pub bind: SocketAddr,
     pub data_dir: PathBuf,
     pub access_token_hash: Option<[u8; 32]>,
+    pub cors_origins: Vec<String>,
     pub max_groups: usize,
     pub max_group_bytes: u64,
     pub max_body_bytes: usize,
@@ -31,6 +32,7 @@ impl fmt::Debug for Config {
             .field("bind", &self.bind)
             .field("data_dir", &self.data_dir)
             .field("access_token_configured", &self.access_token_hash.is_some())
+            .field("cors_origins", &self.cors_origins)
             .field("max_groups", &self.max_groups)
             .field("max_group_bytes", &self.max_group_bytes)
             .field("max_body_bytes", &self.max_body_bytes)
@@ -48,6 +50,7 @@ impl Config {
                 .expect("DEFAULT_BIND is a valid SocketAddr"),
             data_dir: data_dir.into(),
             access_token_hash: None,
+            cors_origins: Vec::new(),
             max_groups: DEFAULT_MAX_GROUPS,
             max_group_bytes: DEFAULT_MAX_GROUP_BYTES,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
@@ -59,6 +62,23 @@ impl Config {
     pub fn with_access_token(mut self, token: &str) -> Result<Self, String> {
         let validated = validate_access_token(token)?;
         self.access_token_hash = (!validated.is_empty()).then(|| hash_secret(&validated));
+        Ok(self)
+    }
+
+    /// Configures optional explicit CORS allowlist origins for cross-origin browser clients.
+    pub fn with_cors_origins<I, S>(mut self, origins: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut parsed = Vec::new();
+        for origin in origins {
+            let normalized = validate_cors_origin(origin.as_ref())?;
+            if !parsed.contains(&normalized) {
+                parsed.push(normalized);
+            }
+        }
+        self.cors_origins = parsed;
         Ok(self)
     }
 
@@ -87,6 +107,7 @@ impl Config {
 
         let access_token_hash =
             load_access_token_from_lookup(&lookup)?.map(|tok| hash_secret(&tok));
+        let cors_origins = parse_cors_origins_env(&lookup)?;
 
         let max_groups =
             parse_usize_env(&lookup, "REPEATY_RELAY_MAX_GROUPS", DEFAULT_MAX_GROUPS, 1)?;
@@ -112,6 +133,7 @@ impl Config {
             bind,
             data_dir,
             access_token_hash,
+            cors_origins,
             max_groups,
             max_group_bytes,
             max_body_bytes,
@@ -170,6 +192,95 @@ pub fn validate_access_token(raw: &str) -> Result<String, String> {
 
 pub fn hash_secret(value: &str) -> [u8; 32] {
     Sha256::digest(value.as_bytes()).into()
+}
+
+pub fn validate_cors_origin(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed == "*"
+        || trimmed.len() > 256
+        || trimmed
+            .bytes()
+            .any(|b| b <= 0x20 || b == 0x7f || b == b'?' || b == b'#' || b == b'@')
+    {
+        return Err(format!("invalid CORS origin: {trimmed}"));
+    }
+    let (scheme, rest) = trimmed
+        .split_once("://")
+        .ok_or_else(|| format!("invalid CORS origin (missing scheme): {trimmed}"))?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "https" && scheme != "http" {
+        return Err(format!("invalid CORS origin scheme: {trimmed}"));
+    }
+    if rest.is_empty() || rest.contains('/') {
+        return Err(format!(
+            "invalid CORS origin (must not include path or trailing slash): {trimmed}"
+        ));
+    }
+    let (host, port_part) = if let Some(after_bracket) = rest.strip_prefix('[') {
+        let (ipv6, tail) = after_bracket
+            .split_once(']')
+            .ok_or_else(|| format!("invalid CORS origin host: {trimmed}"))?;
+        if ipv6.is_empty() {
+            return Err(format!("invalid CORS origin host: {trimmed}"));
+        }
+        let port = match tail {
+            "" => None,
+            t => Some(
+                t.strip_prefix(':')
+                    .ok_or_else(|| format!("invalid CORS origin port: {trimmed}"))?,
+            ),
+        };
+        (format!("[{}]", ipv6.to_ascii_lowercase()), port)
+    } else if let Some((h, p)) = rest.rsplit_once(':') {
+        if h.is_empty() || h.contains(':') {
+            return Err(format!("invalid CORS origin host: {trimmed}"));
+        }
+        (h.to_ascii_lowercase(), Some(p))
+    } else {
+        (rest.to_ascii_lowercase(), None)
+    };
+    if host.is_empty() {
+        return Err(format!("invalid CORS origin host: {trimmed}"));
+    }
+    if let Some(port) = port_part {
+        let parsed_port = port
+            .parse::<u16>()
+            .map_err(|_| format!("invalid CORS origin port: {trimmed}"))?;
+        if parsed_port == 0 {
+            return Err(format!("invalid CORS origin port: {trimmed}"));
+        }
+    }
+    if scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "[::1]" {
+        return Err(format!(
+            "HTTP CORS origin is only allowed for loopback hosts: {trimmed}"
+        ));
+    }
+    Ok(match port_part {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    })
+}
+
+fn parse_cors_origins_env<F>(lookup: &F) -> Result<Vec<String>, String>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let Some(raw) = lookup("REPEATY_RELAY_CORS_ORIGINS") else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for entry in raw.split(',') {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let normalized = validate_cors_origin(trimmed)?;
+        if !out.contains(&normalized) {
+            out.push(normalized);
+        }
+    }
+    Ok(out)
 }
 
 fn parse_usize_env<F>(lookup: &F, name: &str, default: usize, min: usize) -> Result<usize, String>
@@ -292,5 +403,40 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("not both"));
+    }
+
+    #[test]
+    fn cors_origins_parsing_and_validation() {
+        let defaults = Config::from_lookup(|_| None).unwrap();
+        assert!(defaults.cors_origins.is_empty());
+
+        let cfg = Config::from_lookup(|k| match k {
+            "REPEATY_RELAY_CORS_ORIGINS" => Some(
+                "https://Krahsu.github.io, http://localhost:5173, https://krahsu.github.io".into(),
+            ),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(
+            cfg.cors_origins,
+            vec![
+                "https://krahsu.github.io".to_owned(),
+                "http://localhost:5173".to_owned()
+            ]
+        );
+
+        for invalid in [
+            "*",
+            "https://example.com/",
+            "https://example.com/path",
+            "http://example.com",
+            "ftp://example.com",
+            "https://user@example.com",
+        ] {
+            assert!(
+                validate_cors_origin(invalid).is_err(),
+                "expected invalid CORS origin: {invalid}"
+            );
+        }
     }
 }
