@@ -10,6 +10,18 @@ use std::{
 #[cfg(windows)]
 mod windows_permissions;
 
+#[cfg(windows)]
+pub(crate) fn restrict_owner_only(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::WRITE_DAC};
+    let handle = OpenOptions::new()
+        .read(true)
+        .custom_flags(0x00200000)
+        .access_mode(GENERIC_READ | WRITE_DAC)
+        .open(path)?;
+    windows_permissions::restrict(&handle)
+}
+
 #[derive(Clone)]
 pub(super) struct Identity {
     pub id: String,

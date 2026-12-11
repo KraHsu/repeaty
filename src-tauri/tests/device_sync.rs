@@ -2,3 +2,6 @@
 #[allow(dead_code)]
 #[path = "../src/device_sync.rs"]
 mod device_sync;
+#[allow(dead_code)]
+#[path = "../src/proxy.rs"]
+mod proxy;

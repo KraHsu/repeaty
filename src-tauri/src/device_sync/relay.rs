@@ -1,9 +1,10 @@
 //! Bounded HTTPS client for the Repeaty public sync relay protocol (v2).
 use super::{Result, crypto, identity::RelayGroup};
-use reqwest::{Client, Method, StatusCode, redirect};
+use crate::proxy::{ProxyClientCache, ProxyManager};
+use reqwest::{Method, StatusCode, redirect};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
 
@@ -141,18 +142,19 @@ pub(super) fn validate_access_token(token: &str) -> Result<String> {
 
 #[derive(Clone)]
 pub(super) struct RelayClient {
-    http: Client,
+    clients: Arc<ProxyClientCache>,
 }
 
 impl RelayClient {
-    pub(super) fn new() -> Result<Self> {
-        let http = Client::builder()
-            .redirect(redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .build()
-            .map_err(|_| "sync-relay-unavailable")?;
-        Ok(Self { http })
+    pub(super) fn new(proxy: Arc<ProxyManager>) -> Result<Self> {
+        let clients = Arc::new(ProxyClientCache::new(proxy, |builder| {
+            builder
+                .redirect(redirect::Policy::none())
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT)
+        }));
+        let _ = clients.client("sync-relay-unavailable")?;
+        Ok(Self { clients })
     }
 
     pub(super) async fn health(
@@ -163,8 +165,8 @@ impl RelayClient {
     ) -> Result<HealthResponse> {
         let base = validate_relay_url(relay_url)?;
         let url = format!("{base}/v1/health");
-        let mut req = self
-            .http
+        let http = self.clients.client("sync-relay-unavailable")?;
+        let mut req = http
             .request(Method::GET, &url)
             .header("X-Repeaty-Protocol", PROTOCOL_VERSION.to_string());
         if !access_token.is_empty() {
@@ -187,7 +189,7 @@ impl RelayClient {
         cancel: &CancellationToken,
     ) -> Result<GroupStatusResponse> {
         let url = format!("{}/v1/groups/{}/status", group.relay_url, group.group_id);
-        let req = self.group_request(Method::GET, &url, group, device_id);
+        let req = self.group_request(Method::GET, &url, group, device_id)?;
         let body: GroupStatusResponse = self.send_json(req, MAX_SMALL_RESPONSE, cancel).await?;
         if body.protocol != PROTOCOL_VERSION {
             return Err("sync-protocol-incompatible".into());
@@ -207,7 +209,7 @@ impl RelayClient {
     ) -> Result<PushEventsResponse> {
         let url = format!("{}/v1/groups/{}/events", group.relay_url, group.group_id);
         let req = self
-            .group_request(Method::POST, &url, group, device_id)
+            .group_request(Method::POST, &url, group, device_id)?
             .json(&json!({ "events": events }));
         self.send_json(req, MAX_SMALL_RESPONSE, cancel).await
     }
@@ -225,7 +227,7 @@ impl RelayClient {
             group.relay_url, group.group_id
         );
         let req = self
-            .group_request(Method::POST, &url, group, device_id)
+            .group_request(Method::POST, &url, group, device_id)?
             .json(&json!({ "clock": clock, "limit": limit }));
         self.send_json(req, MAX_BATCH_RESPONSE, cancel).await
     }
@@ -237,7 +239,7 @@ impl RelayClient {
         cancel: &CancellationToken,
     ) -> Result<RelayObjectListResponse> {
         let url = format!("{}/v1/groups/{}/objects", group.relay_url, group.group_id);
-        let req = self.group_request(Method::GET, &url, group, device_id);
+        let req = self.group_request(Method::GET, &url, group, device_id)?;
         self.send_json(req, MAX_BATCH_RESPONSE, cancel).await
     }
 
@@ -254,7 +256,7 @@ impl RelayClient {
             group.relay_url, group.group_id
         );
         let req = self
-            .group_request(Method::POST, &url, group, device_id)
+            .group_request(Method::POST, &url, group, device_id)?
             .json(payload);
         self.send_json(req, MAX_SMALL_RESPONSE, cancel).await
     }
@@ -272,7 +274,7 @@ impl RelayClient {
             group.relay_url, group.group_id, payload.offset
         );
         let req = self
-            .group_request(Method::PUT, &url, group, device_id)
+            .group_request(Method::PUT, &url, group, device_id)?
             .json(payload);
         self.send_json(req, MAX_SMALL_RESPONSE, cancel).await
     }
@@ -289,7 +291,7 @@ impl RelayClient {
             "{}/v1/groups/{}/objects/{object_key}/chunks/{offset}",
             group.relay_url, group.group_id
         );
-        let req = self.group_request(Method::GET, &url, group, device_id);
+        let req = self.group_request(Method::GET, &url, group, device_id)?;
         self.send_json(req, MAX_SMALL_RESPONSE, cancel).await
     }
 
@@ -306,7 +308,7 @@ impl RelayClient {
             group.relay_url, group.group_id
         );
         let req = self
-            .group_request(Method::POST, &url, group, device_id)
+            .group_request(Method::POST, &url, group, device_id)?
             .json(&json!({ "chunkCount": chunk_count }));
         self.send_json(req, MAX_SMALL_RESPONSE, cancel).await
     }
@@ -317,10 +319,10 @@ impl RelayClient {
         url: &str,
         group: &RelayGroup,
         device_id: &str,
-    ) -> reqwest::RequestBuilder {
+    ) -> Result<reqwest::RequestBuilder> {
         let auth = crypto::derive_auth_token(&group.group_key, &group.group_id);
-        let mut req = self
-            .http
+        let http = self.clients.client("sync-relay-unavailable")?;
+        let mut req = http
             .request(method, url)
             .header("X-Repeaty-Protocol", PROTOCOL_VERSION.to_string())
             .header("X-Repeaty-Group-Auth", auth)
@@ -328,7 +330,7 @@ impl RelayClient {
         if !group.access_token.is_empty() {
             req = req.bearer_auth(&group.access_token);
         }
-        req
+        Ok(req)
     }
 
     async fn send_json<T: DeserializeOwned>(

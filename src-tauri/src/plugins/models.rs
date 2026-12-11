@@ -202,6 +202,7 @@ impl Drop for ShortCall<'_> {
 }
 pub(super) struct Models {
     secrets: Arc<Mutex<Secrets>>,
+    proxy: Arc<crate::proxy::ProxyManager>,
     runs: Mutex<HashMap<String, OwnedRun>>,
     disposed: Mutex<HashSet<String>>,
     lifecycle: Mutex<ProfileLifecycle>,
@@ -209,14 +210,27 @@ pub(super) struct Models {
     codex: codex::Manager,
 }
 impl Models {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(directory: &Path, secrets: Arc<Mutex<Secrets>>) -> Result<Self> {
+        Self::new_with_proxy(
+            directory,
+            secrets,
+            crate::proxy::ProxyManager::default_in_memory(),
+        )
+    }
+    pub fn new_with_proxy(
+        directory: &Path,
+        secrets: Arc<Mutex<Secrets>>,
+        proxy: Arc<crate::proxy::ProxyManager>,
+    ) -> Result<Self> {
         Ok(Self {
             secrets,
+            codex: codex::Manager::new_with_proxy(directory.join("models"), proxy.clone())?,
+            proxy,
             runs: Mutex::new(HashMap::new()),
             disposed: Mutex::new(HashSet::new()),
             lifecycle: Mutex::new(ProfileLifecycle::default()),
             short_calls: Mutex::new(HashMap::new()),
-            codex: codex::Manager::new(directory.join("models"))?,
         })
     }
     fn profile(&self, id: &str) -> Result<(Profile, Option<String>)> {
@@ -518,7 +532,7 @@ impl Models {
                             .account(&binding, &profile, operation, identity.clone(), generation)
                             .await
                     } else if operation == "model.profiles.test" {
-                        byok::test(&profile, key.as_deref()).await
+                        byok::test(&profile, key.as_deref(), &self.proxy).await
                     } else {
                         Err("model-auth-unsupported".into())
                     }
@@ -573,7 +587,7 @@ impl Models {
                                 .run(&binding, &profile, request, run.clone(), identity.clone())
                                 .await
                         } else {
-                            byok::run(&profile, key.as_deref(), request, &run).await
+                            byok::run(&profile, key.as_deref(), request, &run, &host.proxy).await
                         }
                     };
                     let result = tokio::select! {

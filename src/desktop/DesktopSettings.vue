@@ -7,8 +7,9 @@ import McpSettings from './McpSettings.vue'
 import CaptureSettings from './CaptureSettings.vue'
 import DesktopExperienceSettings from './DesktopExperienceSettings.vue'
 import SyncSettings from '../sync/SyncSettings.vue'
+import ProxySettings from './ProxySettings.vue'
 import { SettingGroup } from '../components/ui'
-defineProps<{ section?: 'workspace' | 'mcp' | 'capture' | 'experience' | 'sync' }>()
+defineProps<{ section?: 'workspace' | 'mcp' | 'capture' | 'experience' | 'sync' | 'proxy' }>()
 const path = computed(() => workspaceStatus.value?.active?.path)
 </script>
 <template>
@@ -23,6 +24,7 @@ const path = computed(() => workspaceStatus.value?.active?.path)
   <CaptureSettings v-if="section === 'capture'" />
   <DesktopExperienceSettings v-if="section === 'experience'" />
   <SyncSettings v-if="section === 'sync'" />
+  <ProxySettings v-if="section === 'proxy'" />
 </template>
 <style scoped>
 .workspace-setting-path {
