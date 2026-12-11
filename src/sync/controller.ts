@@ -25,10 +25,18 @@ import type { SyncCommit } from './commit'
 import { isValidRelayUrl, type SyncAction, type SyncUiController, type SyncUiState } from './ui'
 
 export type SyncRequest = (method: string, payload?: unknown) => Promise<unknown>
+export interface BrowserSyncStorage {
+  scope(): string
+  readSyncConfig<T = unknown>(key: string): Promise<T | undefined>
+  writeSyncConfig(key: string, value: unknown): Promise<void>
+  deleteSyncConfig(key: string): Promise<void>
+  syncRequest(method: string, payload?: Record<string, unknown>): Promise<unknown>
+}
 export interface DeviceSyncOptions {
   scope: string
   current(): boolean
   blockedReason(): string | null
+  storage?: BrowserSyncStorage
   apply(
     scope: string,
     revision: number,

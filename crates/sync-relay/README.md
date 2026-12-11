@@ -33,7 +33,7 @@ docker compose ps
 
 ```bash
 cd crates/sync-relay
-docker build -t repeaty-sync-relay:0.28.0 .
+docker build -t repeaty-sync-relay:0.29.0 .
 
 docker run -d \
   --name repeaty-sync-relay \
@@ -41,7 +41,7 @@ docker run -d \
   -p 127.0.0.1:8787:8787 \
   -v repeaty_relay_data:/data \
   -e REPEATY_RELAY_ACCESS_TOKEN="replace-with-strong-random-token" \
-  repeaty-sync-relay:0.28.0
+  repeaty-sync-relay:0.29.0
 ```
 
 验证本机健康检查（如未设置访问令牌，去掉 `Authorization` 请求头即可）：
@@ -56,16 +56,17 @@ curl -sS \
 
 ## 环境变量配置 / Environment Variables
 
-| 变量名                             | 默认值         | 说明                                                                                                     |
-| ---------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
-| `REPEATY_RELAY_BIND`               | `0.0.0.0:8787` | 监听地址与端口                                                                                           |
-| `REPEATY_RELAY_DATA_DIR`           | `/data`        | 持久化数据目录（存放 `relay.sqlite3` 与 `objects/`）                                                     |
-| `REPEATY_RELAY_ACCESS_TOKEN`       | _(未设置)_     | 可选节点级访问令牌；启用后所有 `/v1/*` 接口（含 `/v1/health`）均强制校验 `Authorization: Bearer <token>` |
-| `REPEATY_RELAY_ACCESS_TOKEN_FILE`  | _(未设置)_     | 从文件读取节点访问令牌（适合 Docker Secrets / Kubernetes Secret）；与 `REPEATY_RELAY_ACCESS_TOKEN` 互斥  |
-| `REPEATY_RELAY_MAX_GROUPS`         | `1000`         | 允许创建的同步组数量上限；超出后新组返回 `413`                                                           |
-| `REPEATY_RELAY_MAX_GROUP_BYTES`    | `1073741824`   | 单个同步组可占用的存储配额上限（默认 1 GiB）；超出返回 `413`                                             |
-| `REPEATY_RELAY_MAX_BODY_BYTES`     | `16777216`     | 单次 HTTP 请求体上限（默认 16 MiB）；超出返回 `413`                                                      |
-| `REPEATY_RELAY_RATE_LIMIT_PER_MIN` | `600`          | 单组 / 健康检查每分钟固定窗口请求上限（`0` 表示关闭限流）；超出返回 `429` 及 `Retry-After`               |
+| 变量名                             | 默认值         | 说明                                                                                                                                                         |
+| ---------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `REPEATY_RELAY_BIND`               | `0.0.0.0:8787` | 监听地址与端口                                                                                                                                               |
+| `REPEATY_RELAY_DATA_DIR`           | `/data`        | 持久化数据目录（存放 `relay.sqlite3` 与 `objects/`）                                                                                                         |
+| `REPEATY_RELAY_ACCESS_TOKEN`       | _(未设置)_     | 可选节点级访问令牌；启用后所有 `/v1/*` 接口（含 `/v1/health`）均强制校验 `Authorization: Bearer <token>`                                                     |
+| `REPEATY_RELAY_ACCESS_TOKEN_FILE`  | _(未设置)_     | 从文件读取节点访问令牌（适合 Docker Secrets / Kubernetes Secret）；与 `REPEATY_RELAY_ACCESS_TOKEN` 互斥                                                      |
+| `REPEATY_RELAY_CORS_ORIGINS`       | _(未设置)_     | 可选跨域浏览器来源白名单（逗号分隔的完整 `https://` 或回环 `http://` Origin，不支持 `*`）；当静态网页版与中继部署在不同域名时启用，同源挂载 `/v1/*` 无需设置 |
+| `REPEATY_RELAY_MAX_GROUPS`         | `1000`         | 允许创建的同步组数量上限；超出后新组返回 `413`                                                                                                               |
+| `REPEATY_RELAY_MAX_GROUP_BYTES`    | `1073741824`   | 单个同步组可占用的存储配额上限（默认 1 GiB）；超出返回 `413`                                                                                                 |
+| `REPEATY_RELAY_MAX_BODY_BYTES`     | `16777216`     | 单次 HTTP 请求体上限（默认 16 MiB）；超出返回 `413`                                                                                                          |
+| `REPEATY_RELAY_RATE_LIMIT_PER_MIN` | `600`          | 单组 / 健康检查每分钟固定窗口请求上限（`0` 表示关闭限流）；超出返回 `429` 及 `Retry-After`                                                                   |
 
 ## 配置 HTTPS 反向代理 / HTTPS Reverse Proxy
 

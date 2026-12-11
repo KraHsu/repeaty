@@ -322,10 +322,17 @@ fn redirect_policy() -> reqwest::redirect::Policy {
         }
     })
 }
-async fn metadata(url: &str) -> Result<Option<serde_json::Value>> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .redirect(redirect_policy())
+async fn metadata(
+    url: &str,
+    proxy: &crate::proxy::ProxyManager,
+) -> Result<Option<serde_json::Value>> {
+    let client = proxy
+        .apply_to_builder(
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .redirect(redirect_policy()),
+        )
+        .map_err(|_| "desktop-update-unavailable")?
         .build()
         .map_err(|_| "desktop-update-unavailable")?;
     let mut response = client
@@ -404,21 +411,23 @@ pub async fn desktop_update_check(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: State<'_, Experience>,
+    proxy: State<'_, std::sync::Arc<crate::proxy::ProxyManager>>,
 ) -> Result<Option<Release>> {
     super::main_window(&window)?;
     let _guard = state.update.try_lock().map_err(|_| "desktop-update-busy")?;
     drop(_guard);
     // Stable public releases remain available even before a signed updater channel is configured.
     if key().is_none() || cfg!(debug_assertions) {
-        return metadata(RELEASE_API)
+        return metadata(RELEASE_API, &proxy)
             .await?
             .map(release_metadata)
             .transpose();
     }
     let mut current = state.update.try_lock().map_err(|_| "desktop-update-busy")?;
-    let Some(feed) = metadata(UPDATE_FEED).await? else {
+    let Some(feed) = metadata(UPDATE_FEED, &proxy).await? else {
         return Err("desktop-update-channel-unavailable".into());
     };
+    let updater_proxy = proxy.inner().clone();
     let updater = app
         .updater_builder()
         .pubkey(key().unwrap())
@@ -429,7 +438,9 @@ pub async fn desktop_update_check(
         ])
         .map_err(|_| "desktop-update-unavailable")?
         .timeout(Duration::from_secs(120))
-        .configure_client(|builder| builder.redirect(redirect_policy()))
+        .configure_client(move |builder| {
+            updater_proxy.apply_to_builder_best_effort(builder.redirect(redirect_policy()))
+        })
         .build()
         .map_err(|_| "desktop-update-unavailable")?;
     let Some(mut update) = updater
@@ -546,12 +557,13 @@ pub fn desktop_diagnostics(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: State<'_, Experience>,
+    proxy: State<'_, std::sync::Arc<crate::proxy::ProxyManager>>,
 ) -> Result<serde_json::Value> {
     super::main_window(&window)?;
     let report = status(&app, &state)?;
     // Closed allowlist: no arbitrary errors, workspace paths, hostnames, IDs or settings dumps.
     Ok(
-        serde_json::json!({"schema":1,"application":"Repeaty","version":report.version,"platform":report.platform,"architecture":report.architecture,"developmentBuild":cfg!(debug_assertions),"scaleFactor":window.scale_factor().ok(),"maximized":window.is_maximized().ok(),"trayAvailable":report.tray_available,"autostartSupported":report.autostart_supported,"autostartRegistered":report.autostart,"signedUpdateChannel":report.signed_updates,"preferenceReadFailed":report.configuration_error,"windowFrame":"custom"}),
+        serde_json::json!({"schema":1,"application":"Repeaty","version":report.version,"platform":report.platform,"architecture":report.architecture,"developmentBuild":cfg!(debug_assertions),"scaleFactor":window.scale_factor().ok(),"maximized":window.is_maximized().ok(),"trayAvailable":report.tray_available,"autostartSupported":report.autostart_supported,"autostartRegistered":report.autostart,"signedUpdateChannel":report.signed_updates,"preferenceReadFailed":report.configuration_error,"windowFrame":"custom","proxyMode":proxy.mode().as_str()}),
     )
 }
 

@@ -21,6 +21,7 @@ import LogPanel from './components/logs/LogPanel.vue'
 import PluginViewBoundary from './components/PluginViewBoundary.vue'
 import {
   PlatformSettings,
+  SyncSettingsPanel,
   WorkspaceBrowser,
   WorkspaceNotice,
   DesktopTitlebar,
@@ -188,6 +189,7 @@ watch(workspace.scope, () => {
           v-else-if="tab === 'settings'"
           :key="workspace.scope.value"
           :platform-settings="PlatformSettings"
+          :sync-settings="SyncSettingsPanel"
           :focus-plugin="settingsTarget"
           :focus-category="settingsCategory"
           @plugin-details="showPluginDetails"

@@ -26,6 +26,7 @@ import { useAutomationConsent } from './useAutomationConsent'
 import { usePluginNetworkConsent } from './usePluginNetworkConsent'
 import { useInputCommands } from '../input/controller'
 import { provideMenuPreferences } from '../input/menus'
+import { desktopEdition } from '../edition'
 
 /** One composition root owns UI controllers and connects the selected storage adapter. */
 export function createApplication() {
@@ -178,7 +179,7 @@ export function createApplication() {
   const deviceSync = useDeviceSync(
     workspace,
     computed(() => {
-      if (!ready.value) return '请先打开桌面工作目录。'
+      if (!ready.value) return desktopEdition ? '请先打开桌面工作目录。' : '学习库尚未准备好。'
       if (busy.value) return '学习库正在保存，请稍后再合入。'
       if (navigation.review.value || navigation.mixed.value)
         return '请先结束当前复习，再合入同步更新。'

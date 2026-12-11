@@ -60,6 +60,11 @@ export const syncMessages = {
   内容类型: 'Content type',
   内容字段: 'Content field',
   '请先打开桌面工作目录。': 'Open a desktop workspace first.',
+  '学习库尚未准备好。': 'The library is not ready yet.',
+  '浏览器只读工作目录试用模式不支持设备同步，请切换回浏览器学习库后使用。':
+    'Device sync is unavailable in read-only local directory trial mode. Switch back to the browser library to sync.',
+  '浏览器同步会将本机副本和组密钥保存在当前浏览器站点存储中；清理浏览器数据会移除本机凭据，建议保留桌面端主库并定期同步。':
+    'Browser sync stores your local copy and group key in this browser’s site storage. Clearing browser data removes local credentials; keep your desktop workspace as primary and sync regularly.',
   同步需要处理: 'Sync needs attention',
   正在处理同步: 'Sync in progress',
   尚未启用同步: 'Sync is not enabled',

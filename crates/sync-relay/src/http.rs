@@ -11,7 +11,8 @@ use axum::{
     extract::{
         DefaultBodyLimit, FromRequest, Path as AxumPath, Request, State, rejection::JsonRejection,
     },
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
@@ -69,7 +70,76 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(handle_finish_object),
         )
         .layer(DefaultBodyLimit::max(max_body))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            cors_middleware,
+        ))
         .with_state(state)
+}
+
+async fn cors_middleware(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    if state.config.cors_origins.is_empty() {
+        return next.run(req).await;
+    }
+
+    let origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .map(str::to_owned);
+    let allowed = origin.as_deref().filter(|candidate| {
+        state
+            .config
+            .cors_origins
+            .iter()
+            .any(|item| item == candidate)
+    });
+
+    if req.method() == Method::OPTIONS {
+        let mut resp = if allowed.is_some() {
+            StatusCode::NO_CONTENT.into_response()
+        } else {
+            StatusCode::FORBIDDEN.into_response()
+        };
+        let headers = resp.headers_mut();
+        headers.insert(
+            header::VARY,
+            HeaderValue::from_static(
+                "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+            ),
+        );
+        if let Some(allowed_origin) = allowed
+            && let Ok(val) = HeaderValue::from_str(allowed_origin)
+        {
+            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, val);
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST, PUT, OPTIONS"),
+            );
+            headers.insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static(
+                    "Authorization, Content-Type, X-Repeaty-Protocol, X-Repeaty-Group-Auth, X-Repeaty-Device-Id",
+                ),
+            );
+            headers.insert(
+                header::ACCESS_CONTROL_MAX_AGE,
+                HeaderValue::from_static("600"),
+            );
+        }
+        return resp;
+    }
+
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.append(header::VARY, HeaderValue::from_static("Origin"));
+    if let Some(allowed_origin) = allowed
+        && let Ok(val) = HeaderValue::from_str(allowed_origin)
+    {
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, val);
+    }
+    resp
 }
 
 #[derive(Serialize)]

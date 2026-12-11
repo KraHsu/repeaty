@@ -1616,3 +1616,120 @@ async fn chunk_retry_before_finish_and_immutability_after_finish() {
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn cors_headers_are_disabled_by_default_and_restricted_to_allowlist_when_configured() {
+    let client = Client::new();
+
+    // 1. Default config: no CORS headers emitted
+    let dir_default = TempDir::new().unwrap();
+    let server_default = TestServer::start(Config::for_data_dir(dir_default.path())).await;
+    let resp = client
+        .get(format!("{}/v1/health", server_default.base_url))
+        .header("X-Repeaty-Protocol", PROTOCOL_VERSION.to_string())
+        .header("Origin", "https://repeaty.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp.headers().get("access-control-allow-origin").is_none());
+    server_default.stop().await;
+
+    // 2. Explicit allowlist: allowed origin gets preflight + ACAO; disallowed origin is rejected
+    let dir_cors = TempDir::new().unwrap();
+    let cfg = Config::for_data_dir(dir_cors.path())
+        .with_access_token("cors-test-token")
+        .unwrap()
+        .with_cors_origins(["https://repeaty.example.com", "http://localhost:5173"])
+        .unwrap();
+    let server_cors = TestServer::start(cfg).await;
+
+    let preflight_ok = client
+        .request(
+            reqwest::Method::OPTIONS,
+            format!("{}/v1/health", server_cors.base_url),
+        )
+        .header("Origin", "https://repeaty.example.com")
+        .header("Access-Control-Request-Method", "GET")
+        .header(
+            "Access-Control-Request-Headers",
+            "Authorization, X-Repeaty-Protocol",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(preflight_ok.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        preflight_ok
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("https://repeaty.example.com")
+    );
+    assert!(
+        preflight_ok
+            .headers()
+            .get("access-control-allow-headers")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .contains("X-Repeaty-Group-Auth")
+    );
+    assert!(
+        preflight_ok
+            .headers()
+            .get("access-control-allow-credentials")
+            .is_none()
+    );
+
+    let preflight_denied = client
+        .request(
+            reqwest::Method::OPTIONS,
+            format!("{}/v1/health", server_cors.base_url),
+        )
+        .header("Origin", "https://evil.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(preflight_denied.status(), StatusCode::FORBIDDEN);
+    assert!(
+        preflight_denied
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none()
+    );
+
+    let health_ok = client
+        .get(format!("{}/v1/health", server_cors.base_url))
+        .header("X-Repeaty-Protocol", PROTOCOL_VERSION.to_string())
+        .bearer_auth("cors-test-token")
+        .header("Origin", "https://repeaty.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health_ok.status(), StatusCode::OK);
+    assert_eq!(
+        health_ok
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("https://repeaty.example.com")
+    );
+
+    let health_denied_origin = client
+        .get(format!("{}/v1/health", server_cors.base_url))
+        .header("X-Repeaty-Protocol", PROTOCOL_VERSION.to_string())
+        .bearer_auth("cors-test-token")
+        .header("Origin", "https://evil.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health_denied_origin.status(), StatusCode::OK);
+    assert!(
+        health_denied_origin
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none()
+    );
+
+    server_cors.stop().await;
+}

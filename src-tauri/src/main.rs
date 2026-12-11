@@ -5,6 +5,7 @@ mod device_sync;
 mod exports;
 mod mcp;
 mod plugins;
+mod proxy;
 mod sync_host;
 mod window_frame;
 mod workspace_backups;
@@ -153,6 +154,32 @@ fn open_external(url: String) -> Result<(), String> {
     external(&url)
 }
 #[tauri::command]
+fn desktop_proxy_status(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<proxy::ProxyManager>>,
+) -> Result<proxy::ProxyStatus, String> {
+    main_window(&window)?;
+    state.status()
+}
+#[tauri::command]
+fn desktop_proxy_configure(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<proxy::ProxyManager>>,
+    configuration: proxy::ProxyConfigurationInput,
+) -> Result<proxy::ProxyStatus, String> {
+    main_window(&window)?;
+    state.configure(configuration)
+}
+#[tauri::command]
+async fn desktop_proxy_test(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<proxy::ProxyManager>>,
+    input: Option<proxy::ProxyTestInput>,
+) -> Result<proxy::ProxyTestResult, String> {
+    main_window(&window)?;
+    proxy::test_connection(&state, input).await
+}
+#[tauri::command]
 async fn export_begin(
     app: tauri::AppHandle,
     state: State<'_, Desktop>,
@@ -236,15 +263,18 @@ fn main() {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
             }
+            let proxy = proxy::ProxyManager::new(&directory);
+            app.manage(proxy.clone());
             app.manage(Desktop {
                 exports: Mutex::new(exports::Exporter::default()),
                 mcp: Arc::new(mcp::Mcp::with_connection_file(
                     directory.join("mcp.connection.json"),
                 )),
-                plugins: Plugins::new(&directory)?,
+                plugins: Plugins::new_with_proxy(&directory, proxy.clone())?,
             });
             app.manage(workspaces::Workspaces::new(&directory));
-            let sync = device_sync::SyncService::new(&directory).map_err(std::io::Error::other)?;
+            let sync = device_sync::SyncService::new_with_proxy(&directory, proxy)
+                .map_err(std::io::Error::other)?;
             app.state::<workspaces::Workspaces>()
                 .attach_sync(&sync)
                 .map_err(std::io::Error::other)?;
@@ -344,6 +374,9 @@ fn main() {
             desktop_experience::desktop_update_cancel,
             desktop_experience::desktop_update_install,
             desktop_experience::desktop_diagnostics,
+            desktop_proxy_status,
+            desktop_proxy_configure,
+            desktop_proxy_test,
             workspaces::workspace_status,
             workspaces::workspace_choose,
             workspaces::workspace_recent,

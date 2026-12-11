@@ -96,6 +96,7 @@ it('provides individual desktop configuration views without registering plugin m
     'capture',
     'experience',
     'sync',
+    'proxy',
     'ai',
     'reading-appearance',
     'navigation',
@@ -128,4 +129,21 @@ it('registers translated theme choices in Appearance and guards changes from an 
   scope = 'second-library'
   theme.onChange('light')
   expect(theme.modelValue).toBe('dark')
+})
+
+it('registers only device sync under connections when syncSettings is provided without desktop platformSettings', () => {
+  const entries = createApplicationSettings({
+    scope: () => 'local:repeaty',
+    syncSettings: defineComponent({
+      setup: () => () => h('div', { 'data-sync': 'web' }, 'web-sync'),
+    }),
+  })
+  const sync = entries.find(({ contribution }) => contribution.id === 'sync')!
+  expect(sync).toBeDefined()
+  expect(sync.standalone).toBe(true)
+  expect(sync.contribution.category?.map(({ id }) => id)).toEqual(['connections', 'sync'])
+  expect(mount(sync.contribution.component!).textContent).toBe('web-sync')
+  expect(entries.some(({ contribution }) => contribution.id === 'workspace')).toBe(false)
+  expect(entries.some(({ contribution }) => contribution.id === 'mcp')).toBe(false)
+  expect(entries.some(({ contribution }) => contribution.id === 'experience')).toBe(false)
 })

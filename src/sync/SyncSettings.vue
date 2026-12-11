@@ -4,9 +4,10 @@ import { locale, t } from '../i18n'
 import { SettingField, SettingGroup, UiButton, UiCollapsible, UiNotice } from '../components/ui'
 import { ChevronDown, Terminal } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
-import { isValidRelayUrl, syncUiKey, type SyncAction } from '../sync/ui'
+import { isValidRelayUrl, syncUiKey, type SyncAction } from './ui'
 import { useOptionalLogs } from '../logs'
 import { useOptionalNotifications } from '../notifications'
+import { desktopEdition } from '../edition'
 
 const controller = inject(syncUiKey, undefined)
 const logs = useOptionalLogs()
@@ -81,7 +82,10 @@ const versions = computed(() =>
 )
 
 const statusLabel = computed(() => {
-  if (!state.value?.available) return '请先打开桌面工作目录。'
+  if (!state.value?.available)
+    return desktopEdition || !controller
+      ? '请先打开桌面工作目录。'
+      : '浏览器只读工作目录试用模式不支持设备同步，请切换回浏览器学习库后使用。'
   if (state.value.phase === 'error') return '同步需要处理'
   if (busy.value) return '正在处理同步'
   if (!state.value.enabled) return '尚未启用同步'
@@ -404,6 +408,11 @@ function fieldLabel(field: string) {
       <UiNotice tone="info">{{
         t(
           '当前尚未提供默认官方公网中继节点。请填写自建或可信的公网中继地址（HTTPS）；同步内容在上传前于本机端到端加密，中继节点无法读取明文。',
+        )
+      }}</UiNotice>
+      <UiNotice v-if="!desktopEdition && controller" tone="info">{{
+        t(
+          '浏览器同步会将本机副本和组密钥保存在当前浏览器站点存储中；清理浏览器数据会移除本机凭据，建议保留桌面端主库并定期同步。',
         )
       }}</UiNotice>
       <div class="sync-status-row">

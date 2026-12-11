@@ -32,6 +32,8 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return
+  const { pathname } = new URL(request.url)
+  if (pathname.startsWith('/v1/') || pathname === '/healthz') return
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE)

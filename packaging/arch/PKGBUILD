@@ -1,6 +1,6 @@
 # Maintainer: CharlesHsu <https://github.com/KraHsu/repeaty>
 pkgname=repeaty
-pkgver=0.28.0
+pkgver=0.29.0
 pkgrel=1
 pkgdesc='Flashcards and spaced repetition, with your learning library in one folder'
 arch=('x86_64')

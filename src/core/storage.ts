@@ -50,6 +50,37 @@ import {
   summarizeAttempt,
   type Attempt,
 } from './practice-data'
+import type { SyncCommit } from '../sync/commit'
+import {
+  parseSyncClock,
+  parseSyncEvents,
+  sameSyncValue,
+  type SyncChange,
+  type SyncClock,
+  type SyncEvent,
+  type SyncSnapshot,
+} from '../sync/protocol'
+import { CHUNK_SIZE, decodeBase64, encodeBase64, sha256Hex } from '../browser/sync-crypto'
+import {
+  buildLocalEvent,
+  chunkCountForSize,
+  computeReceivedClock,
+  diffRetiredNoteMaps,
+  expectedChunkLength,
+  isValidDeviceId,
+  isValidUuid,
+  objectStorageKey,
+  parseObjectMeta,
+  retiredNoteToSyncMap,
+  splitBaselineChanges,
+  validateAppliedClock,
+  type SyncChunkRecord,
+  type SyncDocumentRecord,
+  type SyncMediaBlobRecord,
+  type SyncObjectMeta,
+  type SyncStateRecord,
+  type SyncValueRecord,
+} from '../browser/sync-journal'
 
 export interface Snapshot {
   revision: number
@@ -156,6 +187,18 @@ interface RepeatyDB extends DBSchema {
     value: { revision: number; ids: string[] }
     indexes: { revision: number }
   }
+  syncState: { key: string; value: SyncStateRecord }
+  syncEvents: {
+    key: string
+    value: SyncEvent
+    indexes: { deviceSeq: [string, number] }
+  }
+  syncArchives: { key: [string, string]; value: SyncEvent }
+  syncValues: { key: [string, string]; value: SyncValueRecord }
+  syncMediaBlobs: { key: string; value: SyncMediaBlobRecord }
+  syncChunks: { key: [string, number]; value: SyncChunkRecord }
+  syncDocuments: { key: string; value: SyncDocumentRecord }
+  syncConfig: { key: string; value: unknown }
 }
 const stores = [
   'workspace',
@@ -171,9 +214,18 @@ const stores = [
   'retiredNotes',
   'retiredChanges',
   'retiredAssets',
+  'syncState',
+  'syncEvents',
+  'syncArchives',
+  'syncValues',
+  'syncMediaBlobs',
+  'syncChunks',
+  'syncDocuments',
+  'syncConfig',
   ...recordStores,
 ] as const
 type Transaction = IDBPTransaction<RepeatyDB, typeof stores, 'readwrite'>
+type ReadTransaction = IDBPTransaction<RepeatyDB, typeof stores, 'readonly' | 'readwrite'>
 const schemas = {
   sources: sourceSchema,
   materialReceipts: materialReceiptSchema,
@@ -216,7 +268,7 @@ export function createRepository(
 ) {
   // save() shadows `options` with its own parameter, so keep the repository setting here.
   const compactHistory = Boolean(options.compactHistory)
-  const database = openDB<RepeatyDB>(name, 24, {
+  const database = openDB<RepeatyDB>(name, 25, {
     async upgrade(db, _oldVersion, _newVersion, tx) {
       try {
         for (const store of stores)
@@ -234,6 +286,9 @@ export function createRepository(
         }
         if (!history.indexNames.contains('revision')) history.createIndex('revision', 'revision')
         if (!history.indexNames.contains('store')) history.createIndex('store', 'store')
+        const syncEvents = tx.objectStore('syncEvents')
+        if (!syncEvents.indexNames.contains('deviceSeq'))
+          syncEvents.createIndex('deviceSeq', ['deviceId', 'sequence'])
         const summaries = tx.objectStore('attemptSummaries')
         if (!summaries.indexNames.contains('position'))
           summaries.createIndex('position', 'position')
@@ -257,6 +312,68 @@ export function createRepository(
   })
   let cached: Snapshot | undefined
   let maps = new Map<RecordStore, Map<string, { value: Entity; position: number }>>()
+  const assetHashCache = new Map<string, { size: number; mime: string; hash: string }>()
+  async function hashAssetBlob(id: string, blob: Blob): Promise<string> {
+    const cachedHash = assetHashCache.get(id)
+    if (cachedHash && cachedHash.size === blob.size && cachedHash.mime === blob.type) {
+      return cachedHash.hash
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    const hash = await sha256Hex(bytes)
+    assetHashCache.set(id, { size: blob.size, mime: blob.type, hash })
+    return hash
+  }
+  function toSyncJson(value: unknown): unknown {
+    return value === null || value === undefined ? null : JSON.parse(JSON.stringify(value))
+  }
+  async function buildSyncSnapshotInTx(tx: Transaction): Promise<SyncSnapshot> {
+    const snapshot: SyncSnapshot = { records: {}, values: {}, retired: {} }
+    for (const store of recordStores) {
+      const rows = await tx.objectStore(store).index('position').getAll()
+      const table: Record<string, { position: number; value: unknown }> = Object.create(null)
+      for (const row of rows) {
+        table[row.id] = { position: row.position, value: toSyncJson(row.value) }
+      }
+      snapshot.records[store] = table
+    }
+    const values = await tx.objectStore('syncValues').getAll()
+    for (const entry of values) {
+      ;(snapshot.values[entry.namespace] ??= Object.create(null))[entry.id] = {
+        position: 0,
+        value: toSyncJson(entry.value),
+      }
+    }
+    const retiredNotes = await tx.objectStore('retiredNotes').getAll()
+    for (const note of retiredNotes) {
+      for (const entry of retiredNoteToSyncMap(note).values()) {
+        const subStore = entry.store.slice('retired:'.length)
+        ;(snapshot.retired[subStore] ??= Object.create(null))[entry.id] = entry.row
+      }
+    }
+    return snapshot
+  }
+  async function readSyncStatusInTx(tx: ReadTransaction) {
+    const state = await tx.objectStore('syncState').get('main')
+    if (!state) {
+      return {
+        groupId: null as string | null,
+        clock: {} as SyncClock,
+        pending: 0,
+        receivedClock: {} as SyncClock,
+      }
+    }
+    const events = await tx.objectStore('syncEvents').getAll()
+    let pending = 0
+    for (const event of events) {
+      if (event.sequence > (state.clock[event.deviceId] ?? 0)) pending++
+    }
+    return {
+      groupId: state.groupId,
+      clock: { ...state.clock },
+      pending,
+      receivedClock: computeReceivedClock(events),
+    }
+  }
   function remember(
     snapshot: Snapshot,
     patches?: { store: RecordStore; id: string; row?: Row; positionOnly?: number }[],
@@ -630,6 +747,7 @@ export function createRepository(
         consumeSourceDraft?: string
         operationHistory?: OperationHistory
         retired?: RetiredNote[]
+        sync?: SyncCommit
       } = {},
     ): Promise<Snapshot> {
       if (!cached) await this.load()
@@ -846,10 +964,57 @@ export function createRepository(
           ))
         const revision = expectedRevision + 1
         const retain = (await tx.objectStore('checkpoints').getAll()).some((entry) => !entry.legacy)
+        const activeSync = await tx.objectStore('syncState').get('main')
+        const syncApply = options.sync
+        if (syncApply && !activeSync) throw new Error('sync-not-enabled')
+        let appliedNextClock: SyncClock | undefined
+        if (syncApply && activeSync) {
+          const appliedEvents: SyncEvent[] = []
+          for (const eventId of syncApply.appliedIds) {
+            const found = await tx.objectStore('syncEvents').get(eventId)
+            if (!found) throw new Error('sync-preview-stale')
+            appliedEvents.push(found)
+          }
+          appliedNextClock = validateAppliedClock(
+            activeSync.clock,
+            syncApply.expectedClock,
+            appliedEvents,
+            syncApply.clock,
+          )
+        }
+        const captureLocalSync = Boolean(activeSync && !syncApply)
+        const syncChangeMap = new Map<string, SyncChange>()
+        const recordSyncChange = (change: SyncChange) => {
+          const key = `${change.store}\0${change.id}`
+          const existing = syncChangeMap.get(key)
+          if (existing) {
+            if (sameSyncValue(existing.before, change.after) && change.after !== null) {
+              syncChangeMap.delete(key)
+            } else {
+              syncChangeMap.set(key, {
+                store: change.store,
+                id: change.id,
+                before: existing.before,
+                after: change.after,
+                ...(change.after !== null ? { position: change.position } : {}),
+              })
+            }
+          } else {
+            syncChangeMap.set(key, change)
+          }
+        }
         async function writeRetired(id: string, value: RetiredNote | undefined) {
           const table = tx.objectStore('retiredNotes'),
             before = await table.get(id)
           if (!before && !value) return
+          if (captureLocalSync) {
+            for (const change of diffRetiredNoteMaps(
+              retiredNoteToSyncMap(before),
+              retiredNoteToSyncMap(value),
+            )) {
+              recordSyncChange(change)
+            }
+          }
           if (retain) {
             await tx.objectStore('retiredChanges').put({ revision, id, before }, [revision, id])
             await tx
@@ -864,6 +1029,15 @@ export function createRepository(
             await tx
               .objectStore('retiredAssets')
               .put({ revision: 0, ids: value.media.map((meta) => meta.id) }, `current:${id}`)
+            if (value.document?.raw !== undefined) {
+              const encoded = new TextEncoder().encode(value.document.raw)
+              await tx
+                .objectStore('syncDocuments')
+                .put(
+                  { hash: value.document.hash, size: encoded.byteLength, data: encoded },
+                  value.document.hash,
+                )
+            }
           } else {
             await table.delete(id)
             await tx.objectStore('retiredAssets').delete(`current:${id}`)
@@ -907,6 +1081,27 @@ export function createRepository(
         const retiredMedia = new Map<string, Library['media'][number]>()
         for (const entry of options.retired ?? [])
           for (const meta of entry.media) retiredMedia.set(meta.id, meta)
+        if (syncApply) {
+          const neededMedia = new Map<string, Library['media'][number]>()
+          for (const meta of next.media) neededMedia.set(meta.id, meta)
+          for (const meta of retiredMedia.values()) neededMedia.set(meta.id, meta)
+          for (const [id, rawMeta] of Object.entries(syncApply.retiredMedia ?? {})) {
+            const parsed = mediaSchema.parse(rawMeta)
+            if (parsed.id === id) neededMedia.set(id, parsed)
+          }
+          for (const meta of neededMedia.values()) {
+            if (await tx.objectStore('assets').getKey(meta.id)) continue
+            const staged = await tx.objectStore('syncMediaBlobs').get(meta.id)
+            if (staged && staged.mime === meta.type && staged.size === meta.size) {
+              await tx.objectStore('assets').put(staged.blob, meta.id)
+              assetHashCache.set(meta.id, {
+                size: staged.size,
+                mime: staged.mime,
+                hash: staged.hash,
+              })
+            }
+          }
+        }
         for (const asset of options.assets ?? []) {
           const meta =
             next.media.find((entry) => entry.id === asset.meta.id) ??
@@ -926,16 +1121,19 @@ export function createRepository(
           await Promise.all(
             patches.slice(start, start + 256).map(async (patch) => {
               const table = tx.objectStore(patch.store)
+              const beforeRow =
+                retain || captureLocalSync || patch.positionOnly !== undefined
+                  ? await table.get(patch.id)
+                  : undefined
               // Position-only moves also enter the change log, otherwise snapshot restore
               // would replay the old index. Resolve the previous position before writing.
               if (retain && patch.positionOnly !== undefined) {
-                const previousPosition = await tx.objectStore(patch.store).get(patch.id)
                 await tx.objectStore('history').put(
                   {
                     revision,
                     store: patch.store,
                     id: patch.id,
-                    before: previousPosition,
+                    before: beforeRow,
                   },
                   [revision, patch.store, patch.id],
                 )
@@ -945,10 +1143,47 @@ export function createRepository(
                     revision,
                     store: patch.store,
                     id: patch.id,
-                    before: await table.get(patch.id),
+                    before: beforeRow,
                   },
                   [revision, patch.store, patch.id],
                 )
+              if (captureLocalSync) {
+                if (patch.positionOnly !== undefined) {
+                  if (beforeRow && beforeRow.position !== patch.positionOnly) {
+                    const beforeJson = toSyncJson(beforeRow.value)
+                    recordSyncChange({
+                      store: patch.store,
+                      id: patch.id,
+                      before: beforeJson,
+                      after: beforeJson,
+                      position: patch.positionOnly,
+                    })
+                  }
+                } else if (patch.row) {
+                  const beforeJson = beforeRow ? toSyncJson(beforeRow.value) : null
+                  const afterJson = toSyncJson(patch.row.value)
+                  if (
+                    !beforeRow ||
+                    !sameSyncValue(beforeJson, afterJson) ||
+                    beforeRow.position !== patch.row.position
+                  ) {
+                    recordSyncChange({
+                      store: patch.store,
+                      id: patch.id,
+                      before: beforeJson,
+                      after: afterJson,
+                      position: patch.row.position,
+                    })
+                  }
+                } else if (beforeRow) {
+                  recordSyncChange({
+                    store: patch.store,
+                    id: patch.id,
+                    before: toSyncJson(beforeRow.value),
+                    after: null,
+                  })
+                }
+              }
               if (
                 patch.store === 'media' &&
                 patch.row &&
@@ -960,8 +1195,8 @@ export function createRepository(
                   }),
                 )
               if (patch.positionOnly !== undefined) {
-                const current = await table.get(patch.id)
-                if (current) await table.put({ ...current, position: patch.positionOnly }, patch.id)
+                if (beforeRow)
+                  await table.put({ ...beforeRow, position: patch.positionOnly }, patch.id)
               } else if (patch.row) await table.put(patch.row, patch.id)
               else await table.delete(patch.id)
               if (patch.store === 'attempts') {
@@ -982,6 +1217,49 @@ export function createRepository(
               }
             }),
           )
+        }
+        if (syncApply && activeSync && appliedNextClock) {
+          for (const [namespace, entries] of Object.entries(syncApply.values ?? {})) {
+            if (namespace !== 'settings' && !namespace.startsWith('plugin:')) {
+              throw new Error('sync-invalid-data')
+            }
+            for (const [id, value] of Object.entries(entries)) {
+              if (namespace === 'settings' && !id.startsWith('plugin:')) {
+                throw new Error('sync-invalid-data')
+              }
+              if (value === null) {
+                await tx.objectStore('syncValues').delete([namespace, id])
+              } else {
+                await tx.objectStore('syncValues').put({ namespace, id, value }, [namespace, id])
+              }
+            }
+          }
+          let nextClock = appliedNextClock
+          if (syncApply.resolutions.length) {
+            const { event, nextClock: afterResolution } = buildLocalEvent(
+              activeSync.groupId,
+              activeSync.deviceId,
+              nextClock,
+              syncApply.resolutions,
+            )
+            await tx.objectStore('syncEvents').put(event, event.id)
+            nextClock = afterResolution
+          }
+          await tx.objectStore('syncState').put({ ...activeSync, clock: nextClock }, 'main')
+        } else if (captureLocalSync && activeSync && syncChangeMap.size > 0) {
+          const orderedChanges = [...syncChangeMap.values()].sort(
+            (a, b) =>
+              (a.store < b.store ? -1 : a.store > b.store ? 1 : 0) ||
+              (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+          )
+          const { event, nextClock } = buildLocalEvent(
+            activeSync.groupId,
+            activeSync.deviceId,
+            activeSync.clock,
+            orderedChanges,
+          )
+          await tx.objectStore('syncEvents').put(event, event.id)
+          await tx.objectStore('syncState').put({ ...activeSync, clock: nextClock }, 'main')
         }
         await tx.objectStore('meta').put({ revision, counts: counts(next) }, 'main')
         if (operationHistory !== undefined)
@@ -1161,6 +1439,406 @@ export function createRepository(
     },
     async getMedia(id: string) {
       return (await database).get('assets', id)
+    },
+    async readSyncConfig<T = unknown>(key: string): Promise<T | undefined> {
+      return (await (await database).get('syncConfig', key)) as T | undefined
+    },
+    async writeSyncConfig(key: string, value: unknown): Promise<void> {
+      await (await database).put('syncConfig', value, key)
+    },
+    async deleteSyncConfig(key: string): Promise<void> {
+      await (await database).delete('syncConfig', key)
+    },
+    async syncRequest(method: string, payload: Record<string, unknown> = {}): Promise<unknown> {
+      const db = await database
+      switch (method) {
+        case 'journal/status': {
+          const tx = db.transaction(stores, 'readonly')
+          const result = await readSyncStatusInTx(tx)
+          await tx.done
+          return result
+        }
+        case 'start': {
+          const groupId = String(payload.groupId ?? '')
+          const deviceId = String(payload.deviceId ?? '')
+          if (!isValidUuid(groupId) || !isValidDeviceId(deviceId)) {
+            throw new Error('sync-invalid-data')
+          }
+          const tx = db.transaction(stores, 'readwrite')
+          try {
+            await migrate(tx)
+            const existing = await tx.objectStore('syncState').get('main')
+            if (existing) {
+              if (existing.groupId !== groupId) throw new Error('sync-already-grouped')
+              const status = await readSyncStatusInTx(tx)
+              await tx.done
+              return status
+            }
+            const snap = await buildSyncSnapshotInTx(tx)
+            let clock: SyncClock = {}
+            const baseline: SyncChange[] = []
+            for (const section of ['records', 'values', 'retired'] as const) {
+              for (const [store, rows] of Object.entries(snap[section])) {
+                const encodedStore = section === 'records' ? store : `${section}:${store}`
+                for (const [id, row] of Object.entries(rows)) {
+                  baseline.push({
+                    store: encodedStore,
+                    id,
+                    before: null,
+                    after: row.value,
+                    position: row.position,
+                  })
+                }
+              }
+            }
+            for (const retiredNote of await tx.objectStore('retiredNotes').getAll()) {
+              if (retiredNote.document?.raw !== undefined) {
+                const encoded = new TextEncoder().encode(retiredNote.document.raw)
+                await tx
+                  .objectStore('syncDocuments')
+                  .put(
+                    { hash: retiredNote.document.hash, size: encoded.byteLength, data: encoded },
+                    retiredNote.document.hash,
+                  )
+              }
+            }
+            for (const batch of splitBaselineChanges(baseline)) {
+              const { event, nextClock } = buildLocalEvent(groupId, deviceId, clock, batch)
+              await tx.objectStore('syncEvents').put(event, event.id)
+              clock = nextClock
+            }
+            await tx.objectStore('syncState').put({ groupId, deviceId, clock }, 'main')
+            const status = await readSyncStatusInTx(tx)
+            await tx.done
+            return status
+          } catch (error) {
+            await abort(tx)
+            throw error
+          }
+        }
+        case 'leave': {
+          const tx = db.transaction(stores, 'readwrite')
+          try {
+            const state = await tx.objectStore('syncState').get('main')
+            if (state) {
+              for (const event of await tx.objectStore('syncEvents').getAll()) {
+                await tx.objectStore('syncArchives').put(event, [state.groupId, event.id])
+              }
+            }
+            await tx.objectStore('syncEvents').clear()
+            await tx.objectStore('syncState').delete('main')
+            await tx.objectStore('syncChunks').clear()
+            await tx.objectStore('syncMediaBlobs').clear()
+            await tx.done
+            return { groupId: null, clock: {}, pending: 0, receivedClock: {} }
+          } catch (error) {
+            await abort(tx)
+            throw error
+          }
+        }
+        case 'snapshot': {
+          const tx = db.transaction(stores, 'readwrite')
+          try {
+            const meta = await migrate(tx)
+            const snap = await buildSyncSnapshotInTx(tx)
+            const status = await readSyncStatusInTx(tx)
+            await tx.done
+            return { snapshot: snap, status, revision: meta.revision }
+          } catch (error) {
+            await abort(tx)
+            throw error
+          }
+        }
+        case 'journal/list': {
+          const clock = parseSyncClock(payload.clock ?? {})
+          const limit = typeof payload.limit === 'number' ? payload.limit : 128
+          if (!Number.isSafeInteger(limit) || limit < 1 || limit > 256) {
+            throw new Error('sync-invalid-data')
+          }
+          const events = (await db.getAll('syncEvents'))
+            .filter((event) => event.sequence > (clock[event.deviceId] ?? 0))
+            .sort(
+              (a, b) =>
+                (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0) ||
+                a.sequence - b.sequence,
+            )
+          const selected: SyncEvent[] = []
+          let bytes = 0
+          const encoder = new TextEncoder()
+          for (const event of events) {
+            if (selected.length >= limit) break
+            const size = encoder.encode(JSON.stringify(event)).byteLength
+            if (bytes + size > 48 * 1024 * 1024 && selected.length > 0) break
+            bytes += size
+            selected.push(event)
+          }
+          return selected
+        }
+        case 'journal/receive': {
+          const rawEvents = payload.events
+          if (!Array.isArray(rawEvents) || rawEvents.length > 256) {
+            throw new Error('sync-event-limit')
+          }
+          if (new TextEncoder().encode(JSON.stringify(rawEvents)).byteLength > 64 * 1024 * 1024) {
+            throw new Error('sync-event-limit')
+          }
+          const tx = db.transaction(['syncState', 'syncEvents'], 'readwrite')
+          try {
+            const state = await tx.objectStore('syncState').get('main')
+            if (!state) throw new Error('sync-not-enabled')
+            const validated = parseSyncEvents(rawEvents, state.groupId)
+            for (const event of validated) {
+              const prior = await tx.objectStore('syncEvents').get(event.id)
+              if (prior) {
+                if (!sameSyncValue(prior, event)) throw new Error('sync-event-identity-conflict')
+              } else {
+                await tx.objectStore('syncEvents').put(event, event.id)
+              }
+            }
+            const all = await tx.objectStore('syncEvents').getAll()
+            await tx.done
+            return { receivedClock: computeReceivedClock(all) }
+          } catch (error) {
+            await abort(tx as unknown as Transaction)
+            throw error
+          }
+        }
+        case 'objects/info': {
+          if (payload.object !== undefined) {
+            const meta = parseObjectMeta(payload.object)
+            const totalChunks = chunkCountForSize(meta.size)
+            if (meta.kind === 'media') {
+              const existingAsset = await db.get('assets', meta.id)
+              if (existingAsset) {
+                const existingHash = await hashAssetBlob(meta.id, existingAsset)
+                if (
+                  existingHash === meta.hash &&
+                  existingAsset.size === meta.size &&
+                  existingAsset.type === meta.mime
+                ) {
+                  return {
+                    complete: true,
+                    received: Array.from({ length: totalChunks }, (_, i) => i),
+                    chunkSize: CHUNK_SIZE,
+                  }
+                }
+                throw new Error('sync-object-conflict')
+              }
+              const staged = await db.get('syncMediaBlobs', meta.id)
+              if (staged) {
+                if (
+                  staged.hash === meta.hash &&
+                  staged.size === meta.size &&
+                  staged.mime === meta.mime
+                ) {
+                  return {
+                    complete: true,
+                    received: Array.from({ length: totalChunks }, (_, i) => i),
+                    chunkSize: CHUNK_SIZE,
+                  }
+                }
+                throw new Error('sync-object-conflict')
+              }
+            } else {
+              const doc = await db.get('syncDocuments', meta.hash)
+              if (doc && doc.size === meta.size) {
+                return {
+                  complete: true,
+                  received: Array.from({ length: totalChunks }, (_, i) => i),
+                  chunkSize: CHUNK_SIZE,
+                }
+              }
+            }
+            const key = objectStorageKey(meta)
+            const chunks = (await db.getAll('syncChunks'))
+              .filter((chunk) => chunk.objectKey === key)
+              .map((chunk) => Math.floor(chunk.offset / CHUNK_SIZE))
+              .sort((a, b) => a - b)
+            return { complete: false, received: chunks, chunkSize: CHUNK_SIZE }
+          }
+          // Full local object inventory
+          const mediaRows = await db.getAll('media')
+          const retiredNotes = await db.getAll('retiredNotes')
+          const stagedMedia = await db.getAll('syncMediaBlobs')
+          const stagedDocs = await db.getAll('syncDocuments')
+          const objects = new Map<string, SyncObjectMeta>()
+
+          const mediaMetas = new Map<string, Library['media'][number]>()
+          for (const row of mediaRows) {
+            const meta = row.value as Library['media'][number]
+            mediaMetas.set(meta.id, meta)
+          }
+          for (const retired of retiredNotes) {
+            for (const meta of retired.media) mediaMetas.set(meta.id, meta)
+            if (retired.document?.raw !== undefined) {
+              const bytes = new TextEncoder().encode(retired.document.raw)
+              const obj: SyncObjectMeta = {
+                kind: 'document',
+                id: retired.document.hash,
+                mime: 'text/markdown',
+                hash: retired.document.hash,
+                size: bytes.byteLength,
+              }
+              objects.set(objectStorageKey(obj), obj)
+            }
+          }
+          for (const meta of mediaMetas.values()) {
+            const blob = await db.get('assets', meta.id)
+            if (!blob) continue
+            const hash = await hashAssetBlob(meta.id, blob)
+            const obj: SyncObjectMeta = {
+              kind: 'media',
+              id: meta.id,
+              mime: meta.type,
+              hash,
+              size: blob.size,
+            }
+            objects.set(objectStorageKey(obj), obj)
+          }
+          for (const staged of stagedMedia) {
+            const obj: SyncObjectMeta = {
+              kind: 'media',
+              id: staged.id,
+              mime: staged.mime,
+              hash: staged.hash,
+              size: staged.size,
+            }
+            objects.set(objectStorageKey(obj), obj)
+          }
+          for (const doc of stagedDocs) {
+            const obj: SyncObjectMeta = {
+              kind: 'document',
+              id: doc.hash,
+              mime: 'text/markdown',
+              hash: doc.hash,
+              size: doc.size,
+            }
+            objects.set(objectStorageKey(obj), obj)
+          }
+          return { objects: [...objects.values()], chunkSize: CHUNK_SIZE }
+        }
+        case 'objects/read': {
+          const meta = parseObjectMeta(payload.object)
+          const offset = Number(payload.offset)
+          const expectedLen = expectedChunkLength(meta.size, offset)
+          let bytes: Uint8Array | undefined
+          if (meta.kind === 'media') {
+            const blob =
+              (await db.get('assets', meta.id)) ?? (await db.get('syncMediaBlobs', meta.id))?.blob
+            if (!blob) throw new Error('sync-object-missing')
+            bytes = new Uint8Array(await blob.arrayBuffer())
+          } else {
+            const doc = await db.get('syncDocuments', meta.hash)
+            if (doc) {
+              bytes = doc.data
+            } else {
+              const retired = (await db.getAll('retiredNotes')).find(
+                (entry) => entry.document?.hash === meta.hash && entry.document.raw !== undefined,
+              )
+              if (!retired?.document?.raw) throw new Error('sync-object-missing')
+              bytes = new TextEncoder().encode(retired.document.raw)
+            }
+          }
+          if (bytes.byteLength !== meta.size || (await sha256Hex(bytes)) !== meta.hash) {
+            throw new Error('sync-hash-mismatch')
+          }
+          const slice = bytes.subarray(offset, offset + expectedLen)
+          const chunkHash = await sha256Hex(slice)
+          return { offset, data: encodeBase64(slice), chunkHash }
+        }
+        case 'objects/write': {
+          const meta = parseObjectMeta(payload.object)
+          const offset = Number(payload.offset)
+          const expectedLen = expectedChunkLength(meta.size, offset)
+          if (typeof payload.data !== 'string' || typeof payload.chunkHash !== 'string') {
+            throw new Error('sync-invalid-object')
+          }
+          const raw = decodeBase64(payload.data)
+          if (raw.byteLength !== expectedLen || (await sha256Hex(raw)) !== payload.chunkHash) {
+            throw new Error('sync-hash-mismatch')
+          }
+          const key = objectStorageKey(meta)
+          await db.put('syncChunks', { objectKey: key, offset, data: raw }, [key, offset])
+          const received = (await db.getAll('syncChunks'))
+            .filter((chunk) => chunk.objectKey === key)
+            .map((chunk) => Math.floor(chunk.offset / CHUNK_SIZE))
+            .sort((a, b) => a - b)
+          return { complete: false, received, chunkSize: CHUNK_SIZE }
+        }
+        case 'objects/finish': {
+          const meta = parseObjectMeta(payload.object)
+          const key = objectStorageKey(meta)
+          if (meta.kind === 'media') {
+            const existingAsset = await db.get('assets', meta.id)
+            if (existingAsset) {
+              const existingHash = await hashAssetBlob(meta.id, existingAsset)
+              if (
+                existingHash === meta.hash &&
+                existingAsset.size === meta.size &&
+                existingAsset.type === meta.mime
+              ) {
+                return { complete: true }
+              }
+              throw new Error('sync-object-conflict')
+            }
+            const staged = await db.get('syncMediaBlobs', meta.id)
+            if (staged) {
+              if (
+                staged.hash === meta.hash &&
+                staged.size === meta.size &&
+                staged.mime === meta.mime
+              ) {
+                return { complete: true }
+              }
+              throw new Error('sync-object-conflict')
+            }
+          } else {
+            const doc = await db.get('syncDocuments', meta.hash)
+            if (doc && doc.size === meta.size) return { complete: true }
+          }
+          const totalChunks = chunkCountForSize(meta.size)
+          const stagedChunks = (await db.getAll('syncChunks'))
+            .filter((chunk) => chunk.objectKey === key)
+            .sort((a, b) => a.offset - b.offset)
+          if (stagedChunks.length !== totalChunks) throw new Error('sync-object-incomplete')
+          const assembled = new Uint8Array(meta.size)
+          for (let index = 0; index < totalChunks; index++) {
+            const chunk = stagedChunks[index]!
+            const expectedOffset = index * CHUNK_SIZE
+            const expectedLen = expectedChunkLength(meta.size, expectedOffset)
+            if (chunk.offset !== expectedOffset || chunk.data.byteLength !== expectedLen) {
+              throw new Error('sync-object-incomplete')
+            }
+            assembled.set(chunk.data, expectedOffset)
+          }
+          if ((await sha256Hex(assembled)) !== meta.hash) throw new Error('sync-hash-mismatch')
+          if (meta.kind === 'media') {
+            const blob = new Blob([assembled], { type: meta.mime })
+            await db.put(
+              'syncMediaBlobs',
+              { id: meta.id, mime: meta.mime, hash: meta.hash, size: meta.size, blob },
+              meta.id,
+            )
+          } else {
+            try {
+              new TextDecoder('utf-8', { fatal: true }).decode(assembled)
+            } catch {
+              throw new Error('sync-invalid-object')
+            }
+            await db.put(
+              'syncDocuments',
+              { hash: meta.hash, size: meta.size, data: assembled },
+              meta.hash,
+            )
+          }
+          const tx = db.transaction('syncChunks', 'readwrite')
+          for (const chunk of stagedChunks) await tx.store.delete([key, chunk.offset])
+          await tx.done
+          return { complete: true }
+        }
+        default:
+          throw new Error('sync-invalid-method')
+      }
     },
     async close() {
       ;(await database).close()

@@ -15,6 +15,9 @@ services:
       # Optional: protect the relay with a shared Bearer token (recommended for private nodes).
       # You can also mount a secret file and use REPEATY_RELAY_ACCESS_TOKEN_FILE instead.
       # REPEATY_RELAY_ACCESS_TOKEN: 'replace-with-strong-random-token'
+      # Optional: comma-separated browser web origins allowed for cross-origin Web E2EE sync.
+      # Not needed when serving the static web bundle on the same origin as /v1/*.
+      # REPEATY_RELAY_CORS_ORIGINS: 'https://repeaty.example.com'
       REPEATY_RELAY_MAX_GROUPS: '1000'
       REPEATY_RELAY_MAX_GROUP_BYTES: '1073741824'
       REPEATY_RELAY_MAX_BODY_BYTES: '16777216'

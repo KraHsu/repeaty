@@ -12,6 +12,8 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 pub(crate) use identity::RelayGroup;
+#[cfg(windows)]
+pub(crate) use identity::restrict_owner_only;
 use identity::{Identity, Store};
 use relay::{
     EncryptedChunkPayload, EncryptedEventEnvelope, InitObjectRequest, PROTOCOL_VERSION, RelayClient,
@@ -214,9 +216,17 @@ impl State {
 }
 
 impl SyncService {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(directory: &Path) -> Result<Arc<Self>> {
+        Self::new_with_proxy(directory, crate::proxy::ProxyManager::default_in_memory())
+    }
+
+    pub fn new_with_proxy(
+        directory: &Path,
+        proxy: Arc<crate::proxy::ProxyManager>,
+    ) -> Result<Arc<Self>> {
         let (store, identity) = Store::open(directory)?;
-        let relay = RelayClient::new()?;
+        let relay = RelayClient::new(proxy)?;
         Ok(Arc::new(Self {
             identity,
             relay,
