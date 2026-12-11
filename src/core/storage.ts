@@ -1772,8 +1772,19 @@ export function createRepository(
             throw new Error('sync-hash-mismatch')
           }
           const key = objectStorageKey(meta)
-          await db.put('syncChunks', { objectKey: key, offset, data: raw }, [key, offset])
-          const received = (await db.getAll('syncChunks'))
+          const tx = db.transaction(['syncState', 'syncChunks'], 'readwrite')
+          const state = await tx.objectStore('syncState').get('main')
+          if (!state) {
+            tx.abort()
+            await tx.done.catch(() => {})
+            throw new Error('sync-not-enabled')
+          }
+          await tx
+            .objectStore('syncChunks')
+            .put({ objectKey: key, offset, data: raw }, [key, offset])
+          const allChunks = await tx.objectStore('syncChunks').getAll()
+          await tx.done
+          const received = allChunks
             .filter((chunk) => chunk.objectKey === key)
             .map((chunk) => Math.floor(chunk.offset / CHUNK_SIZE))
             .sort((a, b) => a - b)
@@ -1826,27 +1837,53 @@ export function createRepository(
             assembled.set(chunk.data, expectedOffset)
           }
           if ((await sha256Hex(assembled)) !== meta.hash) throw new Error('sync-hash-mismatch')
+          let blob: Blob | undefined
           if (meta.kind === 'media') {
-            const blob = new Blob([assembled], { type: meta.mime })
-            await db.put(
-              'syncMediaBlobs',
-              { id: meta.id, mime: meta.mime, hash: meta.hash, size: meta.size, blob },
-              meta.id,
-            )
+            blob = new Blob([assembled], { type: meta.mime })
           } else {
             try {
               new TextDecoder('utf-8', { fatal: true }).decode(assembled)
             } catch {
               throw new Error('sync-invalid-object')
             }
-            await db.put(
-              'syncDocuments',
-              { hash: meta.hash, size: meta.size, data: assembled },
-              meta.hash,
-            )
           }
-          const tx = db.transaction('syncChunks', 'readwrite')
-          for (const chunk of stagedChunks) await tx.store.delete([key, chunk.offset])
+          const tx = db.transaction(
+            ['syncState', 'syncMediaBlobs', 'syncDocuments', 'syncChunks'],
+            'readwrite',
+          )
+          const state = await tx.objectStore('syncState').get('main')
+          if (!state) {
+            tx.abort()
+            await tx.done.catch(() => {})
+            throw new Error('sync-not-enabled')
+          }
+          if (meta.kind === 'media') {
+            const existingStaged = await tx.objectStore('syncMediaBlobs').get(meta.id)
+            if (existingStaged) {
+              if (
+                existingStaged.hash !== meta.hash ||
+                existingStaged.size !== meta.size ||
+                existingStaged.mime !== meta.mime
+              ) {
+                tx.abort()
+                await tx.done.catch(() => {})
+                throw new Error('sync-object-conflict')
+              }
+            } else {
+              await tx
+                .objectStore('syncMediaBlobs')
+                .put(
+                  { id: meta.id, mime: meta.mime, hash: meta.hash, size: meta.size, blob: blob! },
+                  meta.id,
+                )
+            }
+          } else {
+            await tx
+              .objectStore('syncDocuments')
+              .put({ hash: meta.hash, size: meta.size, data: assembled }, meta.hash)
+          }
+          const chunksStore = tx.objectStore('syncChunks')
+          for (const chunk of stagedChunks) await chunksStore.delete([key, chunk.offset])
           await tx.done
           return { complete: true }
         }

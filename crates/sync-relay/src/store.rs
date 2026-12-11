@@ -652,7 +652,8 @@ impl Store {
             return Err(StoreError::QuotaExceeded("group_quota_exceeded"));
         }
 
-        write_atomic(&chunk_file, &raw_ciphertext)?;
+        let backup_file =
+            write_atomic_with_backup(&chunk_file, &raw_ciphertext, existing_chunk.is_some())?;
 
         let db_result = (|| -> Result<Vec<u64>, StoreError> {
             tx.execute(
@@ -686,13 +687,20 @@ impl Store {
         })();
 
         match db_result {
-            Ok(received) => Ok(ObjectProgress {
-                complete: false,
-                received,
-                chunk_size: CHUNK_SIZE,
-            }),
+            Ok(received) => {
+                if let Some(bak) = backup_file {
+                    let _ = fs::remove_file(bak);
+                }
+                Ok(ObjectProgress {
+                    complete: false,
+                    received,
+                    chunk_size: CHUNK_SIZE,
+                })
+            }
             Err(err) => {
-                if existing_chunk.is_none() {
+                if let Some(bak) = backup_file {
+                    let _ = fs::rename(&bak, &chunk_file);
+                } else if existing_chunk.is_none() {
                     let _ = fs::remove_file(&chunk_file);
                 }
                 Err(err)
@@ -719,7 +727,7 @@ impl Store {
         }
         let chunk_file = self.chunk_path(group_id, object_key, chunk_index)?;
 
-        let nonce: String = {
+        let (nonce, raw_locked): (String, Option<Vec<u8>>) = {
             let mut conn = self.lock_conn()?;
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -727,19 +735,36 @@ impl Store {
             self.verify_or_bind_group(&tx, group_id, auth_token_hash)?;
             let found = tx
                 .query_row(
-                    "SELECT nonce FROM object_chunks
-                     WHERE group_id = ?1 AND object_key = ?2 AND chunk_index = ?3",
+                    "SELECT c.nonce, o.complete
+                     FROM object_chunks c
+                     JOIN objects o
+                       ON o.group_id = c.group_id AND o.object_key = c.object_key
+                     WHERE c.group_id = ?1 AND c.object_key = ?2 AND c.chunk_index = ?3",
                     params![group_id, object_key, chunk_index as i64],
-                    |row| row.get::<_, String>(0),
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
                 )
                 .optional()
                 .map_err(|_| StoreError::Internal("chunk_lookup_failed"))?;
             tx.commit()
                 .map_err(|_| StoreError::Internal("tx_commit_failed"))?;
-            found.ok_or(StoreError::NotFound)?
+            let (nonce, complete_flag) = found.ok_or(StoreError::NotFound)?;
+            // Incomplete objects can have chunks overwritten by a concurrent put_chunk;
+            // read their bytes while still holding the store mutex so nonce and ciphertext match.
+            let raw_locked = if complete_flag == 0 {
+                Some(
+                    fs::read(&chunk_file)
+                        .map_err(|_| StoreError::Internal("chunk_read_failed"))?,
+                )
+            } else {
+                None
+            };
+            (nonce, raw_locked)
         };
 
-        let raw = fs::read(&chunk_file).map_err(|_| StoreError::Internal("chunk_read_failed"))?;
+        let raw = match raw_locked {
+            Some(bytes) => bytes,
+            None => fs::read(&chunk_file).map_err(|_| StoreError::Internal("chunk_read_failed"))?,
+        };
         Ok(EncryptedChunkPayload {
             offset,
             nonce,
@@ -860,15 +885,19 @@ fn list_received_chunks(
     Ok(indices)
 }
 
-fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+fn write_atomic_with_backup(
+    target: &Path,
+    bytes: &[u8],
+    preserve_existing: bool,
+) -> Result<Option<PathBuf>, StoreError> {
     let parent = target
         .parent()
         .ok_or(StoreError::Internal("invalid_chunk_path"))?;
     fs::create_dir_all(parent).map_err(|_| StoreError::Internal("create_chunk_dir_failed"))?;
 
     let counter = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(".tmp-{}-{}.bin", std::process::id(), counter);
-    let tmp_path = parent.join(tmp_name);
+    let pid = std::process::id();
+    let tmp_path = parent.join(format!(".tmp-{pid}-{counter}.bin"));
 
     let write_res = (|| -> std::io::Result<()> {
         let mut file = OpenOptions::new()
@@ -885,9 +914,111 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), StoreError> {
         return Err(StoreError::Internal("chunk_write_failed"));
     }
 
+    let backup_path = if preserve_existing && target.exists() {
+        let bak = parent.join(format!(".bak-{pid}-{counter}.bin"));
+        if fs::rename(target, &bak).is_err() {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(StoreError::Internal("chunk_backup_failed"));
+        }
+        Some(bak)
+    } else {
+        None
+    };
+
     if fs::rename(&tmp_path, target).is_err() {
         let _ = fs::remove_file(&tmp_path);
+        if let Some(bak) = backup_path {
+            let _ = fs::rename(&bak, target);
+        }
         return Err(StoreError::Internal("chunk_rename_failed"));
     }
-    Ok(())
+    Ok(backup_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use tempfile::TempDir;
+
+    #[test]
+    fn incomplete_chunk_reads_never_observe_torn_nonce_and_ciphertext() {
+        let dir = TempDir::new().unwrap();
+        let store = Arc::new(Store::open(dir.path(), 8, 64 * 1024 * 1024).unwrap());
+        let group = "11111111-2222-4333-8444-555555555555";
+        let auth = [0x42u8; 32];
+        let obj_key = "a".repeat(64);
+        let meta_nonce = STANDARD.encode([1u8; 12]);
+        let meta_ct = STANDARD.encode([2u8; 32]);
+        store
+            .init_object(group, &auth, &obj_key, &meta_nonce, &meta_ct, CHUNK_SIZE)
+            .unwrap();
+
+        let nonce_a = STANDARD.encode([0xAAu8; 12]);
+        let ct_a = STANDARD.encode([0xAAu8; 64]);
+        let nonce_b = STANDARD.encode([0xBBu8; 12]);
+        let ct_b = STANDARD.encode([0xBBu8; 64]);
+
+        store
+            .put_chunk(group, &auth, &obj_key, 0, &nonce_a, &ct_a)
+            .unwrap();
+
+        let writer_store = Arc::clone(&store);
+        let writer_obj = obj_key.clone();
+        let writer_na = nonce_a.clone();
+        let writer_ca = ct_a.clone();
+        let writer_nb = nonce_b.clone();
+        let writer_cb = ct_b.clone();
+        let writer = std::thread::spawn(move || {
+            for i in 0..80 {
+                let (n, c) = if i % 2 == 0 {
+                    (&writer_nb, &writer_cb)
+                } else {
+                    (&writer_na, &writer_ca)
+                };
+                writer_store
+                    .put_chunk(group, &auth, &writer_obj, 0, n, c)
+                    .unwrap();
+            }
+        });
+
+        for _ in 0..120 {
+            let chunk = store.get_chunk(group, &auth, &obj_key, 0).unwrap();
+            assert!(
+                (chunk.nonce == nonce_a && chunk.ciphertext == ct_a)
+                    || (chunk.nonce == nonce_b && chunk.ciphertext == ct_b),
+                "torn incomplete chunk read: nonce={} ct={}",
+                chunk.nonce,
+                chunk.ciphertext
+            );
+        }
+        writer.join().unwrap();
+
+        // After finishing the object, lock-free reads continue to work cleanly.
+        assert!(store.finish_object(group, &auth, &obj_key, 1).unwrap());
+        let final_chunk = store.get_chunk(group, &auth, &obj_key, 0).unwrap();
+        assert!(
+            (final_chunk.nonce == nonce_a && final_chunk.ciphertext == ct_a)
+                || (final_chunk.nonce == nonce_b && final_chunk.ciphertext == ct_b)
+        );
+    }
+
+    #[test]
+    fn write_atomic_with_backup_preserves_and_restores_previous_chunk_on_rollback() {
+        let dir = TempDir::new().unwrap();
+        let chunk_file = dir.path().join("0.bin");
+        let bak_initial = write_atomic_with_backup(&chunk_file, b"first-version", false).unwrap();
+        assert!(bak_initial.is_none());
+        assert_eq!(fs::read(&chunk_file).unwrap(), b"first-version");
+
+        let bak_overwrite =
+            write_atomic_with_backup(&chunk_file, b"second-version", true).unwrap();
+        let bak_path = bak_overwrite.expect("overwrite must preserve backup");
+        assert_eq!(fs::read(&chunk_file).unwrap(), b"second-version");
+        assert_eq!(fs::read(&bak_path).unwrap(), b"first-version");
+
+        // Simulating DB commit failure restores the exact original bytes.
+        fs::rename(&bak_path, &chunk_file).unwrap();
+        assert_eq!(fs::read(&chunk_file).unwrap(), b"first-version");
+    }
 }
