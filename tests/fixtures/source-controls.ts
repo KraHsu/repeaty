@@ -34,6 +34,7 @@ export async function exitMobileSourceReader(page: Page) {
 
 /** On Direction B mobile web where Sources opens in list view, tap a source row to enter the full-screen reader. */
 export async function openMobileSourceIfList(page: Page, title?: string) {
+  await expect(page.locator('.sources-page')).toBeVisible()
   if (!(await page.locator('.sources-page.source-mobile-list-active').isVisible())) return
   const row = title
     ? page.locator('.source-list-title').filter({ hasText: title })
