@@ -17,7 +17,9 @@ test('complete backups round-trip into a new workspace and restore selected file
   const section = page.getByRole('region', { name: '完整工作目录备份' })
   await section.getByRole('button', { name: '选择备份目录', exact: true }).click()
   await section.getByRole('button', { name: '立即备份', exact: true }).click()
-  await expect(section.getByText('完整备份已写入并通过校验。', { exact: true })).toBeVisible()
+  await expect(
+    page.locator('.notification-center').getByText('完整备份已写入并通过校验。', { exact: true }),
+  ).toBeVisible()
   await expect(section.getByRole('button', { name: '预览与恢复', exact: true })).toHaveCount(1)
   await expect(section.getByRole('button', { name: '立即备份', exact: true })).toBeEnabled()
   await settle(page)
@@ -44,7 +46,7 @@ test('complete backups round-trip into a new workspace and restore selected file
   await expect(page.getByRole('button', { name: '选择备份目录', exact: true })).toBeVisible()
   await page.locator('.recovery-maintenance summary').click()
   await page.getByRole('button', { name: '检查数据库', exact: true }).click()
-  await expect(page.getByText(/ok · 数据库/)).toBeVisible()
+  await expect(page.getByText(/(完整|ok) · 数据库/)).toBeVisible()
 })
 
 test('backup policy persists and recovery controls remain usable in dark and narrow layouts', async ({

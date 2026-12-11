@@ -4,6 +4,7 @@ import URadioGroup from '@nuxt/ui/components/RadioGroup.vue'
 import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { FileText, Plus, Upload } from '@lucide/vue'
 import { t, locale, duration, type DisplayMessage } from '../i18n'
+import { useOptionalNotifications } from '../notifications'
 import type { Library } from '../core/model'
 import {
   MAX_SOURCE_BYTES,
@@ -376,6 +377,7 @@ const viewedSelection = computed<SourceExcerpt | undefined>(() => {
     quote: text.value.slice(child.origin.start, child.origin.end),
   }
 })
+const notifications = useOptionalNotifications()
 const navigationError = ref<DisplayMessage>('')
 const originOpen = ref(false)
 const excerptDraft = shallowRef<{ input: SaveSourceExcerptInput; token?: number }>()
@@ -383,6 +385,12 @@ const excerptTitle = ref(''),
   savingExcerpt = ref(false)
 const detailsDraft = ref<Omit<SourceDetailsUpdate, 'position'>>()
 const savingDetails = ref(false)
+watch(detailsDraft, (next) => {
+  if (!next) notifications?.dismissNotificationContext('source-details')
+})
+watch(excerptDraft, (next) => {
+  if (!next) notifications?.dismissNotificationContext('source-excerpt')
+})
 const importing = ref(false),
   deleting = ref(false),
   exporting = ref(false),
@@ -719,6 +727,9 @@ const deferring = ref(false),
   arranging = ref(false),
   moving = ref(false),
   deferDate = ref('')
+watch(schedulingRead, (open) => {
+  if (!open) notifications?.dismissNotificationContext('source-schedule')
+})
 const deferOptions = computed(() => [
   { label: '明天', date: nextReadingDay(props.now, 1, scheduling.value) },
   { label: '3 天后', date: nextReadingDay(props.now, 3, scheduling.value) },

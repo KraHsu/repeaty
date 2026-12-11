@@ -49,3 +49,28 @@ it('reports failures for the current view and remains usable on retry', async ()
   expect(success).toHaveBeenCalledWith('Saved')
   expect(start).toHaveBeenCalledTimes(2)
 })
+it('forwards action options including context on failure and success', async () => {
+  const success = vi.fn(),
+    failure = vi.fn()
+  const run = createScopedActionRunner({
+    scope: () => 'current',
+    alive: () => true,
+    start: vi.fn(),
+    success,
+    failure,
+  })
+  const error = new Error('Quota')
+  const options = { presentation: 'toast' as const, context: 'source-excerpt' }
+  expect(
+    await run(
+      async () => {
+        throw error
+      },
+      'Saved',
+      options,
+    ),
+  ).toBe(false)
+  expect(failure).toHaveBeenCalledWith(error, options)
+  expect(await run(async () => {}, 'Saved', options)).toBe(true)
+  expect(success).toHaveBeenCalledWith('Saved', options)
+})

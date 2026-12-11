@@ -9,6 +9,7 @@ import { createScopedActionRunner } from '../application/scoped-actions'
 export interface OperationNotice {
   text: DisplayMessage
   error: boolean
+  context?: string
   options?: NotifyOptions
 }
 
@@ -19,7 +20,7 @@ export function useOperationRunner({
   workspace: ReturnType<typeof useLibrary>
   refreshClock: ReturnType<typeof useStudyClock>['refreshClock']
 }) {
-  const { notify, dismissInfoNotifications } = useNotifications()
+  const { notify, dismissInfoNotifications, dismissNotificationContext } = useNotifications()
 
   let appAlive = true
   onScopeDispose(() => {
@@ -30,14 +31,16 @@ export function useOperationRunner({
     scope: () => workspace.scope.value,
     alive: () => appAlive,
     start: dismissInfoNotifications,
-    success(message) {
+    success(message, options) {
       refreshClock()
-      notice.value = message ? { text: message, error: false } : null
+      if (options?.context) dismissNotificationContext(options.context)
+      notice.value = message ? { text: message, error: false, context: options?.context } : null
     },
     failure(error, options) {
       notice.value = {
         text: error instanceof Error ? error : '操作失败，请重试。',
         error: true,
+        context: options?.context,
         options: {
           raw: error,
           channel: 'workspace',
@@ -47,7 +50,7 @@ export function useOperationRunner({
     },
   })
   watch(notice, (entry) => {
-    if (entry) notify(entry.text, entry.error ? 'error' : 'info', undefined, entry.options)
+    if (entry) notify(entry.text, entry.error ? 'error' : 'info', entry.context, entry.options)
   })
   return { notice, run }
 }

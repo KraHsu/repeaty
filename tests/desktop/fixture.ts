@@ -149,6 +149,49 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
           available: mcpAvailable,
           url: mcpEnabled ? 'http://127.0.0.1:43123/mcp' : null,
         })
+        let desktopExperienceConfig = { startHidden: false, closeToTray: false }
+        let desktopAutostart = false
+        const desktopExperienceStatus = () => ({
+          configuration: { ...desktopExperienceConfig },
+          autostart: desktopAutostart,
+          autostartSupported: true,
+          trayAvailable: true,
+          version: '0.29.0',
+          platform: 'linux',
+          architecture: 'x86_64',
+          signedUpdates: false,
+          configurationError: false,
+        })
+        let desktopProxyConfig: {
+          mode: 'system' | 'custom' | 'direct'
+          url: string
+          username: string
+          hasPassword: boolean
+          noProxy: string
+        } = {
+          mode: 'system',
+          url: '',
+          username: '',
+          hasPassword: false,
+          noProxy: '',
+        }
+        const desktopProxyStatus = () => ({
+          configuration: { ...desktopProxyConfig },
+          configurationError: false,
+        })
+        let captureConfig = {
+          enabled: false,
+          shortcut: 'CommandOrControl+Shift+Space',
+          mode: 'clipboard' as 'selection' | 'clipboard',
+        }
+        const captureStatus = () => ({
+          configuration: { ...captureConfig },
+          registered: captureConfig.enabled,
+          error: null,
+          selection: false,
+          permission: 'not-required',
+          shortcutAvailable: true,
+        })
         Object.defineProperty(window, '__repeatyTestMcpCall', {
           value: (tool: string, args: Record<string, unknown>, scope = mcpScope) => {
             if (!mcpEnabled || !channel) throw new Error('not-enabled')
@@ -391,6 +434,66 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
                 window.open(args.url as string, '_blank')
                 return
               }
+              if (command === 'desktop_experience_status') return desktopExperienceStatus()
+              if (command === 'desktop_experience_configure') {
+                const next = args.configuration as { startHidden?: boolean; closeToTray?: boolean }
+                desktopExperienceConfig = {
+                  startHidden: Boolean(next?.startHidden),
+                  closeToTray: Boolean(next?.closeToTray),
+                }
+                return desktopExperienceStatus()
+              }
+              if (command === 'desktop_autostart') {
+                desktopAutostart = Boolean(args.enabled)
+                return desktopExperienceStatus()
+              }
+              if (command === 'desktop_update_check') return null
+              if (
+                command === 'desktop_update_download' ||
+                command === 'desktop_update_cancel' ||
+                command === 'desktop_update_install' ||
+                command === 'desktop_cancel_quit'
+              )
+                return
+              if (command === 'desktop_close_action') return 'close'
+              if (command === 'desktop_diagnostics')
+                return { version: '0.29.0', platform: 'linux', architecture: 'x86_64' }
+              if (command === 'desktop_proxy_status') return desktopProxyStatus()
+              if (command === 'desktop_proxy_configure') {
+                const next = args.configuration as {
+                  mode?: 'system' | 'custom' | 'direct'
+                  url?: string
+                  username?: string
+                  password?: string
+                  clearPassword?: boolean
+                  noProxy?: string
+                }
+                desktopProxyConfig = {
+                  mode: next?.mode ?? 'system',
+                  url: next?.url ?? '',
+                  username: next?.username ?? '',
+                  hasPassword: next?.clearPassword
+                    ? false
+                    : Boolean(next?.password) || desktopProxyConfig.hasPassword,
+                  noProxy: next?.noProxy ?? '',
+                }
+                return desktopProxyStatus()
+              }
+              if (command === 'desktop_proxy_test') return { ok: true, status: 204, latencyMs: 12 }
+              if (command === 'collection_capture_status') return captureStatus()
+              if (command === 'collection_capture_configure') {
+                const next = args.configuration as {
+                  enabled?: boolean
+                  shortcut?: string
+                  mode?: 'selection' | 'clipboard'
+                }
+                captureConfig = {
+                  enabled: Boolean(next?.enabled),
+                  shortcut: next?.shortcut ?? captureConfig.shortcut,
+                  mode: next?.mode ?? captureConfig.mode,
+                }
+                return captureStatus()
+              }
               if (command === 'plugin_host')
                 return (
                   window as unknown as {
@@ -420,6 +523,16 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
       await page.getByRole('button', { name: '删除当前卡组' }).click()
       await page.getByRole('button', { name: '确认删除', exact: true }).click()
       await expect(page.getByRole('dialog')).toHaveCount(0)
+      const dismissButtons = page
+        .locator('.notification-center')
+        .getByRole('button', { name: '关闭提示', exact: true })
+      while (await dismissButtons.count()) {
+        await dismissButtons
+          .first()
+          .click()
+          .catch(() => {})
+      }
+      await expect(page.locator('.notification-center .notification')).toHaveCount(0)
       await use()
     },
     { auto: true },

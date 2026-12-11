@@ -101,6 +101,11 @@ export async function sidebarSelectionMotionFlow(page: Page, info: TestInfo, des
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme })
     await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+    if (theme === 'dark' && colors.length > 0) {
+      await expect
+        .poll(() => selection.evaluate((element) => getComputedStyle(element).backgroundColor))
+        .not.toBe(colors[0])
+    }
     colors.push(await selection.evaluate((element) => getComputedStyle(element).backgroundColor))
     expect(colors.at(-1)).not.toBe('rgba(0, 0, 0, 0)')
 
