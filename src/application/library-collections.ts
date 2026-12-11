@@ -78,28 +78,32 @@ export function createCollectionsCommands(context: LibraryContext) {
     ) {
       if (!expectedScope || expectedScope !== context.scope.value)
         throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
-      if (context.busy.value) throw new LocalizedError(msg('正在保存，请稍候。'))
       if (draftId) context.draftRepository(expectedScope)
-      context.busy.value = true
-      try {
-        const text = await context.getSource(excerpt.sourceId, undefined, excerpt.mediaId)
-        if (
-          text.slice(excerpt.start, excerpt.end) !== excerpt.quote ||
-          expectedScope !== context.scope.value
-        )
-          throw new LocalizedError(msg('摘录与原文不一致，请重新选取。'))
-      } finally {
-        context.busy.value = false
-      }
-      return context.commit(
-        (current) =>
-          saveNote(
-            { ...current, media: [...current.media, ...assets.map((asset) => asset.meta)] },
-            { ...input, excerpt },
-            undefined,
-            allowRemove,
-          ),
-        { assets, reason: '摘录制卡前', consumeCardDraft: draftId, undoLabel: '用摘录制卡' },
+      return context.withExclusive(
+        async ({ commit, getSource }) => {
+          if (expectedScope !== context.scope.value)
+            throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+          const text = await getSource(excerpt.sourceId, undefined, excerpt.mediaId)
+          if (
+            text.slice(excerpt.start, excerpt.end) !== excerpt.quote ||
+            expectedScope !== context.scope.value
+          )
+            throw new LocalizedError(msg('摘录与原文不一致，请重新选取。'))
+          return commit(
+            (current) =>
+              saveNote(
+                { ...current, media: [...current.media, ...assets.map((asset) => asset.meta)] },
+                { ...input, excerpt },
+                undefined,
+                allowRemove,
+              ),
+            { assets, reason: '摘录制卡前', consumeCardDraft: draftId, undoLabel: '用摘录制卡' },
+          )
+        },
+        {
+          queue: true,
+          staleError: () => new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')),
+        },
       )
     },
     deleteNotes(ids: Set<string>) {

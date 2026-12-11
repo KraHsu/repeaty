@@ -24,31 +24,28 @@ export function createTransfersCommands(context: LibraryContext) {
         writable?: WritableStream<Uint8Array>
       },
     ) {
-      if (context.busy.value) throw new LocalizedError(msg('正在保存，请稍候。'))
-      context.busy.value = true
       try {
-        await context.repository.backupNow(true)
-        const { exportArchive } = await import('../core/archive')
-        const target = context.repository,
-          expectedRevision = context.revision
-        const retired = 'retiredNotes' in target ? await target.retiredNotes() : []
-        if (context.repository !== target || context.revision !== expectedRevision)
-          throw new Error('学习库已变化，请重新导出。')
-        return await exportArchive(context.library.value, (id) => target.getMedia(id), {
-          ...options,
-          retired,
-          readAttempts: (offset) =>
-            target.readAttemptBatch(offset, expectedRevision, options.signal),
+        return await context.withExclusive(async () => {
+          await context.repository.backupNow(true)
+          const { exportArchive } = await import('../core/archive')
+          const target = context.repository,
+            expectedRevision = context.revision
+          const retired = 'retiredNotes' in target ? await target.retiredNotes() : []
+          if (context.repository !== target || context.revision !== expectedRevision)
+            throw new Error('学习库已变化，请重新导出。')
+          return await exportArchive(context.library.value, (id) => target.getMedia(id), {
+            ...options,
+            retired,
+            readAttempts: (offset) =>
+              target.readAttemptBatch(offset, expectedRevision, options.signal),
+          })
         })
       } finally {
-        context.busy.value = false
-        await context.refreshBackups()
+        if (context.ready.value) await context.refreshBackups().catch(() => {})
       }
     },
     async exportData() {
-      if (context.busy.value) throw new LocalizedError(msg('正在保存，请稍候。'))
-      context.busy.value = true
-      try {
+      return context.withExclusive(async () => {
         const target = context.repository
         const revision = context.revision
         const library = await target.completeLibrary()
@@ -56,9 +53,7 @@ export function createTransfersCommands(context: LibraryContext) {
         if (context.repository !== target || context.revision !== revision)
           throw new Error('学习库已变化，请重新导出。')
         return await exportBackup(library, (id) => target.getMedia(id), retired)
-      } finally {
-        context.busy.value = false
-      }
+      })
     },
     async getBackup(id: string) {
       const target = context.repository,

@@ -70,6 +70,7 @@ function setup() {
     scope,
     ready,
     commit,
+    withExclusive: (task: (tx: { commit: typeof commit }) => Promise<unknown>) => task({ commit }),
     revision: 1,
     canReviewCard: () => true,
   } as unknown as LibraryContext

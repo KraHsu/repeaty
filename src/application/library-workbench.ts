@@ -28,32 +28,36 @@ export function createWorkbenchCommands(context: LibraryContext) {
   }
   async function prepareSourceProperties(sourceId: string, mediaId: string, scope: string) {
     const { repository, check } = session(scope)
-    await context.savingDone
-    check()
-    let source = context.library.value.sources.find((item) => item.id === sourceId)
-    if (!source || source.mediaId !== mediaId) throw sourceChanged()
-    // Capture pre-existing custom YAML before the first edit so undo restores it too.
-    if (source.properties === undefined && 'readSourceProperties' in repository) {
-      const properties = await repository.readSourceProperties(sourceId)
-      check()
-      await context.commit(
-        (library) => {
-          const current = library.sources.find((item) => item.id === sourceId)
-          if (!current || current.mediaId !== mediaId) throw sourceChanged()
-          if (current.properties !== undefined) return library
-          return {
-            ...library,
-            sources: library.sources.map((item) =>
-              item.id === sourceId ? sourceSchema.parse({ ...item, properties }) : item,
-            ),
-          }
-        },
-        { undoLabel: false },
-      )
-      check()
-      source = context.library.value.sources.find((item) => item.id === sourceId)!
-    }
-    return source.properties ?? ''
+    return context.withExclusive(
+      async ({ commit }) => {
+        check()
+        let source = context.library.value.sources.find((item) => item.id === sourceId)
+        if (!source || source.mediaId !== mediaId) throw sourceChanged()
+        // Capture pre-existing custom YAML before the first edit so undo restores it too.
+        if (source.properties === undefined && 'readSourceProperties' in repository) {
+          const properties = await repository.readSourceProperties(sourceId)
+          check()
+          await commit(
+            (library) => {
+              const current = library.sources.find((item) => item.id === sourceId)
+              if (!current || current.mediaId !== mediaId) throw sourceChanged()
+              if (current.properties !== undefined) return library
+              return {
+                ...library,
+                sources: library.sources.map((item) =>
+                  item.id === sourceId ? sourceSchema.parse({ ...item, properties }) : item,
+                ),
+              }
+            },
+            { undoLabel: false },
+          )
+          check()
+          source = context.library.value.sources.find((item) => item.id === sourceId)!
+        }
+        return source.properties ?? ''
+      },
+      { queue: true, staleError: sourceChanged },
+    )
   }
   return {
     prepareSourceProperties,
@@ -91,27 +95,31 @@ export function createWorkbenchCommands(context: LibraryContext) {
     },
     async editSourceContent(update: SourceContentUpdate) {
       const { check } = session(update.scope)
-      await context.savingDone
-      check()
-      const before = context.library.value
-      const prepared = editSourceContent(before, update)
-      await context.commit(
-        (library) => {
+      await context.withExclusive(
+        async ({ commit }) => {
           check()
-          if (
-            library !== before ||
-            library.sources.find((source) => source.id === update.sourceId)?.mediaId !==
-              update.mediaId
+          const before = context.library.value
+          const prepared = editSourceContent(before, update)
+          await commit(
+            (library) => {
+              check()
+              if (
+                library !== before ||
+                library.sources.find((source) => source.id === update.sourceId)?.mediaId !==
+                  update.mediaId
+              )
+                throw sourceChanged()
+              return prepared.library
+            },
+            {
+              assets: [prepared.asset],
+              consumeSourceDraft: update.draftId,
+              reason: '编辑材料正文前',
+              undoLabel: '编辑材料正文',
+            },
           )
-            throw sourceChanged()
-          return prepared.library
         },
-        {
-          assets: [prepared.asset],
-          consumeSourceDraft: update.draftId,
-          reason: '编辑材料正文前',
-          undoLabel: '编辑材料正文',
-        },
+        { queue: true, staleError: sourceChanged },
       )
     },
     async upsertSourceAnnotation(update: SourceAnnotationUpdate) {

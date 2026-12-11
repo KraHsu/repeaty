@@ -45,11 +45,25 @@ export interface CommitOptions {
   undoKind?: Operation['kind']
   undoBarrier?: boolean
   operationHistory?: OperationHistory
+  queue?: boolean
+}
+export interface ExclusiveTransaction {
+  commit(
+    update: (current: Library) => Library | Promise<Library>,
+    options?: CommitOptions,
+  ): Promise<void>
+  getSource(id: string, signal?: AbortSignal, mediaId?: string): Promise<string>
+  getAttempt(id: string, signal?: AbortSignal): Promise<Attempt>
+  undoRecordedOperation(id: string): Promise<Operation>
 }
 export interface LibraryContext extends LibraryState {
   readonly repository: LibraryRepository
   readonly revision: number
   readonly savingDone: Promise<void>
+  withExclusive<T>(
+    task: (tx: ExclusiveTransaction) => Promise<T>,
+    options?: { queue?: boolean; staleError?: () => Error },
+  ): Promise<T>
   commit(
     update: (current: Library) => Library | Promise<Library>,
     options?: CommitOptions,
