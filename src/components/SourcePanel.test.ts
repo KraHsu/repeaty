@@ -301,8 +301,11 @@ describe('SourcePanel UX & layout', () => {
     // Once text is selected, the compact sticky fallback bar appears with plain-language label.
     readerMock.emitSelect?.(prepared.source.id, 0, 14)
     await settle()
+    const selectionDock = host.querySelector('.source-selection-dock')
     const fallbackBar = host.querySelector('.source-excerpt-action')
+    expect(selectionDock).not.toBeNull()
     expect(fallbackBar).not.toBeNull()
+    expect(selectionDock!.contains(fallbackBar)).toBe(true)
     expect(fallbackBar!.textContent).toContain('发送给 AI 助手制卡')
     expect(fallbackBar!.textContent).not.toContain('通过 MCP 制卡')
 

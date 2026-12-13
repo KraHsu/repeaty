@@ -1458,14 +1458,16 @@ async function keepDraft() {
   }
 }
 @media (max-width: 720px) {
-  :global(body:has(.app-layout.desktop-window)) .note-metadata-secondary {
+  .editor-actions .editor-actions-push {
+    margin-right: 0;
+  }
+}
+</style>
+
+<style>
+@media (max-width: 720px) {
+  body:has(.app-layout.desktop-window) .note-editor .note-metadata-secondary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  :global(body:has(.app-layout.desktop-window)) .editor-actions .editor-actions-push {
-    margin-right: 0;
-  }
-  :global(body:not(:has(.app-layout.desktop-window))) .editor-actions .editor-actions-push {
-    margin-right: 0;
   }
 }
 </style>

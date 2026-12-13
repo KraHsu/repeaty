@@ -165,6 +165,78 @@ it('realigns the active background when a viewport change only moves links and r
   expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(17)
 })
 
+it('repositions the sidebar selection when the 720px breakpoint media query flips after resize', () => {
+  const frames: FrameRequestCallback[] = []
+  let nextId = 31
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.push(callback)
+    return nextId++
+  })
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  let mediaListener: (() => void) | undefined
+  const removeMedia = vi.fn()
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: (_type: string, cb: () => void) => {
+      if (query === '(max-width: 720px)') mediaListener = cb
+    },
+    removeEventListener: removeMedia,
+  }))
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  const entry = {
+    key: 'statistics',
+    pluginId: 'study-statistics',
+    contribution: { id: 'statistics', title: '学习统计' },
+  }
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('plugin-page'),
+    review: ref(),
+    mixed: ref(),
+    modal: ref(),
+    navigate: vi.fn(),
+    openHistory: vi.fn(),
+    pluginPages: ref([entry]),
+    activePluginPage: ref(entry),
+    openPluginPage: vi.fn(),
+  }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: true, canToggle: false }) })
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    host.remove()
+  })
+  const target = host.querySelector<HTMLElement>('.nav-link[aria-current="page"]')!
+  const background = host.querySelector<HTMLElement>('.sidebar-nav-selection')!
+  let top = 215
+  Object.defineProperties(target, {
+    offsetLeft: { get: () => 0 },
+    offsetTop: { get: () => top },
+    offsetWidth: { get: () => 40 },
+    offsetHeight: { get: () => 40 },
+  })
+
+  expect(mediaListener).toBeTypeOf('function')
+  top = 225
+  mediaListener!()
+  while (frames.length) frames.shift()!(16)
+  expect(background.style.transform).toBe('translate(0px, 225px)')
+
+  app.unmount()
+  host.remove()
+  expect(removeMedia).toHaveBeenCalledWith('change', mediaListener)
+})
+
 it('preserves 3 section headings under custom order, shows workspace and sync badges, and routes pending clicks', () => {
   vi.stubGlobal(
     'ResizeObserver',

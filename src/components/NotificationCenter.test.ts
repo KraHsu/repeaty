@@ -208,6 +208,9 @@ it('anchors mobile non-desktop toasts near the top with opacity-only transitions
   expect(center!.textContent).toContain('顶部提示测试')
 
   expect(notificationCenterSource).toContain('body:not(:has(.desktop-window)) .notification-center')
+  expect(notificationCenterSource).toContain(
+    'body:has([data-app-modal-content], .source-excerpt-action) .notification-center',
+  )
   expect(notificationCenterSource).toContain('top: calc(var(--safe-top, 0px) + 58px)')
   expect(notificationCenterSource).toContain('max-width: 366px')
   expect(notificationCenterSource).toContain(

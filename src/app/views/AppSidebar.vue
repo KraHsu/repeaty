@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
 import { Check, ChevronDown, ExternalLink, FolderOpen, PanelLeft, Repeat2 } from '@lucide/vue'
 import { WorkspaceBrowser } from '@repeaty-platform'
@@ -12,7 +12,7 @@ import { useOptionalNotifications } from '../../notifications'
 import { useApplication } from '../context'
 import { useNavigationItems, type NavigationGroup } from '../useNavigationItems'
 
-defineProps<{ collapsed: boolean; canToggle: boolean }>()
+const props = defineProps<{ collapsed: boolean; canToggle: boolean }>()
 defineEmits<{ toggle: [] }>()
 
 const { navigate, activeLibraryName, activeLibraryPath, activeLibraryId, recentLibraries } =
@@ -66,6 +66,7 @@ function manageLibraries() {
 const navigation = ref<HTMLElement>()
 const selection = ref<HTMLElement>()
 let observer: ResizeObserver | undefined
+let narrowMedia: MediaQueryList | undefined
 let resizeFrame: number | undefined
 const observedLinks = new Set<HTMLElement>()
 
@@ -126,14 +127,21 @@ onMounted(() => {
   if (navigation.value) observer.observe(navigation.value)
   updateSelection()
   // Responsive gaps can move links without resizing the links or navigation.
-  // ResizeObserver alone does not report that positional change.
+  // ResizeObserver alone does not report that positional change, and media-query
+  // flips can settle after the initial resize event fires.
   window.addEventListener('resize', positionAfterResize)
+  narrowMedia = window.matchMedia?.('(max-width: 720px)')
+  narrowMedia?.addEventListener?.('change', positionAfterResize)
 })
+
+watch(() => [props.collapsed, props.canToggle] as const, positionAfterResize, { flush: 'post' })
 
 onUpdated(updateSelection)
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', positionAfterResize)
+  narrowMedia?.removeEventListener?.('change', positionAfterResize)
+  narrowMedia = undefined
   if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
   observer?.disconnect()
   observedLinks.clear()

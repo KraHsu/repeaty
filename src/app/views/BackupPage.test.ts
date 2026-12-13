@@ -179,6 +179,19 @@ describe('BackupPage task-oriented structure', () => {
     )!
     expect(importBtn.getAttribute('data-variant')).toBe('danger')
 
+    const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!
+    expect(fileInput.disabled).toBe(false)
+    ;(state.application.busy as { value: boolean }).value = true
+    await nextTick()
+    expect(fileInput.disabled).toBe(true)
+    ;(state.application.busy as { value: boolean }).value = false
+    ;(state.application.transfer as { value: unknown }).value = { label: '正在备份', percent: 40 }
+    await nextTick()
+    expect(fileInput.disabled).toBe(true)
+    ;(state.application.transfer as { value: unknown }).value = undefined
+    await nextTick()
+    expect(fileInput.disabled).toBe(false)
+
     // Legacy JSON export lives inside collapsed 其他格式
     const otherFormatsTrigger = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
       b.textContent?.includes('其他格式'),

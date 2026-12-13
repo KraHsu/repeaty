@@ -201,6 +201,7 @@ function bindUpload(instance: unknown) {
               class="sr-only"
               type="file"
               accept=".repeaty,.zip,.json,application/zip,application/json"
+              :disabled="busy || !!transfer"
               :aria-label="t('导入备份文件')"
               @change="importData"
             />

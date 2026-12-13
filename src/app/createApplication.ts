@@ -507,6 +507,7 @@ export function createApplication() {
       pendingSyncConflictsScope = null
     }
     if (page !== 'plugins') detailsTarget.value = undefined
+    if (page !== 'workspace') workspaceFocusPendingToken.value = 0
   })
   watch(
     () =>

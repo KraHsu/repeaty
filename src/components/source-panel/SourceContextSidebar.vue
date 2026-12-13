@@ -105,7 +105,7 @@ defineExpose({
         :model-value="studyPriorityModelValue"
         :inherited-value="inheritedPriority.value"
         :inherited-from="inheritedPriorityOrigin"
-        :disabled="busy || arranging"
+        :disabled="busy || arranging || moving"
         @update:model-value="emit('changeStudyPriority', $event)"
       />
       <div v-else class="form-field source-priority-control">

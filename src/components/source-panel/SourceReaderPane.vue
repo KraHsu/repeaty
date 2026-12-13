@@ -260,60 +260,67 @@ defineExpose({
           </UiButton>
         </div>
       </div>
-      <p v-if="duplicatesCount" class="source-duplicate" role="status">
-        <span>{{ t('这段原文已有 {count} 份摘录。', { count: duplicatesCount }) }}</span>
-        <UiButton
-          variant="ghost"
-          type="button"
-          :disabled="busy || moving"
-          @click="emit('showExcerptMatches')"
-        >
-          {{ t('查看已有摘录') }}
-        </UiButton>
-      </p>
-      <div v-if="excerpt" class="source-excerpt-action" role="region" :aria-label="t('选区操作')">
-        <span class="source-excerpt-count">{{
-          t('已选 {count} 个字符', { count: excerpt.quote.length })
-        }}</span>
-        <div class="source-actions">
-          <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('openExcerpt')">
-            {{ t('保存为摘录') }}
-          </UiButton>
+      <div v-if="duplicatesCount || excerpt" class="source-selection-dock">
+        <p v-if="duplicatesCount" class="source-duplicate" role="status">
+          <span>{{ t('这段原文已有 {count} 份摘录。', { count: duplicatesCount }) }}</span>
           <UiButton
-            variant="secondary"
-            type="button"
-            :disabled="busy || !library.decks.length"
-            @click="emit('createFromExcerpt')"
-          >
-            {{ t('用摘录制卡') }}
-          </UiButton>
-          <UiButton
-            v-if="canShare"
             variant="ghost"
             type="button"
-            :disabled="busy || !library.decks.length"
-            @click="emit('shareExcerpt')"
+            :disabled="busy || moving"
+            @click="emit('showExcerptMatches')"
           >
-            {{ t('发送给 AI 助手制卡') }}
+            {{ t('查看已有摘录') }}
           </UiButton>
-          <UiButton
-            v-if="workbench"
-            variant="ghost"
-            type="button"
-            :disabled="busy || !library.decks.length"
-            @click="emit('createFromExcerpt', 'cloze')"
-          >
-            {{ t('制作挖空卡') }}
-          </UiButton>
-          <UiButton
-            v-if="workbench"
-            variant="ghost"
-            type="button"
-            :disabled="busy"
-            @click="emit('addAnnotation')"
-          >
-            {{ t('添加批注') }}
-          </UiButton>
+        </p>
+        <div v-if="excerpt" class="source-excerpt-action" role="region" :aria-label="t('选区操作')">
+          <span class="source-excerpt-count">{{
+            t('已选 {count} 个字符', { count: excerpt.quote.length })
+          }}</span>
+          <div class="source-actions">
+            <UiButton
+              variant="secondary"
+              type="button"
+              :disabled="busy"
+              @click="emit('openExcerpt')"
+            >
+              {{ t('保存为摘录') }}
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              type="button"
+              :disabled="busy || !library.decks.length"
+              @click="emit('createFromExcerpt')"
+            >
+              {{ t('用摘录制卡') }}
+            </UiButton>
+            <UiButton
+              v-if="canShare"
+              variant="ghost"
+              type="button"
+              :disabled="busy || !library.decks.length"
+              @click="emit('shareExcerpt')"
+            >
+              {{ t('发送给 AI 助手制卡') }}
+            </UiButton>
+            <UiButton
+              v-if="workbench"
+              variant="ghost"
+              type="button"
+              :disabled="busy || !library.decks.length"
+              @click="emit('createFromExcerpt', 'cloze')"
+            >
+              {{ t('制作挖空卡') }}
+            </UiButton>
+            <UiButton
+              v-if="workbench"
+              variant="ghost"
+              type="button"
+              :disabled="busy"
+              @click="emit('addAnnotation')"
+            >
+              {{ t('添加批注') }}
+            </UiButton>
+          </div>
         </div>
       </div>
       <p v-if="!library.decks.length" class="form-note">
@@ -361,7 +368,15 @@ defineExpose({
 .source-excerpt-tools p {
   margin: 0;
 }
+.source-selection-dock {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 10;
+  display: grid;
+  gap: 0.5rem;
+}
 .source-duplicate {
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -370,11 +385,9 @@ defineExpose({
   border: 1px solid var(--ui-border-muted);
   border-radius: var(--radius-sm);
   background: var(--app-panel-mid);
+  box-shadow: var(--shadow-card);
 }
 .source-excerpt-action {
-  position: sticky;
-  bottom: 0.75rem;
-  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem 0.75rem;
@@ -404,7 +417,7 @@ defineExpose({
   .source-reader {
     padding: 1.25rem;
   }
-  .source-excerpt-action {
+  .source-selection-dock {
     bottom: calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 0.5rem);
   }
 }

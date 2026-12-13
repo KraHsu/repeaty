@@ -403,9 +403,11 @@ function addToFocused() {
   align-items: center;
   gap: 0.375rem;
 }
+</style>
 
+<style>
 @media (max-width: 720px) {
-  :global(.app-layout:not(.desktop-window)) .b-focus-state {
+  .app-layout:not(.desktop-window) .dashboard.b-deck-overview .b-focus-state {
     align-items: flex-start;
   }
 }

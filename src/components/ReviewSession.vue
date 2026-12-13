@@ -1022,8 +1022,25 @@ kbd {
     position: static;
   }
 }
+@media (max-width: 499px) {
+  .b-dock-slot-end {
+    display: none;
+  }
+  .b-dock-slot-start:empty {
+    display: none;
+  }
+  .b-dock-bar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .b-dock-bar:has(.b-dock-slot-start:empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>
+
+<style>
 @media (max-width: 720px) {
-  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta {
+  .app-layout:not(.desktop-window) .b-review-space .review-context.b-card-meta {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -1033,7 +1050,7 @@ kbd {
     font-size: 0.78125rem;
     color: var(--ui-text-muted);
   }
-  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta .b-card-state-badge {
+  .app-layout:not(.desktop-window) .b-review-space .review-context.b-card-meta .b-card-state-badge {
     order: 1;
     display: inline-flex;
     align-items: center;
@@ -1046,8 +1063,9 @@ kbd {
     font-weight: var(--font-weight-semibold);
     white-space: nowrap;
   }
-  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta .b-card-deck-label,
-  :global(.app-layout:not(.desktop-window))
+  .app-layout:not(.desktop-window) .b-review-space .review-context.b-card-meta .b-card-deck-label,
+  .app-layout:not(.desktop-window)
+    .b-review-space
     .review-context.b-card-meta
     .b-card-deck-label.is-deck-scoped {
     order: 2;
@@ -1062,12 +1080,12 @@ kbd {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta .status-chip.leech {
+  .app-layout:not(.desktop-window) .b-review-space .review-context.b-card-meta .status-chip.leech {
     order: 3;
     margin: 0;
   }
-  :global(.app-layout:not(.desktop-window)) .b-dock-bar,
-  :global(.app-layout:not(.desktop-window)) .b-review-dock.is-revealed .b-dock-bar {
+  .app-layout:not(.desktop-window) .b-review-space .b-dock-bar,
+  .app-layout:not(.desktop-window) .b-review-space .b-review-dock.is-revealed .b-dock-bar {
     position: static;
     width: 100%;
     margin: 0;
@@ -1078,27 +1096,19 @@ kbd {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  :global(.app-layout:not(.desktop-window)) .b-dock-slot:empty {
+  .app-layout:not(.desktop-window) .b-review-space .b-dock-slot:empty {
     display: none;
   }
-  :global(.app-layout:not(.desktop-window)) .b-dock-bar:has(.b-dock-slot-start:empty) {
+  .app-layout:not(.desktop-window) .b-review-space .b-dock-bar:has(.b-dock-slot-start:empty) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 @media (max-width: 499px) {
-  .b-dock-slot-end {
-    display: none;
-  }
-  .b-dock-slot-start:empty {
-    display: none;
-  }
-  .b-dock-bar,
-  :global(.app-layout:not(.desktop-window)) .b-dock-bar,
-  :global(.app-layout:not(.desktop-window)) .b-review-dock.is-revealed .b-dock-bar {
+  .app-layout:not(.desktop-window) .b-review-space .b-dock-bar,
+  .app-layout:not(.desktop-window) .b-review-space .b-review-dock.is-revealed .b-dock-bar {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .b-dock-bar:has(.b-dock-slot-start:empty),
-  :global(.app-layout:not(.desktop-window)) .b-dock-bar:has(.b-dock-slot-start:empty) {
+  .app-layout:not(.desktop-window) .b-review-space .b-dock-bar:has(.b-dock-slot-start:empty) {
     grid-template-columns: minmax(0, 1fr);
   }
 }

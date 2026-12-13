@@ -217,6 +217,7 @@ describe('createApplication shell integration', () => {
     expect(application.tab.value).toBe('settings')
     expect(application.settingsCategory.value).toBe('workspace.sync')
     await nextTick()
+    expect(application.workspaceFocusPendingToken.value).toBe(0)
     expect(conflictListener).toHaveBeenCalledOnce()
 
     // Backup item navigates to Backup & recovery.
