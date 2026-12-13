@@ -87,6 +87,7 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
   const conflicts: SyncConflict[] = [],
     appliedIds: string[] = []
   const conflictsByRecord = new Map<string, SyncConflict[]>()
+  const appliedClockByRecord = new Map<string, SyncClock>()
   const conflictContents = new Map<string, string>()
   const waiting = new Map(
     events
@@ -299,20 +300,30 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
       }
       const { section, store } = syncStore(target)
       const prior = syncRow(snapshot, target, change.id)
-      const unresolved = (conflictsByRecord.get(JSON.stringify([target, change.id])) ?? []).filter(
+      const recordKey = JSON.stringify([target, change.id])
+      const unresolved = (conflictsByRecord.get(recordKey) ?? []).filter(
         (entry) => !entry.supersededBy,
       )
+      const appliedRecordClock = appliedClockByRecord.get(recordKey)
       const resolves =
         unresolved.length > 0 &&
         dominates(event.clock, originalClock) &&
+        (!appliedRecordClock || dominates(event.clock, appliedRecordClock)) &&
         unresolved.every((entry) => {
           const cause = eventById.get(entry.eventId)!
           return sequenceAt(event.clock, cause.deviceId) >= cause.sequence
         })
       if (resolves) for (const entry of unresolved) entry.supersededBy = event.id
+      const conflictsBefore = conflicts.length
       const value = resolves
         ? change.after
         : merge(event, target, change.id, change.before, prior?.value ?? null, change.after)
+      const addedConflicts = conflicts.slice(conflictsBefore)
+      const preserveLocalPosition =
+        !resolves &&
+        prior !== undefined &&
+        addedConflicts.length > 0 &&
+        addedConflicts.every((entry) => entry.choice !== 'remote')
       const rows = Object.hasOwn(snapshot[section], store) ? snapshot[section][store]! : {}
       const nextRows = { ...rows }
       if (value === null) delete nextRows[change.id]
@@ -320,7 +331,9 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
         Object.defineProperty(nextRows, change.id, {
           value: {
             value,
-            position: change.position ?? prior?.position ?? Object.keys(rows).length,
+            position: preserveLocalPosition
+              ? prior.position
+              : (change.position ?? prior?.position ?? Object.keys(rows).length),
           },
           enumerable: true,
           writable: true,
@@ -332,6 +345,12 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
         writable: true,
         configurable: true,
       })
+      const recordClock = appliedRecordClock ?? (Object.create(null) as SyncClock)
+      recordClock[event.deviceId] = Math.max(
+        sequenceAt(recordClock, event.deviceId),
+        event.sequence,
+      )
+      appliedClockByRecord.set(recordKey, recordClock)
     }
     clock[event.deviceId] = event.sequence
     appliedIds.push(event.id)

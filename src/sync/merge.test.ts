@@ -327,6 +327,111 @@ describe('causal planning and content conflict resolution', () => {
     expect(other.blocked).toBe(true)
     expect(libraryFromSnapshot(other.snapshot).notes[0]!.front).toBe('unseen newer edit')
   })
+  it('never destroys Device C concurrent non-conflicting edit when Device B resolves A vs B in the same batch', () => {
+    const base = fixture()
+    const editA = changeNote(base, { front: 'A-front' })
+    const editB = changeNote(base, { front: 'B-front' })
+    const editC = changeNote(base, { back: 'C-back' })
+
+    // Device A ("da") and Device B ("db") edit `front` concurrently; Device C ("aa") edits `back`
+    // Note "aa" sorts before "db" so "aa:1" is applied to the record BEFORE "db:1" and "db:2" in Device A's batch!
+    const evA1 = event('da', 1, difference(base, editA))
+    const evB1 = event('db', 1, difference(base, editB))
+    const evC1 = event('aa', 1, difference(base, editC))
+
+    // Device B pulls da:1 (without having seen aa:1) and resolves A vs B in favor of B ("local")
+    const bInput = { snapshot: snapshotFromLibrary(editB), events: [evA1], appliedClock: { db: 1 } }
+    const bConflict = planSync(bInput).conflicts[0]!
+    const bResolved = planSync(bInput, { [bConflict.id]: 'local' })
+    const evB2 = event('db', 2, bResolved.resolutionChanges, bResolved.clock)
+
+    // Device A receives [aa:1, db:1, db:2] together
+    const aInput = {
+      snapshot: snapshotFromLibrary(editA),
+      events: [evC1, evB1, evB2],
+      appliedClock: { da: 1 },
+    }
+    const aPlan = planSync(aInput)
+    // Even in proposedSnapshot, Device C's concurrent `back` edit MUST NOT be overwritten by B's resolution
+    expect(libraryFromSnapshot(aPlan.proposedSnapshot).notes[0]).toMatchObject({
+      front: 'B-front',
+      back: 'C-back',
+    })
+    // Resolving any remaining conflict preserves both B's resolution and C's concurrent edit
+    const choices = Object.fromEntries(aPlan.conflicts.map((c) => [c.id, 'remote' as const]))
+    const aFinal = planSync(aInput, choices)
+    expect(aFinal.blocked).toBe(false)
+    expect(libraryFromSnapshot(aFinal.snapshot).notes[0]).toMatchObject({
+      front: 'B-front',
+      back: 'C-back',
+    })
+
+    // Also verify when Device C sorts AFTER Device B ("zz")
+    const evC1Late = event('zz', 1, difference(base, editC))
+    const aLate = run(snapshotFromLibrary(editA), [evC1Late, evB1, evB2], { da: 1 })
+    expect(aLate.blocked).toBe(false)
+    expect(libraryFromSnapshot(aLate.snapshot).notes[0]).toMatchObject({
+      front: 'B-front',
+      back: 'C-back',
+    })
+  })
+  it('preserves local record position when resolving a conflict with choice local', () => {
+    const first = fixture({ front: 'first-base' })
+    const withSecond = saveNote(
+      first,
+      {
+        deckId: first.decks[0]!.id,
+        type: 'basic',
+        format: 'markdown',
+        front: 'second-base',
+        back: 'second-back',
+        tags: [],
+        frontMedia: [],
+        backMedia: [],
+      },
+      undefined,
+      false,
+      now,
+    )
+    const note1 = withSecond.notes[0]!
+    const note2 = withSecond.notes[1]!
+
+    // Local edits note1 while keeping order [note1 (pos 0), note2 (pos 1)]
+    const localLib: Library = {
+      ...withSecond,
+      notes: [{ ...note1, front: 'local-front' }, note2],
+    }
+    // Remote edits note1 AND moves it to position 5 (after note2)
+    const remoteChange: SyncChange = {
+      store: 'notes',
+      id: note1.id,
+      before: clean(note1),
+      after: clean({ ...note1, front: 'remote-front' }),
+      position: 5,
+    }
+    const input = {
+      snapshot: snapshotFromLibrary(localLib),
+      events: [event('b', 1, [remoteChange])],
+      appliedClock: { a: 1 },
+    }
+    const initial = planSync(input)
+    expect(initial.conflicts).toHaveLength(1)
+
+    const choseLocal = planSync(input, { [initial.conflicts[0]!.id]: 'local' })
+    expect(choseLocal.blocked).toBe(false)
+    expect(libraryFromSnapshot(choseLocal.snapshot).notes.map((n) => n.id)).toEqual([
+      note1.id,
+      note2.id,
+    ])
+    expect(choseLocal.snapshot.records.notes![note1.id]!.position).toBe(0)
+
+    const choseRemote = planSync(input, { [initial.conflicts[0]!.id]: 'remote' })
+    expect(choseRemote.blocked).toBe(false)
+    expect(libraryFromSnapshot(choseRemote.snapshot).notes.map((n) => n.id)).toEqual([
+      note2.id,
+      note1.id,
+    ])
+  })
   it('emits a merged record relative to the last remote value and can relay it without repeating a local edit', () => {
     const base = fixture(),
       left = changeNote(base, { front: 'left' }),
