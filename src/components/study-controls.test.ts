@@ -175,3 +175,80 @@ it('does not apply partial plans when the daily limit cannot fit selected new ca
   expect(button('确认应用安排').disabled).toBe(true)
   expect(apply).not.toHaveBeenCalled()
 })
+
+it('ignores stale preview and apply completions after scope changes or unmount', async () => {
+  const library = fixture()
+  const computedPlan = previewNewCardBalance(
+    library,
+    { ids: [library.cards[0]!.id], windowDays: 2, startOffsetDays: 1 },
+    new Date('2026-10-30T12:00:00Z'),
+  )
+  let resolvePreview!: (plan: typeof computedPlan) => void
+  let rejectApply!: (error: Error) => void
+  const preview = vi.fn(
+    () =>
+      new Promise<typeof computedPlan>((resolve) => {
+        resolvePreview = resolve
+      }),
+  )
+  const apply = vi.fn(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectApply = reject
+      }),
+  )
+  const scope = ref('scope-a')
+  const onClose = vi.fn()
+  const onApplied = vi.fn()
+  const root = document.createElement('div')
+  document.body.append(root)
+  const app = createApp({
+    render: () =>
+      h(NewCardBalanceDialog, {
+        ids: [library.cards[0]!.id],
+        scope: scope.value,
+        windowDays: 2,
+        preview,
+        apply,
+        onClose,
+        onApplied,
+      }),
+  })
+  app.mount(root)
+  cleanups.push(() => {
+    app.unmount()
+    root.remove()
+  })
+  await settle()
+
+  const button = (label: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('button')].find(
+      (entry) => entry.textContent?.trim() === label,
+    )
+
+  // Start preview under scope-a, then switch scope before preview finishes.
+  button('预览安排')!.click()
+  await settle()
+  scope.value = 'scope-b'
+  await settle()
+  expect(onClose).toHaveBeenCalledOnce()
+
+  resolvePreview(computedPlan)
+  await settle()
+  // Stale preview from scope-a must not populate the table.
+  expect(root.querySelectorAll('tbody tr')).toHaveLength(0)
+
+  // Start a fresh preview under scope-b, then apply and unmount before apply rejects.
+  button('预览安排')!.click()
+  await settle()
+  resolvePreview(computedPlan)
+  await settle()
+  expect(root.querySelectorAll('tbody tr')).toHaveLength(2)
+
+  button('确认应用安排')!.click()
+  await settle()
+  app.unmount()
+  rejectApply(new Error('late error'))
+  await settle()
+  expect(onApplied).not.toHaveBeenCalled()
+})

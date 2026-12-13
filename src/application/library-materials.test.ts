@@ -1000,7 +1000,7 @@ describe('library-owned material transactions', () => {
   it('frees committed import plans from the 4-plan cap while preserving idempotent retries, and releases pendingPlans on expiry', async () => {
     const test = await setup()
     let firstReq!: { planId: string; expectedRevision: number; operationId: string }
-    let firstRes!: { sourceIds: string[]; revision: number }
+    let firstRes!: { sourceIds: readonly string[]; revision: number }
     for (let i = 0; i < 5; i++) {
       const file = documentFile([
         {

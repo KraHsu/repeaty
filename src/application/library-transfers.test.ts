@@ -68,14 +68,17 @@ describe('asynchronous portable restore preflight', () => {
     const plan = await compareAnkiImport(
       base,
       {
+        name: 'Default',
+        format: 'modern',
+        totalNotes: 1,
+        reviewCount: 0,
         notes: [
           {
             id: ankiNoteId(guid),
+            sourceId: '1',
             guid,
-            modelName: 'Basic',
-            deckName: 'Default',
+            model: 'Basic',
             input: {
-              deckId: base.decks[0]!.id,
               type: 'basic',
               front: 'Question',
               back: 'Answer',
@@ -86,7 +89,7 @@ describe('asynchronous portable restore preflight', () => {
           },
         ],
         assets: [],
-        skipped: [],
+        issues: [],
       },
       async () => undefined,
     )

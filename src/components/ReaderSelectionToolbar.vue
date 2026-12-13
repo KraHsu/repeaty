@@ -24,52 +24,114 @@ let range: Range | undefined,
   keyboardOrigin: HTMLElement | undefined
 let stopBoundary: (() => void) | undefined
 
-function textareaRect(area: HTMLTextAreaElement) {
-  const box = area.getBoundingClientRect(),
-    style = getComputedStyle(area)
-  const mirror = area.ownerDocument.createElement('div')
-  mirror.setAttribute('aria-hidden', 'true')
-  mirror.style.cssText =
-    'position:fixed;visibility:hidden;pointer-events:none;white-space:pre-wrap;box-sizing:border-box;border:0;margin:0;height:auto;'
-  for (const property of [
-    'font-family',
-    'font-size',
-    'font-weight',
-    'font-style',
-    'font-variant',
-    'line-height',
-    'letter-spacing',
-    'word-spacing',
-    'tab-size',
-    'text-indent',
-    'text-transform',
-    'word-break',
-    'overflow-wrap',
-    'padding-top',
-    'padding-right',
-    'padding-bottom',
-    'padding-left',
-  ])
-    mirror.style.setProperty(property, style.getPropertyValue(property))
-  mirror.style.width = `${area.clientWidth}px`
-  mirror.style.left = `${box.left + area.clientLeft - area.scrollLeft}px`
-  mirror.style.top = `${box.top + area.clientTop - area.scrollTop}px`
-  const text = area.ownerDocument.createTextNode(area.value + '\u200b')
-  mirror.append(text)
-  area.ownerDocument.body.append(mirror)
-  const selected = area.ownerDocument.createRange()
-  try {
-    selected.setStart(text, area.selectionStart)
-    selected.setEnd(text, area.selectionEnd)
-    return selected.getBoundingClientRect()
-  } finally {
-    selected.detach()
-    mirror.remove()
+const MIRROR_STYLE_PROPERTIES = [
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'font-variant',
+  'line-height',
+  'letter-spacing',
+  'word-spacing',
+  'tab-size',
+  'text-indent',
+  'text-transform',
+  'word-break',
+  'overflow-wrap',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+] as const
+
+let mirror: HTMLDivElement | undefined,
+  mirrorText: Text | undefined,
+  mirrorRange: Range | undefined,
+  mirrorArea: HTMLTextAreaElement | undefined,
+  mirrorClientWidth = -1,
+  cachedRect: DOMRect | undefined,
+  cachedArea: HTMLTextAreaElement | undefined,
+  cachedKey = '',
+  cachedValue = '',
+  cachedAt = 0
+
+function invalidateMirrorCache(clearStyles = false) {
+  cachedRect = undefined
+  cachedArea = undefined
+  cachedKey = ''
+  cachedValue = ''
+  cachedAt = 0
+  if (clearStyles) {
+    mirrorArea = undefined
+    mirrorClientWidth = -1
   }
+}
+
+function disposeMirror() {
+  mirrorRange?.detach()
+  mirrorRange = undefined
+  mirror?.remove()
+  mirror = undefined
+  mirrorText = undefined
+  invalidateMirrorCache(true)
+}
+
+function ensureMirror(doc: Document) {
+  if (mirror && mirror.ownerDocument !== doc) disposeMirror()
+  if (!mirror) {
+    mirror = doc.createElement('div')
+    mirror.setAttribute('aria-hidden', 'true')
+    mirror.dataset.selectionMirror = ''
+    mirror.style.cssText =
+      'position:fixed;visibility:hidden;pointer-events:none;white-space:pre-wrap;box-sizing:border-box;border:0;margin:0;height:auto;'
+    mirrorText = doc.createTextNode('')
+    mirror.append(mirrorText)
+    mirrorRange = doc.createRange()
+  }
+  if (!mirror.isConnected) doc.body.append(mirror)
+  return { el: mirror, text: mirrorText!, selected: mirrorRange! }
+}
+
+function textareaRect(area: HTMLTextAreaElement) {
+  const box = area.getBoundingClientRect()
+  const now = performance.now()
+  const key = `${area.selectionStart}:${area.selectionEnd}:${area.scrollLeft}:${area.scrollTop}:${area.clientWidth}:${box.left}:${box.top}`
+  if (
+    cachedRect &&
+    cachedArea === area &&
+    cachedKey === key &&
+    cachedValue === area.value &&
+    now - cachedAt < 16
+  ) {
+    return cachedRect
+  }
+  const { el, text, selected } = ensureMirror(area.ownerDocument)
+  if (mirrorArea !== area || mirrorClientWidth !== area.clientWidth) {
+    const style = getComputedStyle(area)
+    for (const property of MIRROR_STYLE_PROPERTIES)
+      el.style.setProperty(property, style.getPropertyValue(property))
+    el.style.width = `${area.clientWidth}px`
+    mirrorArea = area
+    mirrorClientWidth = area.clientWidth
+  }
+  el.style.left = `${box.left + area.clientLeft - area.scrollLeft}px`
+  el.style.top = `${box.top + area.clientTop - area.scrollTop}px`
+  const nextText = area.value + '\u200b'
+  if (text.data !== nextText) text.data = nextText
+  selected.setStart(text, area.selectionStart)
+  selected.setEnd(text, area.selectionEnd)
+  const rect = selected.getBoundingClientRect()
+  cachedRect = rect
+  cachedArea = area
+  cachedKey = key
+  cachedValue = area.value
+  cachedAt = now
+  return rect
 }
 function snapshotAnchor() {
   range?.detach()
   range = undefined
+  invalidateMirrorCache(true)
   const boundary = props.boundary
   if (!boundary) return
   const selection = boundary.ownerDocument.getSelection()
@@ -210,10 +272,17 @@ watch(
   },
   { immediate: true, flush: 'post' },
 )
+watch(open, (visible) => {
+  if (!visible) {
+    if (mirrorText) mirrorText.data = ''
+    invalidateMirrorCache()
+  }
+})
 onUnmounted(() => {
   alive = false
   stopBoundary?.()
   range?.detach()
+  disposeMirror()
   if (frame) cancelAnimationFrame(frame)
 })
 </script>

@@ -519,7 +519,7 @@ it('captures text with a leading blank line without changing its bytes or requir
 it('frees committed plans from the 4-plan cap while preserving idempotent retries, and releases pendingPlans on expiry', async () => {
   const test = await setup()
   const requests: { planId: string; expectedRevision: number; operationId: string }[] = []
-  const results: { sourceIds: string[]; revision: number }[] = []
+  const results: { sourceIds: readonly string[]; revision: number }[] = []
   for (let i = 0; i < 6; i++) {
     const plan = await test.api.prepareCollection({
       text: { text: `Collected item ${i}`, title: `Item ${i}` },

@@ -1,5 +1,5 @@
 import { type DisplayMessage } from '../i18n'
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useNotifications, type NotifyOptions } from '../notifications'
 import type { useLibrary } from '../composables/useLibrary'
 import type { useStudyClock } from './useStudyClock'
@@ -27,7 +27,7 @@ export function useOperationRunner({
   })
   const noticeState = ref<OperationNotice | null>(null)
   const actionNotice = ref<OperationNotice | null>(null)
-  const notice = computed<OperationNotice | null>({
+  const notice: Ref<OperationNotice | null> = computed<OperationNotice | null>({
     get: () => noticeState.value,
     set: (entry) => {
       noticeState.value = entry

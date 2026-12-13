@@ -99,7 +99,11 @@ async function mountReview(filtered: boolean, plainPractice = false, commands?: 
   const host = document.createElement('div')
   document.body.append(host)
   const app = createApp({ render: () => h(ReviewSession, { ...props, ref: component }) })
-  if (commands) app.provide(INPUT_COMMANDS, commands)
+  const onGlobalKeydown = commands ? (event: KeyboardEvent) => commands.dispatch(event) : undefined
+  if (commands) {
+    app.provide(INPUT_COMMANDS, commands)
+    window.addEventListener('keydown', onGlobalKeydown!)
+  }
   app.use(createPinia()).mount(host)
   await flush()
   return {
@@ -109,6 +113,7 @@ async function mountReview(filtered: boolean, plainPractice = false, commands?: 
     original,
     operation: () => operation!,
     close: () => {
+      if (onGlobalKeydown) window.removeEventListener('keydown', onGlobalKeydown)
       app.unmount()
       host.remove()
     },
@@ -372,5 +377,47 @@ it('locks concurrent undoLast invocations synchronously while undo is in flight 
     expect(undoSpy).toHaveBeenCalledTimes(1)
   } finally {
     mounted.close()
+  }
+})
+
+it('does not attach a duplicate window keydown dispatcher when inputCommands is provided', async () => {
+  const commands = createInputController(ref('local:test'))
+  const dispatchSpy = vi.spyOn(commands, 'dispatch')
+  const props = shallowReactive({
+    library: fixture(),
+    busy: false,
+    workspaceScope: 'local:test',
+    submit: vi.fn(async () => true),
+    undo: vi.fn(async () => true),
+    change: async () => true,
+    getMedia: async () => undefined,
+    getSource: async () => '',
+    getAttempt: async () => {
+      throw new Error('Unexpected judge read')
+    },
+    saveAttempt: async () => {},
+    finishPractice: async () => true,
+    recordPlainPractice: async () => true,
+    undoPlainPractice: async () => true,
+  })
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({
+    render: () => h(ReviewSession, props),
+  })
+  app.provide(INPUT_COMMANDS, commands)
+  app.use(createPinia()).mount(host)
+  await flush()
+  try {
+    // With only ReviewSession mounted (no App-level window keydown bridge), pressing Space
+    // must NOT invoke commands.dispatch — App owns the single window dispatcher.
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    )
+    await flush()
+    expect(dispatchSpy).not.toHaveBeenCalled()
+  } finally {
+    app.unmount()
+    host.remove()
   }
 })

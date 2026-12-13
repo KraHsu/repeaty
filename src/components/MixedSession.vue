@@ -315,7 +315,7 @@ defineExpose({
       <div class="mixed-actions">
         <UiButton
           variant="ghost"
-          type="submit"
+          type="button"
           :disabled="locked || !canUndoCard"
           @click="undoCard"
         >
@@ -323,14 +323,14 @@ defineExpose({
         </UiButton>
         <UiButton
           variant="ghost"
-          type="submit"
+          type="button"
           v-if="canUndoReading"
           :disabled="locked"
           @click="undoReading"
         >
           {{ t('撤销阅读安排') }}
         </UiButton>
-        <UiButton variant="secondary" type="submit" :disabled="locked" @click="close">
+        <UiButton variant="secondary" type="button" :disabled="locked" @click="close">
           {{ t('结束混合学习') }}
         </UiButton>
       </div>
@@ -352,7 +352,7 @@ defineExpose({
     <div v-else class="empty-state">
       <h2>{{ t('本轮混合学习结束') }}</h2>
       <p>{{ t('本轮材料已处理完，当前没有可复习卡片。') }}</p>
-      <UiButton variant="primary" type="submit" :disabled="locked" @click="close">
+      <UiButton variant="primary" type="button" :disabled="locked" @click="close">
         {{ t('返回学习概览') }}
       </UiButton>
     </div>

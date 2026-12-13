@@ -12,7 +12,7 @@ function host() {
     content: 'one body [[Title]]',
   })
   let sources = [prepared.source]
-  const read = vi.fn(async () => 'one body [[Title]]')
+  const read = vi.fn(async (_id: string) => 'one body [[Title]]')
   let disposed = 0
   const factory = () => {
     const index = new MaterialKnowledgeIndex()

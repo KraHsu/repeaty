@@ -292,6 +292,7 @@ it('opens 3-column Page Grid sheet with #primary-navigation, plugin pages, Escap
 
   const dialog = document.querySelector<HTMLElement>('#mobile-page-grid-sheet[role="dialog"]')!
   expect(dialog).not.toBeNull()
+  expect(dialog.hasAttribute('data-app-modal-content')).toBe(true)
   expect(dialog.querySelector('.mobile-sheet__brand .brand-mark svg')).not.toBeNull()
 
   const nav = dialog.querySelector<HTMLElement>('#primary-navigation.main-nav')!
@@ -389,6 +390,7 @@ it('presents LogPanel as a full-height bottom sheet without the drag resizer in 
   await nextTick()
   const sheet = host.querySelector<HTMLElement>('.log-panel.log-panel-mobile-sheet')!
   expect(sheet).not.toBeNull()
+  expect(sheet.hasAttribute('data-app-modal-content')).toBe(true)
   expect(sheet.getAttribute('role')).toBe('dialog')
   expect(sheet.style.height).toBe('')
   expect(host.querySelector('.log-panel-resizer')).toBeNull()
@@ -403,4 +405,20 @@ it('presents LogPanel as a full-height bottom sheet without the drag resizer in 
   )
   await nextTick()
   expect(logs.open.value).toBe(false)
+})
+
+it('uses the reactive openAddSource callback instead of querying DOM when adding a source on mobile', async () => {
+  const openAddSource = vi.fn()
+  const application = createApplicationMock({ openAddSource })
+  application.tab.value = 'sources'
+  const { host } = mountShell(false)
+  await nextTick()
+
+  const trailingBtn = host.querySelector<HTMLButtonElement>(
+    '.mobile-cmdbar__icon-btn[aria-label="收集材料"]',
+  )!
+  expect(trailingBtn).not.toBeNull()
+  trailingBtn.click()
+  await nextTick()
+  expect(openAddSource).toHaveBeenCalledTimes(1)
 })

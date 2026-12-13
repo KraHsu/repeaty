@@ -526,6 +526,9 @@ watch(
   () => props.scope,
   () => {
     editingContent.value = false
+    arranging.value = false
+    moving.value = false
+    exporting.value = false
     section.value = 'library'
     navigationGeneration++
   },
@@ -922,6 +925,7 @@ defineExpose({
   studying: computed(() => Boolean(source.value && !error.value)),
   leaveSession,
   undoArrangement,
+  openImport,
   locked: computed(
     () =>
       props.busy ||
@@ -1019,10 +1023,10 @@ async function nextSource() {
     moving.value = false
   }
 }
-async function stopRound() {
+async function stopRound(): Promise<boolean> {
   const current = round.value,
     scope = props.scope
-  if (!current || props.busy || moving.value || arranging.value) return
+  if (!current || props.busy || moving.value || arranging.value) return false
   moving.value = true
   emit('clearNotice')
   try {
@@ -1033,15 +1037,16 @@ async function stopRound() {
       !error.value &&
       !(await savePosition())
     )
-      return
-    if (!alive || props.scope !== scope || round.value !== current) return
+      return false
+    if (!alive || props.scope !== scope || round.value !== current) return false
     round.value = undefined
     if (!filteredSources.value.some((entry) => entry.id === selectedId.value))
       selectedId.value = recentSource(filteredSources.value)?.id ?? ''
     const index = filteredSources.value.findIndex((entry) => entry.id === selectedId.value)
     if (index >= 0) page.value = Math.floor(index / pageSize)
+    return true
   } finally {
-    moving.value = false
+    if (alive && props.scope === scope) moving.value = false
   }
 }
 const queueState = computed(() =>
@@ -1157,7 +1162,7 @@ async function changeStudyPriority(value: number | undefined) {
       if (index >= 0) page.value = Math.floor(index / pageSize)
     }
   } finally {
-    if (scope === props.scope) arranging.value = false
+    if (alive && scope === props.scope) arranging.value = false
   }
 }
 async function locateExcerpt(id: string) {
@@ -1352,7 +1357,13 @@ async function remove() {
 async function download() {
   if (!source.value || loading.value || exporting.value || error.value) return
   const current = source.value,
-    body = text.value
+    body = text.value,
+    scope = props.scope
+  const stillCurrent = () =>
+    alive &&
+    props.scope === scope &&
+    source.value?.id === current.id &&
+    source.value?.mediaId === current.mediaId
   const filename = `repeaty-source-${current.id}.${current.format === 'markdown' ? 'md' : 'txt'}`
   exporting.value = true
   let writable: WritableStream<Uint8Array> | undefined
@@ -1362,6 +1373,11 @@ async function download() {
     })
     if (createExportFile) {
       writable = await createExportFile(filename)
+      if (!stillCurrent()) {
+        await writable.abort().catch(() => {})
+        writable = undefined
+        return
+      }
       await blob.stream().pipeTo(writable)
     } else {
       const url = URL.createObjectURL(blob),
@@ -1373,10 +1389,10 @@ async function download() {
     }
   } catch (issue) {
     await writable?.abort().catch(() => {})
-    if (!(issue instanceof DOMException && issue.name === 'AbortError'))
+    if (stillCurrent() && !(issue instanceof DOMException && issue.name === 'AbortError'))
       error.value = issue as Error
   } finally {
-    exporting.value = false
+    if (alive && props.scope === scope) exporting.value = false
   }
 }
 const readerActions = computed<MenuAction[]>(() => [
@@ -1460,17 +1476,18 @@ const readingPercent = computed(() => {
 })
 async function closeMobileReader() {
   if (props.busy || moving.value || arranging.value) return
+  const scope = props.scope
   if (props.session) {
     await finishSession()
     return
   }
   if (round.value) {
-    await stopRound()
+    if (!(await stopRound())) return
+    if (!alive || scope !== props.scope) return
     mobileActionsOpen.value = false
     mobileReaderOpen.value = false
     return
   }
-  const scope = props.scope
   if (!(await flushEditor()) || (reader.value?.ready && !(await savePosition()))) return
   if (!alive || scope !== props.scope) return
   mobileActionsOpen.value = false
@@ -1522,7 +1539,7 @@ function runMobileAction(action: () => unknown) {
       />
       <UiButton
         variant="secondary"
-        type="submit"
+        type="button"
         v-if="canUndoReading && !session"
         :title="t('撤销最近一次阅读安排（刷新后清除）')"
         :disabled="busy || moving || arranging || undoing"
@@ -1532,7 +1549,7 @@ function runMobileAction(action: () => unknown) {
       </UiButton>
       <UiButton
         variant="secondary"
-        type="submit"
+        type="button"
         v-if="!inRound && section === 'library'"
         :disabled="busy || moving || arranging || !readyCount || (!!source && !canMove)"
         @click="beginRound()"
@@ -1550,7 +1567,7 @@ function runMobileAction(action: () => unknown) {
       <UiButton
         v-else
         variant="primary"
-        type="submit"
+        type="button"
         :disabled="busy || moving || inRound"
         @click="openImport"
       >
@@ -1588,7 +1605,7 @@ function runMobileAction(action: () => unknown) {
         <p>{{ t('阅读位置会保存；可安排下次阅读，或直接继续。') }}</p>
         <UiButton
           variant="primary"
-          type="submit"
+          type="button"
           :disabled="busy || moving || arranging || loading"
           @click="finishSession"
         >
@@ -1612,12 +1629,12 @@ function runMobileAction(action: () => unknown) {
           <p v-if="roundFilter" class="form-note reading-round-filter">{{ roundFilterLabel }}</p>
         </div>
         <div class="source-actions">
-          <UiButton variant="primary" type="submit" :disabled="!canMove" @click="nextSource">
+          <UiButton variant="primary" type="button" :disabled="!canMove" @click="nextSource">
             {{ t(round.cursor + 1 === round.entries.length ? '完成本轮' : '下一篇') }}
           </UiButton>
           <UiButton
             variant="ghost"
-            type="submit"
+            type="button"
             :disabled="busy || moving || arranging"
             @click="stopRound"
           >
@@ -1722,7 +1739,7 @@ function runMobileAction(action: () => unknown) {
           <div class="source-actions">
             <UiButton
               variant="secondary"
-              type="submit"
+              type="button"
               :disabled="
                 busy || moving || arranging || !filteredReadyCount || (!!source && !canMove)
               "
@@ -1733,7 +1750,7 @@ function runMobileAction(action: () => unknown) {
             </UiButton>
             <UiButton
               variant="ghost"
-              type="submit"
+              type="button"
               v-if="hasFilters"
               :disabled="busy || moving || arranging"
               @click="resetFilters"
@@ -1760,7 +1777,7 @@ function runMobileAction(action: () => unknown) {
         <div class="source-actions">
           <UiButton
             variant="ghost"
-            type="submit"
+            type="button"
             :disabled="busy || moving || arranging"
             @click="selectSources(visibleSources)"
           >
@@ -1768,7 +1785,7 @@ function runMobileAction(action: () => unknown) {
           </UiButton>
           <UiButton
             variant="ghost"
-            type="submit"
+            type="button"
             :disabled="busy || moving || arranging"
             @click="selectSources(filteredSources)"
           >
@@ -1776,7 +1793,7 @@ function runMobileAction(action: () => unknown) {
           </UiButton>
           <UiButton
             variant="ghost"
-            type="submit"
+            type="button"
             v-if="selection.size"
             :disabled="busy || moving || arranging"
             @click="clearBulk"
@@ -1785,7 +1802,7 @@ function runMobileAction(action: () => unknown) {
           </UiButton>
           <UiButton
             variant="secondary"
-            type="submit"
+            type="button"
             :disabled="busy || moving || arranging || !selection.size"
             @click="openBatch"
           >
@@ -1906,7 +1923,7 @@ function runMobileAction(action: () => unknown) {
                 }}</span>
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   class="source-continue"
                   :disabled="busy || moving || inRound"
                   @click="resume(entry.id)"
@@ -1959,7 +1976,7 @@ function runMobileAction(action: () => unknown) {
           <div class="source-actions">
             <UiButton
               variant="primary"
-              type="submit"
+              type="button"
               :disabled="busy || moving || !(roundFilter ? filteredReadyCount : readyCount)"
               @click="beginRound(roundFilter)"
             >
@@ -1967,7 +1984,7 @@ function runMobileAction(action: () => unknown) {
             </UiButton>
             <UiButton
               variant="secondary"
-              type="submit"
+              type="button"
               :disabled="busy || moving"
               @click="stopRound"
             >
@@ -1975,7 +1992,7 @@ function runMobileAction(action: () => unknown) {
             </UiButton>
             <UiButton
               variant="secondary"
-              type="submit"
+              type="button"
               :disabled="busy || moving"
               @click="emit('review')"
             >
@@ -2032,7 +2049,7 @@ function runMobileAction(action: () => unknown) {
                   }}</span>
                   <UiButton
                     variant="ghost"
-                    type="submit"
+                    type="button"
                     v-else
                     :disabled="busy || moving"
                     @click="ancestrySource = entry.source"
@@ -2068,7 +2085,7 @@ function runMobileAction(action: () => unknown) {
               >
               <UiButton
                 variant="ghost"
-                type="submit"
+                type="button"
                 :disabled="
                   busy || moving || arranging || exporting || savingDetails || editingContent
                 "
@@ -2078,7 +2095,7 @@ function runMobileAction(action: () => unknown) {
               </UiButton>
               <UiButton
                 variant="ghost"
-                type="submit"
+                type="button"
                 v-if="source.versions?.length"
                 :disabled="busy || moving"
                 @click="versionsOpen = true"
@@ -2087,7 +2104,7 @@ function runMobileAction(action: () => unknown) {
               </UiButton>
               <UiButton
                 variant="ghost"
-                type="submit"
+                type="button"
                 :disabled="loading || !!error || exporting"
                 @click="download"
               >
@@ -2095,7 +2112,7 @@ function runMobileAction(action: () => unknown) {
               ><UiButton
                 variant="ghost"
                 class="source-danger-action"
-                type="submit"
+                type="button"
                 :disabled="(busy && !reading.savingId.value) || exporting || moving"
                 @click="openDelete"
               >
@@ -2156,7 +2173,7 @@ function runMobileAction(action: () => unknown) {
               <div class="source-actions">
                 <UiButton
                   variant="primary"
-                  type="submit"
+                  type="button"
                   v-if="queueState !== 'archived'"
                   :disabled="!canMove"
                   @click="openReadSchedule"
@@ -2165,7 +2182,7 @@ function runMobileAction(action: () => unknown) {
                 </UiButton>
                 <UiButton
                   variant="secondary"
-                  type="submit"
+                  type="button"
                   v-if="queueState !== 'ready'"
                   :disabled="busy || arranging || moving"
                   @click="arrange({ type: 'restore' })"
@@ -2174,7 +2191,7 @@ function runMobileAction(action: () => unknown) {
                 </UiButton>
                 <UiButton
                   variant="secondary"
-                  type="submit"
+                  type="button"
                   v-if="queueState !== 'archived'"
                   :disabled="busy || arranging || moving"
                   @click="openDefer"
@@ -2183,7 +2200,7 @@ function runMobileAction(action: () => unknown) {
                 </UiButton>
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   v-if="queueState !== 'archived'"
                   :disabled="busy || arranging || moving"
                   @click="arrange({ type: 'archive' })"
@@ -2212,7 +2229,7 @@ function runMobileAction(action: () => unknown) {
                 </p>
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   :disabled="busy || arranging || moving"
                   @click="openIntervalReset"
                 >
@@ -2238,7 +2255,7 @@ function runMobileAction(action: () => unknown) {
           <p v-else-if="loading" role="status">{{ t('正在读取原文…') }}</p>
           <template v-else-if="error"
             ><p class="import-warning" role="alert">{{ t(error) }}</p>
-            <UiButton variant="secondary" type="submit" @click="load">
+            <UiButton variant="secondary" type="button" @click="load">
               {{ t('重试') }}
             </UiButton></template
           >
@@ -2270,7 +2287,7 @@ function runMobileAction(action: () => unknown) {
               <div class="source-actions">
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   v-if="readingError"
                   :disabled="busy"
                   @click="reading.flush()"
@@ -2279,7 +2296,7 @@ function runMobileAction(action: () => unknown) {
                 </UiButton>
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   :disabled="busy || !reader?.ready"
                   @click="remember"
                 >
@@ -2287,7 +2304,7 @@ function runMobileAction(action: () => unknown) {
                 </UiButton>
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   :disabled="busy || !reader?.ready"
                   @click="reader?.restart()"
                 >
@@ -2340,7 +2357,7 @@ function runMobileAction(action: () => unknown) {
               <div class="source-actions">
                 <UiButton
                   variant="secondary"
-                  type="submit"
+                  type="button"
                   v-if="original"
                   :disabled="busy"
                   @click="originOpen = true"
@@ -2349,7 +2366,7 @@ function runMobileAction(action: () => unknown) {
                 </UiButton>
                 <UiButton
                   variant="primary"
-                  type="submit"
+                  type="button"
                   :disabled="busy || !library.decks.length"
                   @click="createFromWholeExcerpt"
                 >
@@ -2376,7 +2393,7 @@ function runMobileAction(action: () => unknown) {
               }}</span>
               <UiButton
                 variant="secondary"
-                type="submit"
+                type="button"
                 :disabled="busy || !excerpt"
                 @click="openExcerpt"
               >
@@ -2384,7 +2401,7 @@ function runMobileAction(action: () => unknown) {
               </UiButton>
               <UiButton
                 variant="primary"
-                type="submit"
+                type="button"
                 :disabled="busy || !excerpt || !library.decks.length"
                 @click="excerpt && emit('create', excerpt, source.format)"
               >
@@ -2392,7 +2409,7 @@ function runMobileAction(action: () => unknown) {
               </UiButton>
               <UiButton
                 variant="secondary"
-                type="submit"
+                type="button"
                 v-if="canShare"
                 :disabled="busy || !excerpt || !library.decks.length"
                 @click="excerpt && emit('share', excerpt)"
@@ -2501,7 +2518,7 @@ function runMobileAction(action: () => unknown) {
             ><template #content>
               <ul>
                 <li v-for="note in linked" :key="note.id">
-                  <UiButton variant="ghost" type="submit" @click="emit('edit', note.id)">
+                  <UiButton variant="ghost" type="button" @click="emit('edit', note.id)">
                     {{ note.front.slice(0, 120) }}
                   </UiButton>
                 </li>
@@ -2576,7 +2593,7 @@ function runMobileAction(action: () => unknown) {
       <p>{{ t('旧版正文和阅读位置保留。查看旧版不会改变当前阅读进度。') }}</p>
       <ul class="source-version-list">
         <li v-for="(version, index) in source.versions" :key="version.mediaId">
-          <UiButton variant="secondary" type="submit" @click="openVersion(version.mediaId)">
+          <UiButton variant="secondary" type="button" @click="openVersion(version.mediaId)">
             {{
               t('版本 {number} · {date}', {
                 number: index + 1,
@@ -2923,9 +2940,9 @@ function runMobileAction(action: () => unknown) {
         </p>
         <p class="form-note">{{ t('操作前会保存快照，可在「数据与备份」中恢复。') }}</p>
         <div class="form-actions">
-          <UiButton variant="secondary" type="submit" :disabled="busy" @click="deleting = false">
+          <UiButton variant="secondary" type="button" :disabled="busy" @click="deleting = false">
             {{ t('取消') }}</UiButton
-          ><UiButton variant="danger" type="submit" :disabled="busy" @click="remove">
+          ><UiButton variant="danger" type="button" :disabled="busy" @click="remove">
             {{ t('确认删除') }}
           </UiButton>
         </div>

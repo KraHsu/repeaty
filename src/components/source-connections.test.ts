@@ -336,3 +336,56 @@ it('keeps missing directory authorization visible and provides a direct recovery
   expect(input?.tabIndex).toBe(-1)
   expect(fixture.controller.scan).not.toHaveBeenCalled()
 })
+
+it('resets indexReading when a new index search supersedes a pending indexed file preview', async () => {
+  const fixture = controllerFixture([], [{ ...connection, mode: 'index' }])
+  fixture.controller.searchIndex = vi.fn(async () => ({
+    hits: [{ path: 'note.md', size: 4, modified: '123', snippet: 'body' }],
+    more: false,
+    indexedAt: 1,
+  }))
+  let resolveFirstRead!: (text: string) => void
+  fixture.controller.readIndexed = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveFirstRead = resolve
+        }),
+    )
+    .mockResolvedValueOnce('second body')
+  const host = mount(() =>
+    h(SourceConnections, {
+      controller: fixture.controller,
+      sources: [],
+      getSource: async () => '',
+    }),
+  )
+  const field = host.querySelector<HTMLInputElement>('input[type="search"]')!
+  field.value = 'body'
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+  host
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await vi.waitFor(() =>
+    expect(host.querySelector('.connection-index-results button')).not.toBeNull(),
+  )
+  host.querySelector<HTMLButtonElement>('.connection-index-results button')!.click()
+  await nextTick()
+  expect(host.textContent).toContain('正在读取原文…')
+
+  // Start a fresh search before the prior readIndexed resolves.
+  field.value = 'again'
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+  host
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await vi.waitFor(() => expect(fixture.controller.searchIndex).toHaveBeenCalledTimes(2))
+  expect(host.textContent).not.toContain('正在读取原文…')
+
+  resolveFirstRead('stale body')
+  await nextTick()
+  expect(host.querySelector('.connection-index-preview')).toBeNull()
+})

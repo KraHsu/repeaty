@@ -48,6 +48,7 @@ const {
   startReview,
   editDeck,
   editCard,
+  openAddSource,
   shortcutLocked,
   canUndoAction,
   undoTitle,
@@ -149,13 +150,7 @@ function focusCardSearch() {
 }
 
 function triggerAddSource() {
-  const sourceButton = document.querySelector<HTMLButtonElement>(
-    '.sources-page .app-page-header__actions button[data-variant="primary"]',
-  )
-  if (sourceButton && !sourceButton.disabled) {
-    sourceButton.click()
-    return
-  }
+  if (openAddSource?.()) return
   editCard()
 }
 
@@ -222,6 +217,11 @@ function onScrimPointerCancel() {
 
 function onWindowKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+    const sheet = document.getElementById('mobile-page-grid-sheet')
+    const hasModalAbove = [
+      ...document.querySelectorAll('[data-app-modal-content], dialog[open]'),
+    ].some((element) => element !== sheet && !sheet?.contains(element))
+    if (hasModalAbove) return
     event.preventDefault()
     event.stopPropagation()
     outsidePointer = undefined
@@ -385,6 +385,7 @@ onScopeDispose(() => {
       <div
         id="mobile-page-grid-sheet"
         class="mobile-sheet"
+        data-app-modal-content
         role="dialog"
         aria-modal="true"
         :aria-label="t('主导航')"

@@ -7,6 +7,7 @@ import { SettingField, SettingGroup, UiButton, UiInput, UiNotice, UiSelect } fro
 import { useOptionalNotifications } from '../notifications'
 import AppModal from './AppModal.vue'
 
+const props = defineProps<{ isCurrent?: () => boolean }>()
 const input = useOptionalInputCommands()
 const filter = ref(''),
   context = ref('all'),
@@ -46,8 +47,13 @@ onUnmounted(() => {
   alive = false
   saveGeneration++
 })
+function isScopeCurrent() {
+  return props.isCurrent?.() ?? true
+}
 function edit(id: string) {
+  if (!isScopeCurrent()) return
   saveGeneration++
+  saving.value = false
   editing.value = id
   chord.value = input?.bindings(id).join(', ') ?? ''
   recording.value = false
@@ -56,6 +62,7 @@ function edit(id: string) {
 }
 function closeEditor() {
   saveGeneration++
+  saving.value = false
   editing.value = ''
   recording.value = false
 }
@@ -81,9 +88,9 @@ watch(recording, (active, _prev, onCleanup) => {
 })
 const notifications = useOptionalNotifications()
 async function save(action: () => Promise<unknown>, close = false) {
-  if (saving.value) return
+  if (saving.value || !alive || !isScopeCurrent()) return
   const current = ++saveGeneration
-  const isCurrent = () => alive && current === saveGeneration
+  const isCurrent = () => alive && current === saveGeneration && isScopeCurrent()
   saving.value = true
   error.value = ''
   feedback.value = ''
@@ -103,7 +110,7 @@ async function save(action: () => Promise<unknown>, close = false) {
       { title: '快捷键设置异常', presentation: 'toast' },
     )
   } finally {
-    if (isCurrent()) saving.value = false
+    if (alive && current === saveGeneration) saving.value = false
   }
 }
 </script>
