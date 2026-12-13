@@ -117,7 +117,7 @@ fn io_err(code: &'static str, err: std::io::Error) -> StoreError {
     StoreError::Internal(code)
 }
 
-pub fn is_valid_group_id(value: &str) -> bool {
+fn is_valid_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && value
@@ -125,12 +125,12 @@ pub fn is_valid_group_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
+pub fn is_valid_group_id(value: &str) -> bool {
+    is_valid_identifier(value)
+}
+
 pub fn is_valid_device_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    is_valid_identifier(value)
 }
 
 pub fn is_valid_hex_64(value: &str) -> bool {
@@ -673,13 +673,10 @@ impl Store {
         if !is_valid_hex_64(object_key) {
             return Err(StoreError::InvalidInput("invalid_object_key"));
         }
-        if !offset.is_multiple_of(CHUNK_SIZE) {
+        if !offset.is_multiple_of(CHUNK_SIZE) || offset > i64::MAX as u64 {
             return Err(StoreError::InvalidInput("invalid_offset"));
         }
         let chunk_index = offset / CHUNK_SIZE;
-        if chunk_index > i64::MAX as u64 || offset > i64::MAX as u64 {
-            return Err(StoreError::InvalidInput("invalid_offset"));
-        }
         let nonce_bytes = decode_nonce(nonce)?;
         let raw_ciphertext = decode_ciphertext(ciphertext_b64, MAX_CHUNK_CIPHERTEXT_BYTES)?;
         let raw_sha256: [u8; 32] = Sha256::digest(&raw_ciphertext).into();
@@ -890,9 +887,6 @@ impl Store {
             return Err(StoreError::InvalidInput("invalid_offset"));
         }
         let chunk_index = offset / CHUNK_SIZE;
-        if chunk_index > i64::MAX as u64 {
-            return Err(StoreError::InvalidInput("invalid_offset"));
-        }
         let obj_dir = self.object_dir(group_id, object_key)?;
 
         // Never commit TOFU on 404: read-only lookup only. Because chunk files are immutable,
