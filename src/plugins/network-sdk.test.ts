@@ -4,8 +4,10 @@ const native = vi.hoisted(() => {
   vi.resetModules()
   return vi.fn(async (..._args: unknown[]) => ({ status: 200, body: '{}' }))
 })
+const manage = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => null))
 vi.mock('@repeaty-plugin-host', () => ({
   callPluginHost: native,
+  callPluginManage: manage,
   readPluginData: vi.fn(),
   writePluginData: vi.fn(),
 }))
@@ -42,6 +44,7 @@ function setup() {
 }
 it('requires a host-confirmed HTTPS origin; direct native authorization is denied and grants are not repeatedly requested', async () => {
   native.mockClear()
+  manage.mockClear()
   const t = setup()
   await expect(
     t.sdk.nativePlugin('network.authorize', { origin: 'https://example.org' }),
@@ -50,13 +53,16 @@ it('requires a host-confirmed HTTPS origin; direct native authorization is denie
   t.consent.mockResolvedValueOnce(false)
   await expect(t.sdk.network.authorize('https://example.org')).rejects.toThrow('permission-denied')
   expect(native).not.toHaveBeenCalled()
+  expect(manage).not.toHaveBeenCalled()
   await t.sdk.network.authorize('https://example.org')
   await t.sdk.network.authorize('https://example.org')
   expect(t.consent).toHaveBeenCalledTimes(2)
-  expect(native).toHaveBeenCalledOnce()
+  expect(native).not.toHaveBeenCalled()
+  expect(manage).toHaveBeenCalledOnce()
 })
 it('does not authorize an old activation after its confirmation resolves late', async () => {
   native.mockClear()
+  manage.mockClear()
   const t = setup()
   let finish!: (value: boolean) => void
   t.consent.mockImplementationOnce(
@@ -70,6 +76,7 @@ it('does not authorize an old activation after its confirmation resolves late', 
   finish(true)
   await expect(pending).rejects.toThrow('插件已卸载')
   expect(native).not.toHaveBeenCalled()
+  expect(manage).not.toHaveBeenCalled()
 })
 it('binds HTTP identity, cancels a pending request and rejects its late success', async () => {
   native.mockClear()

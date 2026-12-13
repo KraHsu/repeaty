@@ -1,19 +1,27 @@
 use std::{
-    fs::File,
+    fs::{File, OpenOptions},
     io,
     mem::size_of,
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    },
+    path::Path,
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS},
+    Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE},
     Security::{
         ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx,
         Authorization::{SE_FILE_OBJECT, SetSecurityInfo},
-        DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation, InitializeAcl,
-        PROTECTED_DACL_SECURITY_INFORMATION, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation,
+        InitializeAcl, OBJECT_INHERIT_ACE, PROTECTED_DACL_SECURITY_INFORMATION, TOKEN_QUERY,
+        TOKEN_USER, TokenUser,
     },
-    Storage::FileSystem::FILE_ALL_ACCESS,
+    Storage::FileSystem::{
+        FILE_ALL_ACCESS, FILE_ATTRIBUTE_TEMPORARY, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, WRITE_DAC,
+    },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
 
@@ -54,9 +62,7 @@ fn current_user() -> io::Result<Vec<usize>> {
     Ok(buffer)
 }
 
-/// Replace inherited and explicit grants with one grant for the actual process user.
-/// Errors must stop opening the credential store before SQLite reads or writes it.
-pub(crate) fn restrict(file: &File) -> io::Result<()> {
+fn restrict_handle(handle: &File, ace_flags: u32) -> io::Result<()> {
     let user = current_user()?;
     // SAFETY: GetTokenInformation populated an aligned TOKEN_USER and its SID in `user`.
     let sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
@@ -67,7 +73,7 @@ pub(crate) fn restrict(file: &File) -> io::Result<()> {
     let acl = buffer.as_mut_ptr().cast::<ACL>();
     // SAFETY: the ACL buffer is aligned and has room for its header and one complete ACE.
     if unsafe { InitializeAcl(acl, size as u32, ACL_REVISION) } == 0
-        || unsafe { AddAccessAllowedAceEx(acl, ACL_REVISION, 0, FILE_ALL_ACCESS, sid) } == 0
+        || unsafe { AddAccessAllowedAceEx(acl, ACL_REVISION, ace_flags, FILE_ALL_ACCESS, sid) } == 0
     {
         return Err(io::Error::last_os_error());
     }
@@ -75,7 +81,7 @@ pub(crate) fn restrict(file: &File) -> io::Result<()> {
     // initialized ACL. Protection prevents grants from the parent being added again.
     let status = unsafe {
         SetSecurityInfo(
-            file.as_raw_handle(),
+            handle.as_raw_handle(),
             SE_FILE_OBJECT,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             null_mut(),
@@ -90,6 +96,46 @@ pub(crate) fn restrict(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Replace inherited and explicit grants on a file handle with one grant for the actual process user.
+#[allow(dead_code)]
+pub(crate) fn restrict_file(file: &File) -> io::Result<()> {
+    restrict_handle(file, 0)
+}
+
+/// Restrict a directory to the current process user with object and container inheritance.
+#[allow(dead_code)]
+pub(crate) fn restrict_directory(path: &Path) -> io::Result<()> {
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .access_mode(GENERIC_READ | WRITE_DAC)
+        .open(path)?;
+    let meta = dir.metadata()?;
+    if !meta.is_dir() || meta.file_type().is_symlink() || meta.file_attributes() & 0x400 != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Refusing to adjust permissions on non-directory or reparse point",
+        ));
+    }
+    restrict_handle(&dir, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)
+}
+
+/// Create a temporary file in `parent` already locked down to the current user before any bytes are written.
+#[allow(dead_code)]
+pub(crate) fn create_restricted_temp(parent: &Path) -> io::Result<tempfile::NamedTempFile> {
+    let temp = tempfile::Builder::new().make_in(parent, |path| {
+        OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .custom_flags(FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_OPEN_REPARSE_POINT)
+            .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
+            .open(path)
+    })?;
+    restrict_file(temp.as_file())?;
+    Ok(temp)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,29 +146,11 @@ mod tests {
             SE_DACL_PROTECTED,
         },
     };
-    #[test]
-    fn generic_secret_store_only_grants_the_current_user_and_persists_after_reopen() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("plugin-secrets.sqlite3");
-        let mut store = super::super::secrets::Secrets::open(&path).unwrap();
-        let permissions = super::super::Permissions {
-            origins: vec!["https://example.org".into()],
-            secrets: true,
-            files: false,
-            models: false,
-            network: false,
-        };
-        store.operation("sample",&permissions,serde_json::json!({"action":"set","slot":"site","origin":"https://example.org","values":{"session":"kept"}})).unwrap();
-        drop(store);
-        let store = super::super::secrets::Secrets::open(&path).unwrap();
-        assert_eq!(
-            store.snapshot("sample", "site").unwrap().unwrap().values["session"],
-            "kept"
-        );
-        let file = File::open(&path).unwrap();
+
+    fn assert_owner_only_dacl(file: &File, expected_flags: u8) {
         let mut acl = null_mut();
         let mut descriptor = null_mut();
-        // SAFETY: the file handle is live and all output pointers are valid.
+        // SAFETY: the handle is live and all output pointers are valid.
         assert_eq!(
             unsafe {
                 GetSecurityInfo(
@@ -154,7 +182,7 @@ mod tests {
             assert_ne!(GetAce(acl, 0, &mut ace), 0);
             let ace = &*ace.cast::<ACCESS_ALLOWED_ACE>();
             assert_eq!(ace.Header.AceType, 0);
-            assert_eq!(ace.Header.AceFlags, 0);
+            assert_eq!(ace.Header.AceFlags, expected_flags);
             assert_eq!(ace.Mask, FILE_ALL_ACCESS);
             let user = current_user().unwrap();
             assert_ne!(
@@ -167,12 +195,36 @@ mod tests {
             LocalFree(descriptor);
         }
     }
+
+    #[test]
+    fn restricted_temp_file_and_directory_only_grant_the_current_user() {
+        let directory = tempfile::tempdir().unwrap();
+        let private_dir = directory.path().join("private");
+        std::fs::create_dir(&private_dir).unwrap();
+        restrict_directory(&private_dir).unwrap();
+        let dir_handle = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(&private_dir)
+            .unwrap();
+        assert_owner_only_dacl(
+            &dir_handle,
+            (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE) as u8,
+        );
+
+        let temp = create_restricted_temp(&private_dir).unwrap();
+        let target = private_dir.join("secret.json");
+        temp.persist(&target).unwrap();
+        let file = File::open(&target).unwrap();
+        assert_owner_only_dacl(&file, 0);
+    }
+
     #[test]
     fn permission_errors_are_returned_before_the_store_is_used() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("read-only.sqlite3");
         File::create(&path).unwrap();
         let file = File::open(path).unwrap();
-        assert_eq!(restrict(&file).unwrap_err().raw_os_error(), Some(5));
+        assert_eq!(restrict_file(&file).unwrap_err().raw_os_error(), Some(5));
     }
 }

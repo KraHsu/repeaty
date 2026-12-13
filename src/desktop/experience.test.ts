@@ -1,8 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), close: vi.fn(), connect: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  close: vi.fn(),
+  connect: vi.fn(),
+  pending: vi.fn(() => false),
+}))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: mocks.close }) }))
-vi.mock('./window-close-guard', () => ({ connectWindowCloseGuard: mocks.connect }))
+vi.mock('./window-close-guard', () => ({
+  connectWindowCloseGuard: mocks.connect,
+  isWindowClosePending: mocks.pending,
+}))
 import {
   connectDesktopCloseGuard,
   desktopError,
@@ -86,4 +94,29 @@ it('failed installation keeps the window handled and allows a later retry', asyn
 it('never exposes raw native errors or private paths in UI error messages', () => {
   expect(desktopError(new Error('D:\\private\\token.txt'))).toBe('桌面操作未完成，请重试。')
   expect(desktopError('desktop-update-verification-failed')).toContain('签名校验失败')
+})
+it('rejects update installation without hanging when a window close is already in flight', async () => {
+  let hooks!: { afterSave(): Promise<string>; finished(): void }
+  mocks.connect.mockImplementation(async (_before, options) => {
+    hooks = options
+    return () => {}
+  })
+  mocks.close.mockResolvedValue(undefined)
+  mocks.invoke.mockResolvedValue('handled')
+  const stop = await connectDesktopCloseGuard(async () => true)
+
+  mocks.pending.mockReturnValue(true)
+  await expect(requestUpdateInstall()).rejects.toThrow('desktop-update-busy')
+  expect(mocks.close).not.toHaveBeenCalled()
+
+  mocks.pending.mockReturnValue(false)
+  const raced = requestUpdateInstall()
+  hooks.finished()
+  await expect(raced).rejects.toThrow('desktop-update-busy')
+
+  const retry = requestUpdateInstall()
+  await hooks.afterSave()
+  await retry
+  expect(mocks.invoke).toHaveBeenCalledWith('desktop_update_install')
+  stop()
 })

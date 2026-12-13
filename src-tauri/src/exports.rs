@@ -2,6 +2,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{io::Write, path::PathBuf};
 struct Pending {
     token: String,
+    generation: u64,
     file: tempfile::NamedTempFile,
     destination: PathBuf,
 }
@@ -13,7 +14,25 @@ impl Exporter {
     pub fn active(&self) -> bool {
         self.pending.is_some()
     }
+    pub fn clear_before(&mut self, generation: u64) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.generation < generation)
+        {
+            self.pending = None;
+        }
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn begin(&mut self, destination: PathBuf) -> Result<String, String> {
+        self.begin_for_generation(destination, 0)
+    }
+    pub fn begin_for_generation(
+        &mut self,
+        destination: PathBuf,
+        generation: u64,
+    ) -> Result<String, String> {
+        self.clear_before(generation);
         if self.active() {
             return Err("export-busy".into());
         }
@@ -22,6 +41,7 @@ impl Exporter {
         let token = uuid::Uuid::new_v4().to_string();
         self.pending = Some(Pending {
             token: token.clone(),
+            generation,
             file,
             destination,
         });
@@ -89,5 +109,24 @@ mod tests {
         export.cancel(&token).unwrap();
         assert_eq!(std::fs::metadata(path).unwrap().len(), 128 * 1024 * 1024);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+    #[test]
+    fn clear_before_drops_only_stale_page_exports_and_cleans_their_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reload.repeaty");
+        let mut export = Exporter::default();
+        let stale = export.begin_for_generation(path.clone(), 1).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        export.clear_before(2);
+        assert!(!export.active());
+        assert!(export.write(&stale, "YQ==").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let fresh = export.begin_for_generation(path.clone(), 2).unwrap();
+        export.clear_before(2);
+        assert!(export.active());
+        export.write(&fresh, "YQ==").unwrap();
+        export.finish(&fresh).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"a");
     }
 }

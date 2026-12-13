@@ -267,4 +267,55 @@ describe('desktop workspace lifecycle', () => {
       expect.objectContaining({ token: selected.token }),
     )
   })
+  it('clears failed workspace initialization so a subsequent retry succeeds', async () => {
+    const selected = active()
+    invoke
+      .mockRejectedValueOnce(new Error('temporary-ipc-error'))
+      .mockImplementation(async (command) =>
+        command === 'workspace_status' ? status(selected) : {},
+      )
+    const store = await import('./workspaces')
+    await expect(store.initializeWorkspaces()).rejects.toThrow('temporary-ipc-error')
+    expect(store.workspaceLoading.value).toBe(false)
+    await store.initializeWorkspaces()
+    expect(store.workspaceStatus.value?.active).toEqual(selected)
+  })
+  it('rejects a queued read that unblocks after changeWorkspace freezes the session', async () => {
+    const selected = active()
+    let finishWrite!: () => void
+    const reload = vi.fn()
+    vi.stubGlobal('window', { location: { reload } })
+    invoke.mockImplementation(async (command) =>
+      command === 'workspace_status'
+        ? status(selected)
+        : command === 'workspace_read'
+          ? {}
+          : command === 'workspace_write'
+            ? new Promise<void>((resolve) => {
+                finishWrite = resolve
+              })
+            : status(null),
+    )
+    const store = await import('./workspaces')
+    store.installWorkspaceStores()
+    await store.initializeWorkspaces()
+    invoke.mockClear()
+
+    const writing = store.workspaceApi('workspace_write', {
+      token: selected.token,
+      request: { type: 'backup' },
+    })
+    await vi.waitFor(() => expect(finishWrite).toBeTypeOf('function'))
+    const queuedRead = store.workspaceApi('workspace_read', {
+      token: selected.token,
+      request: { type: 'settings' },
+    })
+    const closing = store.closeWorkspace()
+    finishWrite()
+    await writing
+    await expect(queuedRead).rejects.toThrow()
+    await closing
+    expect(invoke.mock.calls.filter(([name]) => name === 'workspace_read')).toHaveLength(0)
+    expect(reload).toHaveBeenCalledOnce()
+  })
 })

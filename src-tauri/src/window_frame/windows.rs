@@ -153,7 +153,12 @@ pub(super) async fn claim(window: WebviewWindow) -> Result<u64, String> {
     on_gui(window, |window| {
         let parent = ensure(&window)?;
         hide(parent, true, false);
-        Ok(FRAMES.with_borrow(|frames| frames[&parent].lease.epoch))
+        FRAMES.with_borrow(|frames| {
+            frames
+                .get(&parent)
+                .map(|frame| frame.lease.epoch)
+                .ok_or_else(|| "snap-window-unavailable".to_owned())
+        })
     })
     .await
 }
@@ -164,7 +169,11 @@ pub(super) async fn update(
 ) -> Result<bool, String> {
     on_gui(window, move |window| {
         let parent = ensure(&window)?;
-        if !FRAMES.with_borrow(|frames| frames[&parent].lease.owns(epoch)) {
+        if !FRAMES.with_borrow(|frames| {
+            frames
+                .get(&parent)
+                .is_some_and(|frame| frame.lease.owns(epoch))
+        }) {
             return Ok(false);
         }
         hide(parent, false, false);
@@ -196,13 +205,14 @@ pub(super) async fn update(
             return Ok(false);
         };
         let child = create_child(parent)?;
-        FRAMES.with_borrow_mut(|frames| {
-            frames
-                .get_mut(&parent)
-                .expect("registered frame")
-                .lease
-                .rect = Some(pixels);
+        let updated = FRAMES.with_borrow_mut(|frames| {
+            frames.get_mut(&parent).map(|frame| {
+                frame.lease.rect = Some(pixels);
+            })
         });
+        if updated.is_none() {
+            return Err("snap-window-unavailable".into());
+        }
         // SAFETY: child belongs to parent and pixels are bounded client coordinates.
         if unsafe {
             SetWindowPos(
@@ -224,7 +234,12 @@ pub(super) async fn update(
     .await
 }
 fn create_child(parent: isize) -> Result<isize, String> {
-    let existing = FRAMES.with_borrow(|frames| frames[&parent].child);
+    let existing = FRAMES.with_borrow(|frames| {
+        frames
+            .get(&parent)
+            .map(|frame| frame.child)
+            .ok_or_else(|| "snap-window-unavailable".to_owned())
+    })?;
     if existing != 0 {
         return Ok(existing);
     }
@@ -272,9 +287,18 @@ fn create_child(parent: isize) -> Result<isize, String> {
     if child.is_null() {
         return Err("snap-window-unavailable".into());
     }
-    FRAMES.with_borrow_mut(|frames| {
-        frames.get_mut(&parent).expect("registered frame").child = child as isize;
+    let stored = FRAMES.with_borrow_mut(|frames| {
+        frames.get_mut(&parent).map(|frame| {
+            frame.child = child as isize;
+        })
     });
+    if stored.is_none() {
+        // SAFETY: child was created above and never stored because parent was destroyed mid-creation.
+        unsafe {
+            DestroyWindow(child);
+        }
+        return Err("snap-window-unavailable".into());
+    }
     Ok(child as isize)
 }
 unsafe extern "system" fn parent_proc(
@@ -332,7 +356,11 @@ unsafe fn handle_child(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM)
     let Some(parent) = child_parent(hwnd) else {
         return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
     };
-    let active = FRAMES.with_borrow(|frames| frames[&parent].lease.rect.is_some());
+    let active = FRAMES.with_borrow(|frames| {
+        frames
+            .get(&parent)
+            .is_some_and(|frame| frame.lease.rect.is_some())
+    });
     // A queued mouse message from a hidden/previous renderer cannot arm or activate
     // a target that was invalidated by navigation, resize, or lease replacement.
     if !active

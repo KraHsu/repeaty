@@ -5,8 +5,6 @@ mod network;
 mod secrets;
 #[cfg(test)]
 mod tests;
-#[cfg(windows)]
-mod windows_permissions;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use cap_std::fs::{Dir, OpenOptions};
 use serde::Deserialize;
@@ -28,29 +26,40 @@ fn invalid() -> String {
     "invalid-plugin".into()
 }
 // Explicit sorting also works when another dependency enables serde_json/preserve_order.
-fn canonical(value: &Value) -> String {
+fn canonical_write(value: &Value, out: &mut String) {
     match value {
         Value::Object(object) => {
             let mut keys: Vec<_> = object.keys().collect();
             keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-            format!(
-                "{{{}}}",
-                keys.into_iter()
-                    .map(|key| format!(
-                        "{}:{}",
-                        serde_json::to_string(key).expect("string"),
-                        canonical(&object[key])
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
+            out.push('{');
+            for (index, key) in keys.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).expect("string"));
+                out.push(':');
+                canonical_write(&object[key], out);
+            }
+            out.push('}');
         }
-        Value::Array(values) => format!(
-            "[{}]",
-            values.iter().map(canonical).collect::<Vec<_>>().join(",")
-        ),
-        _ => value.to_string(),
+        Value::Array(values) => {
+            out.push('[');
+            for (index, item) in values.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                canonical_write(item, out);
+            }
+            out.push(']');
+        }
+        _ => out.push_str(&value.to_string()),
     }
+}
+#[cfg(test)]
+fn canonical(value: &Value) -> String {
+    let mut out = String::new();
+    canonical_write(value, &mut out);
+    out
 }
 fn disk(error: io::Error) -> String {
     match error.kind() {
@@ -182,6 +191,29 @@ fn read_text(dir: &Dir, name: &str, limit: usize) -> Result<Option<String>> {
     }
     String::from_utf8(first).map(Some).map_err(|_| invalid())
 }
+fn read_text_once(dir: &Dir, name: &str, limit: usize) -> Result<Option<String>> {
+    let Some(mut file) = open_regular(dir, name)? else {
+        return Ok(None);
+    };
+    let before = file.metadata().map_err(disk)?;
+    if before.len() > limit as u64 {
+        return Err("plugin-limit".into());
+    }
+    let mut bytes = Vec::with_capacity(before.len().min(limit as u64) as usize);
+    (&mut file)
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(disk)?;
+    let after = file.metadata().map_err(disk)?;
+    if bytes.len() > limit
+        || before.len() != after.len()
+        || before.len() != bytes.len() as u64
+        || before.modified().map_err(disk)? != after.modified().map_err(disk)?
+    {
+        return Err("plugin-file-changed".into());
+    }
+    String::from_utf8(bytes).map(Some).map_err(|_| invalid())
+}
 fn write_new(dir: &Dir, name: &str, text: &str) -> Result<()> {
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
@@ -274,6 +306,9 @@ fn validate_assets(value: &Value) -> Result<()> {
 }
 impl Package {
     fn parse(raw: Value, id: &str) -> Result<Self> {
+        Self::parse_inner(raw, id, true)
+    }
+    fn parse_inner(raw: Value, id: &str, validate_asset_bytes: bool) -> Result<Self> {
         let manifest: Manifest =
             serde_json::from_value(raw["manifest"].clone()).map_err(|_| invalid())?;
         let main = raw["main"].as_str().ok_or_else(invalid)?;
@@ -303,7 +338,7 @@ impl Package {
         {
             return Err(invalid());
         }
-        if let Some(assets) = raw.get("assets") {
+        if validate_asset_bytes && let Some(assets) = raw.get("assets") {
             validate_assets(assets)?;
         }
         let mut origins = HashSet::new();
@@ -315,25 +350,57 @@ impl Package {
         Ok(Self { raw, manifest })
     }
     fn hash(&self) -> String {
-        let mut content = json!({"manifest":self.raw["manifest"],"main":self.raw["main"],"styles":self.raw.get("styles").and_then(Value::as_str).unwrap_or("")});
+        let mut out = String::new();
+        out.push('{');
+        let mut first = true;
+        let mut field = |name: &str, value: &Value| {
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            out.push_str(&serde_json::to_string(name).expect("string"));
+            out.push(':');
+            canonical_write(value, &mut out);
+        };
+        // Keys are emitted in exact UTF-16 canonical order without cloning large asset maps.
+        if let Some(assets) = self.raw.get("assets") {
+            field("assets", assets);
+        }
+        field("main", &self.raw["main"]);
+        field("manifest", &self.raw["manifest"]);
         // Preserve existing trust for packages without documentation; presence and bytes are trusted.
         if let Some(readme) = self.raw.get("readme") {
-            content["readme"] = readme.clone();
+            field("readme", readme);
         }
-        if let Some(assets) = self.raw.get("assets") {
-            content["assets"] = assets.clone();
-        }
-        repeaty_workspace::files::digest(canonical(&content).as_bytes())
+        let empty = Value::String(String::new());
+        let styles = self
+            .raw
+            .get("styles")
+            .filter(|v| v.is_string())
+            .unwrap_or(&empty);
+        field("styles", styles);
+        out.push('}');
+        repeaty_workspace::files::digest(out.as_bytes())
     }
 }
 fn package(root: &Dir, id: &str) -> Result<Package> {
+    package_inner(root, id, true)
+}
+fn package_for_runtime(root: &Dir, id: &str) -> Result<Package> {
+    package_inner(root, id, false)
+}
+fn package_inner(root: &Dir, id: &str, validate_asset_bytes: bool) -> Result<Package> {
     let packages = private(root, "plugins", false)?.ok_or("plugin-unavailable")?;
     let dir = directory(&packages, id, false)?.ok_or("plugin-unavailable")?;
     let manifest = read_text(&dir, "manifest.json", 64 * 1024)?.ok_or_else(invalid)?;
     let main = read_text(&dir, "main.js", CODE_LIMIT)?.ok_or_else(invalid)?;
     let styles = read_text(&dir, "styles.css", STYLE_LIMIT)?;
     let readme = read_text(&dir, "README.md", README_LIMIT)?;
-    let assets = read_text(&dir, "assets.json", ASSETS_LIMIT)?;
+    let assets = if validate_asset_bytes {
+        read_text(&dir, "assets.json", ASSETS_LIMIT)?
+    } else {
+        read_text_once(&dir, "assets.json", ASSETS_LIMIT)?
+    };
     let mut raw = json!({"manifest":serde_json::from_str::<Value>(&manifest).map_err(|_|invalid())?,"main":main});
     if let Some(styles) = styles {
         raw["styles"] = Value::String(styles);
@@ -344,7 +411,7 @@ fn package(root: &Dir, id: &str) -> Result<Package> {
     if let Some(assets) = assets {
         raw["assets"] = serde_json::from_str(&assets).map_err(|_| invalid())?;
     }
-    Package::parse(raw, id)
+    Package::parse_inner(raw, id, validate_asset_bytes)
 }
 fn tree_plain(dir: &Dir, depth: usize, count: &mut usize) -> Result<()> {
     if depth > 8 {
@@ -476,7 +543,8 @@ fn plugin_file(root: &Dir, id: &str, payload: Value) -> Result<Value> {
         .as_str()
         .filter(|text| text.len() <= FILE_LIMIT)
         .ok_or_else(invalid)?;
-    read_text(&dir, name, FILE_LIMIT)?;
+    // Verify any existing target is a regular unlinked file without parsing or bounding its old bytes.
+    drop(open_regular(&dir, name)?);
     let candidate = format!(".write-{}", uuid::Uuid::new_v4());
     write_new(&dir, &candidate, text)?;
     if let Err(error) = dir.rename(&candidate, &dir, name) {
@@ -543,20 +611,19 @@ impl Plugins {
         if !id_valid(id) {
             return Err(invalid());
         }
-        let package = package(root, id)?;
+        let package = package_for_runtime(root, id)?;
         self.trusted(&package)?;
         if !package.manifest.permissions.models {
             return Err("permission-denied".into());
         }
         Ok(())
     }
-    fn operation(
+    fn manage_operation(
         &self,
         root: Dir,
         id: &str,
         operation: &str,
         payload: Value,
-        binding: Option<&network::Binding>,
     ) -> Result<Value> {
         match operation {
             "list" => {
@@ -601,7 +668,7 @@ impl Plugins {
                 .lock()
                 .map_err(|_| "plugin-storage-error")?
                 .trust_state(),
-            _ => {
+            "read" | "install" | "remove" | "trust" => {
                 if !id_valid(id) {
                     return Err(invalid());
                 }
@@ -620,37 +687,108 @@ impl Plugins {
                             .trust(&hash)?;
                         Ok(Value::Null)
                     }
-                    "files" | "secrets" => {
-                        let package = package(&root, id)?;
-                        self.trusted(&package)?;
-                        if operation == "files" && package.manifest.permissions.files {
-                            plugin_file(&root, id, payload)
-                        } else if operation == "secrets" && package.manifest.permissions.secrets {
-                            let permissions = match binding {
-                                Some(binding) => self
-                                    .network
-                                    .permissions(binding, &package.manifest.permissions)?,
-                                None => package.manifest.permissions.clone(),
-                            };
-                            let slot = payload["slot"].as_str().map(str::to_owned);
-                            let changed =
-                                matches!(payload["action"].as_str(), Some("set" | "clear"));
-                            let result = self
-                                .secrets
-                                .lock()
-                                .map_err(|_| "plugin-storage-error")?
-                                .operation(id, &permissions, payload)?;
-                            if changed && let Some(slot) = slot {
-                                self.network.cancel_slot(id, &slot);
-                            }
-                            Ok(result)
-                        } else {
-                            Err("permission-denied".into())
-                        }
-                    }
-                    _ => Err("unknown-operation".into()),
+                    _ => unreachable!(),
                 }
             }
+            _ => Err("unknown-operation".into()),
+        }
+    }
+    fn runtime_operation(
+        &self,
+        root: Dir,
+        id: &str,
+        operation: &str,
+        payload: Value,
+        binding: Option<&network::Binding>,
+    ) -> Result<Value> {
+        if !matches!(operation, "files" | "secrets") {
+            return Err("unknown-operation".into());
+        }
+        if !id_valid(id) {
+            return Err(invalid());
+        }
+        let package = package_for_runtime(&root, id)?;
+        self.trusted(&package)?;
+        if operation == "files" && package.manifest.permissions.files {
+            plugin_file(&root, id, payload)
+        } else if operation == "secrets" && package.manifest.permissions.secrets {
+            let permissions = match binding {
+                Some(binding) => self
+                    .network
+                    .permissions(binding, &package.manifest.permissions)?,
+                None => package.manifest.permissions.clone(),
+            };
+            let slot = payload["slot"].as_str().map(str::to_owned);
+            let changed = matches!(payload["action"].as_str(), Some("set" | "clear"));
+            let result = self
+                .secrets
+                .lock()
+                .map_err(|_| "plugin-storage-error")?
+                .operation(id, &permissions, payload)?;
+            if changed && let Some(slot) = slot {
+                self.network.cancel_slot(id, &slot);
+            }
+            Ok(result)
+        } else {
+            Err("permission-denied".into())
+        }
+    }
+    fn check_scope(&self, workspaces: &crate::workspaces::Workspaces, token: &str) -> Result<()> {
+        // Advance from the actual identity, never from an untrusted delayed call token.
+        let identity = workspaces.active_identity();
+        let current = identity.lock().map_err(|_| "workspace-changed")?;
+        if current.1 != token {
+            return Err("workspace-changed".into());
+        }
+        self.network.scope(&current.1)
+    }
+    async fn run_with_root<T: Send + 'static>(
+        workspaces: &crate::workspaces::Workspaces,
+        token: String,
+        task: impl FnOnce(Dir) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        // Release the global Workspaces mutex immediately after cloning the root Dir capability.
+        let root = crate::workspaces::with_plugin_workspace(workspaces, token, Ok).await?;
+        tauri::async_runtime::spawn_blocking(move || task(root))
+            .await
+            .map_err(|_| "plugin-storage-error".to_owned())?
+    }
+    pub async fn manage(
+        &self,
+        workspaces: &crate::workspaces::Workspaces,
+        token: String,
+        id: String,
+        operation: String,
+        payload: Value,
+    ) -> Result<Value> {
+        let host = self.clone();
+        self.check_scope(workspaces, &token)?;
+        if operation == "network.authorize" {
+            let binding = network::Binding::from_payload(&token, &id, &payload)?;
+            Self::run_with_root(workspaces, token, move |root| {
+                if !id_valid(&id) {
+                    return Err(invalid());
+                }
+                let package = package_for_runtime(&root, &id)?;
+                host.trusted(&package)?;
+                if !package.manifest.permissions.network {
+                    return Err("permission-denied".into());
+                }
+                host.network
+                    .authorize(&binding, payload["origin"].as_str().ok_or("invalid-data")?)?;
+                Ok(Value::Null)
+            })
+            .await
+        } else if matches!(
+            operation.as_str(),
+            "list" | "trust-state" | "read" | "install" | "remove" | "trust"
+        ) {
+            Self::run_with_root(workspaces, token, move |root| {
+                host.manage_operation(root, &id, &operation, payload)
+            })
+            .await
+        } else {
+            Err("unknown-operation".into())
         }
     }
     pub async fn call(
@@ -662,21 +800,10 @@ impl Plugins {
         payload: Value,
     ) -> Result<Value> {
         let host = self.clone();
-        // Advance from the actual identity, never from an untrusted delayed call token.
-        {
-            let identity = workspaces.active_identity();
-            let current = identity.lock().map_err(|_| "workspace-changed")?;
-            if current.1 != token {
-                return Err("workspace-changed".into());
-            }
-            self.network.scope(&current.1)?;
-        }
-        if matches!(
-            operation.as_str(),
-            "network.authorize" | "http.cancel" | "http.dispose"
-        ) {
+        self.check_scope(workspaces, &token)?;
+        if matches!(operation.as_str(), "http.cancel" | "http.dispose") {
             let binding = network::Binding::from_payload(&token, &id, &payload)?;
-            crate::workspaces::with_plugin_workspace(workspaces, token, move |root| {
+            Self::run_with_root(workspaces, token, move |_root| {
                 if !id_valid(&id) {
                     return Err(invalid());
                 }
@@ -693,25 +820,14 @@ impl Plugins {
                         )?;
                         Ok(Value::Null)
                     }
-                    _ => {
-                        let package = package(&root, &id)?;
-                        host.trusted(&package)?;
-                        if !package.manifest.permissions.network {
-                            return Err("permission-denied".into());
-                        }
-                        host.network.authorize(
-                            &binding,
-                            payload["origin"].as_str().ok_or("invalid-data")?,
-                        )?;
-                        Ok(Value::Null)
-                    }
+                    _ => unreachable!(),
                 }
             })
             .await
         } else if operation.starts_with("model.") {
             let plugin_id = id.clone();
             let disposing = operation == "model.dispose";
-            crate::workspaces::with_plugin_workspace(workspaces, token.clone(), move |root| {
+            Self::run_with_root(workspaces, token.clone(), move |root| {
                 if !id_valid(&plugin_id) {
                     return Err(invalid());
                 }
@@ -739,19 +855,18 @@ impl Plugins {
         } else if operation == "http" {
             let binding = network::Binding::from_payload(&token, &id, &payload)?;
             let request = self.network.register(&binding, &payload)?;
-            let prepared =
-                crate::workspaces::with_plugin_workspace(workspaces, token.clone(), move |root| {
-                    if !id_valid(&id) {
-                        return Err(invalid());
-                    }
-                    let package = package(&root, &id)?;
-                    host.trusted(&package)?;
-                    let permissions = host
-                        .network
-                        .permissions(&binding, &package.manifest.permissions)?;
-                    http::prepare(&host, &id, &permissions, payload)
-                })
-                .await?;
+            let prepared = Self::run_with_root(workspaces, token.clone(), move |root| {
+                if !id_valid(&id) {
+                    return Err(invalid());
+                }
+                let package = package_for_runtime(&root, &id)?;
+                host.trusted(&package)?;
+                let permissions = host
+                    .network
+                    .permissions(&binding, &package.manifest.permissions)?;
+                http::prepare(&host, &id, &permissions, payload)
+            })
+            .await?;
             let response = self
                 .network
                 .run(
@@ -762,16 +877,18 @@ impl Plugins {
                 .await;
             crate::workspaces::with_plugin_workspace(workspaces, token, |_| Ok(())).await?;
             response
-        } else {
+        } else if matches!(operation.as_str(), "files" | "secrets") {
             let binding = if payload.get("activationId").is_some() {
                 Some(network::Binding::from_payload(&token, &id, &payload)?)
             } else {
                 None
             };
-            crate::workspaces::with_plugin_workspace(workspaces, token, move |root| {
-                host.operation(root, &id, &operation, payload, binding.as_ref())
+            Self::run_with_root(workspaces, token, move |root| {
+                host.runtime_operation(root, &id, &operation, payload, binding.as_ref())
             })
             .await
+        } else {
+            Err("unknown-operation".into())
         }
     }
 }

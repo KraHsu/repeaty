@@ -21,9 +21,75 @@ use std::{
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
+const MAX_PREVIEW_KEYS: usize = 4000;
+
+struct PreviewEntry {
+    scope: String,
+    summary: Summary,
+    order: u64,
+}
+#[derive(Default)]
+struct PreviewCache {
+    next_order: u64,
+    entries: HashMap<String, PreviewEntry>,
+}
+impl PreviewCache {
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+    fn get(&self, key: &str, scope: &str) -> Result<Summary, &'static str> {
+        let entry = self.entries.get(key).ok_or("not-found")?;
+        if entry.scope != scope {
+            return Err("stale-workspace-session");
+        }
+        Ok(entry.summary.clone())
+    }
+    fn insert(&mut self, scope: String, summary: Summary) -> String {
+        self.insert_with_limit(scope, summary, MAX_PREVIEW_KEYS)
+    }
+    fn insert_with_limit(&mut self, scope: String, summary: Summary, limit: usize) -> String {
+        self.entries.retain(|_, entry| entry.scope == scope);
+        self.next_order = self.next_order.saturating_add(1);
+        let order = self.next_order;
+        if let Some((existing_key, existing)) = self.entries.iter_mut().find(|(_, entry)| {
+            entry.scope == scope
+                && entry.summary.archive_path == summary.archive_path
+                && entry.summary.verified == summary.verified
+                && entry.summary.sha256 == summary.sha256
+        }) {
+            existing.summary = summary;
+            existing.order = order;
+            return existing_key.clone();
+        }
+        while self.entries.len() >= limit {
+            let victim = self
+                .entries
+                .iter()
+                .filter(|(_, entry)| !entry.summary.verified)
+                .min_by_key(|(_, entry)| entry.order)
+                .or_else(|| self.entries.iter().min_by_key(|(_, entry)| entry.order))
+                .map(|(key, _)| key.clone());
+            let Some(victim) = victim else {
+                break;
+            };
+            self.entries.remove(&victim);
+        }
+        let key = uuid::Uuid::new_v4().to_string();
+        self.entries.insert(
+            key.clone(),
+            PreviewEntry {
+                scope,
+                summary,
+                order,
+            },
+        );
+        key
+    }
+}
+
 pub struct Backups {
     directory: PathBuf,
-    previews: Arc<Mutex<HashMap<String, (String, Summary)>>>,
+    previews: Arc<Mutex<PreviewCache>>,
     jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
 }
 struct RunningJob {
@@ -216,10 +282,15 @@ pub async fn workspace_backups(
     let directory = state.directory.clone();
     let expected = token.clone();
     let expected_epoch = epoch.clone();
-    let (active_id, _, _) = workspaces::run(&workspaces, move |s| {
+    let (active_id, active_root, active_epoch) = workspaces::run(&workspaces, move |s| {
         active(s, &expected, expected_epoch.as_deref())
     })
     .await?;
+    let active_scope = if token.is_empty() {
+        format!("closed:{active_epoch}")
+    } else {
+        token.clone()
+    };
     // Hold the workspace write mutex only for the snapshot write itself; keep backup catalog
     // checks, full SHA-256 verification, and retention pruning off-lock so normal learning never stalls.
     if let Request::Run { automatic, .. } = request {
@@ -317,11 +388,7 @@ pub async fn workspace_backups(
         let summary = match &request {
             Request::Inspect { key: Some(key), .. } | Request::Search { key, .. } => {
                 let saved = previews.lock().map_err(|_| "storage-error")?;
-                let (owner, summary) = saved.get(key).ok_or("not-found")?;
-                if owner != &scope {
-                    return Err("stale-workspace-session".into());
-                }
-                Some(summary.clone())
+                Some(saved.get(key, &active_scope).map_err(str::to_owned)?)
             }
             _ => None,
         };
@@ -376,18 +443,70 @@ pub async fn workspace_backups(
             return Err("backup-cancelled".into());
         }
         if let Some(summary) = read.1 {
-            let key = uuid::Uuid::new_v4().to_string();
-            let view = json!({"key":key,"summary":summary});
             let mut saved = previews.lock().map_err(|_| "storage-error")?;
-            saved.retain(|_, (owner, _)| owner == &scope);
-            if saved.len() > 4000 {
-                saved.clear();
-            }
-            saved.insert(key, (scope, summary));
-            return Ok(view);
+            let key = saved.insert(active_scope, summary.clone());
+            return Ok(json!({"key":key,"summary":summary}));
         }
         return Ok(read.0);
     }
+    // Selective item restore writes only to a new user-chosen folder outside the workspace;
+    // keep archive verification and extraction off the global Workspaces mutex.
+    if let Request::Restore {
+        key,
+        paths: Some(paths),
+        ..
+    } = request
+    {
+        if cancel.load(Ordering::Acquire) {
+            return Err("backup-cancelled".into());
+        }
+        if paths.is_empty() || paths.len() > 100 {
+            return Err("invalid-data".into());
+        }
+        let summary = {
+            let saved = previews.lock().map_err(|_| "storage-error")?;
+            saved.get(&key, &active_scope).map_err(str::to_owned)?
+        };
+        if !summary.verified {
+            return Err("backup-confirmation-required".into());
+        }
+        let parent = selected.ok_or("invalid-data")?;
+        let cancelled = cancel.clone();
+        let (target, result) =
+            tauri::async_runtime::spawn_blocking(move || -> StoreResult<(PathBuf, _)> {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(Error("backup-cancelled"));
+                }
+                if !active_root.as_os_str().is_empty()
+                    && std::fs::canonicalize(&parent)?.starts_with(&active_root)
+                {
+                    return Err(Error("backup-target-in-workspace"));
+                }
+                let target = parent.join(format!("Repeaty-restored-{}", uuid::Uuid::new_v4()));
+                let result = Sessions::restore_backup_items_with_cancel(
+                    Path::new(&summary.archive_path),
+                    &target,
+                    &summary.sha256,
+                    &paths,
+                    &cancelled,
+                )?;
+                Ok((target, result))
+            })
+            .await
+            .map_err(|_| "storage-error")?
+            .map_err(|e| e.0.to_owned())?;
+        let expected = token.clone();
+        let expected_epoch = epoch.clone();
+        workspaces::run(&workspaces, move |s| {
+            active(s, &expected, expected_epoch.as_deref())
+        })
+        .await?;
+        if cancel.load(Ordering::Acquire) {
+            return Err("backup-cancelled".into());
+        }
+        return Ok(json!({"path":target.to_string_lossy(),"result":result}));
+    }
+    let _ = scope;
     workspaces::run(&workspaces, move |sessions| {
         if cancel.load(Ordering::Acquire) {
             return Err(Error("backup-cancelled"));
@@ -396,18 +515,13 @@ pub async fn workspace_backups(
         let catalog = Catalog::open(&directory)?;
         let preview = |key: &str| -> StoreResult<Summary> {
             let previews = previews.lock().map_err(|_| Error::internal())?;
-            let (scope, summary) = previews.get(key).ok_or(Error::missing())?;
-            if scope
-                != &(if token.is_empty() {
-                    format!("closed:{epoch}")
-                } else {
-                    token.clone()
-                })
-            {
-                return Err(Error("stale-workspace-session"));
-            }
+            let expected_scope = if token.is_empty() {
+                format!("closed:{epoch}")
+            } else {
+                token.clone()
+            };
             // Summary is an opaque capability: callers cannot supply arbitrary paths to search/restore.
-            Ok(summary.clone())
+            previews.get(key, &expected_scope).map_err(Error)
         };
         match request {
             Request::Configuration => Ok(serde_json::to_value(catalog.configuration(&id)?)?),
@@ -423,18 +537,11 @@ pub async fn workspace_backups(
             Request::List => {
                 let (items, errors) = catalog.list(&id)?;
                 let mut saved = previews.lock().map_err(|_| Error::internal())?;
-                // Keep the map bounded and drop capabilities from old workspace sessions.
-                saved.retain(|_, (scope, _)| scope == &token);
-                if saved.len() > 4000 {
-                    saved.clear();
-                }
                 let entries = items
                     .into_iter()
                     .map(|summary| {
-                        let key = uuid::Uuid::new_v4().to_string();
-                        let view = json!({"key":key,"summary":summary});
-                        saved.insert(key, (token.clone(), summary));
-                        view
+                        let key = saved.insert(token.clone(), summary.clone());
+                        json!({"key":key,"summary":summary})
                     })
                     .collect::<Vec<_>>();
                 Ok(json!({"entries":entries,"errors":errors}))
@@ -442,7 +549,9 @@ pub async fn workspace_backups(
             Request::Run { .. } | Request::Inspect { .. } | Request::Search { .. } => {
                 unreachable!()
             }
-            Request::Restore { key, paths, .. } => {
+            Request::Restore {
+                key, paths: None, ..
+            } => {
                 let summary = preview(&key)?;
                 if !summary.verified {
                     return Err(Error("backup-confirmation-required"));
@@ -454,28 +563,16 @@ pub async fn workspace_backups(
                     return Err(Error("backup-target-in-workspace"));
                 }
                 let target = parent.join(format!("Repeaty-restored-{}", uuid::Uuid::new_v4()));
-                let result = if let Some(paths) = paths {
-                    if paths.is_empty() || paths.len() > 100 {
-                        return Err(Error::invalid());
-                    }
-                    Sessions::restore_backup_items_with_cancel(
-                        Path::new(&summary.archive_path),
-                        &target,
-                        &summary.sha256,
-                        &paths,
-                        &cancel,
-                    )?
-                } else {
-                    sessions.restore_backup_with_cancel(
-                        &epoch,
-                        Path::new(&summary.archive_path),
-                        &target,
-                        &summary.sha256,
-                        &cancel,
-                    )?
-                };
+                let result = sessions.restore_backup_with_cancel(
+                    &epoch,
+                    Path::new(&summary.archive_path),
+                    &target,
+                    &summary.sha256,
+                    &cancel,
+                )?;
                 Ok(json!({"path":target.to_string_lossy(),"result":result}))
             }
+            Request::Restore { paths: Some(_), .. } => unreachable!(),
             Request::Maintenance { vacuum } => sessions.maintenance(&token, vacuum),
         }
     })
@@ -513,5 +610,36 @@ mod tests {
         let closed = sessions.close(opened["epoch"].as_str().unwrap()).unwrap();
         assert!(active(&mut sessions, "", Some(initial)).is_err());
         assert!(active(&mut sessions, "", closed["epoch"].as_str()).is_ok());
+    }
+    #[test]
+    fn preview_cache_deduplicates_capabilities_and_evicts_oldest_unverified_first() {
+        let mut cache = PreviewCache::default();
+        let make = |path: &str, verified: bool, sha256: &str| Summary {
+            id: format!("id-{path}"),
+            archive_path: path.into(),
+            source_workspace_id: "ws-1".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+            revision: 1,
+            file_count: 1,
+            total_bytes: 100,
+            sha256: sha256.into(),
+            verified,
+            manifest_sha256: format!("manifest-{sha256}"),
+            counts: std::collections::BTreeMap::new(),
+        };
+        let verified_key = cache.insert_with_limit("s".into(), make("/a.bak", true, "sha-a"), 3);
+        // Re-inserting identical capability returns the same key instead of allocating duplicates.
+        assert_eq!(
+            cache.insert_with_limit("s".into(), make("/a.bak", true, "sha-a"), 3),
+            verified_key
+        );
+        let unverified_old = cache.insert_with_limit("s".into(), make("/b.bak", false, "sha-b"), 3);
+        let unverified_new = cache.insert_with_limit("s".into(), make("/c.bak", false, "sha-c"), 3);
+        // Reaching capacity evicts the oldest unverified key while keeping the verified key intact.
+        let added = cache.insert_with_limit("s".into(), make("/d.bak", false, "sha-d"), 3);
+        assert!(cache.get(&verified_key, "s").is_ok());
+        assert_eq!(cache.get(&unverified_old, "s").unwrap_err(), "not-found");
+        assert!(cache.get(&unverified_new, "s").is_ok());
+        assert!(cache.get(&added, "s").is_ok());
     }
 }

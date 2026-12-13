@@ -28,6 +28,27 @@ use tokio::{
     sync::Semaphore,
 };
 
+const MAX_ENVELOPE: usize = MAX_RESULT * 2 + 65_536;
+
+fn validate_response(response: &CallToolResult) -> Result<(), &'static str> {
+    if let Some(structured) = &response.structured_content
+        && serde_json::to_vec(structured)
+            .map_err(|_| "library-unavailable")?
+            .len()
+            > MAX_RESULT
+    {
+        return Err("library-unavailable");
+    }
+    if serde_json::to_vec(response)
+        .map_err(|_| "library-unavailable")?
+        .len()
+        > MAX_ENVELOPE
+    {
+        return Err("library-unavailable");
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub(super) struct Proxy {
     path: PathBuf,
@@ -66,13 +87,7 @@ impl Proxy {
             .map_err(|_| "library-unavailable");
         let _ = server.cancel().await;
         let response = response?;
-        if serde_json::to_vec(&response)
-            .map_err(|_| "library-unavailable")?
-            .len()
-            > MAX_RESULT
-        {
-            return Err("library-unavailable");
-        }
+        validate_response(&response)?;
         Ok(response)
     }
 }
@@ -286,5 +301,66 @@ mod tests {
             length: 0,
         };
         assert!(reader.read_to_end(&mut Vec::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stdio_allows_large_structured_responses_up_to_max_result_and_caps_total_envelope() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connection.json");
+        let bridge = Arc::new(Mcp::with_connection_file(path.clone()));
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel::<BridgeRequest>();
+        let attachment = bridge.attach(Arc::new(move |request| send.send(request).map_err(|_| ())));
+        bridge
+            .workspace(
+                &attachment,
+                Workspace {
+                    scope: "local:repeaty".into(),
+                    scope_epoch: 1,
+                    sequence: 1,
+                    available: true,
+                    ready: Some(true),
+                    automation: Default::default(),
+                },
+            )
+            .unwrap();
+        bridge.start().await.unwrap();
+        let proxy = Proxy::new(path);
+        // 2.5 MiB structured payload serializes to > 5 MiB once duplicated into CallToolResult.content.
+        let large_text = "a".repeat(2_500_000);
+        let call = proxy.call(CallToolRequestParams::new("repeaty_study_stats"));
+        let expected = large_text.clone();
+        let respond = async move {
+            let request = receive.recv().await.unwrap();
+            bridge
+                .reply(
+                    &request.id,
+                    &request.scope,
+                    Reply::Ok {
+                        data: json!({"revision":1,"payload":expected}),
+                    },
+                )
+                .unwrap();
+        };
+        let (response, _) = tokio::join!(call, respond);
+        let response = response.unwrap();
+        assert_eq!(
+            response.structured_content.unwrap()["payload"].as_str(),
+            Some(large_text.as_str())
+        );
+
+        let over_structured = CallToolResult::structured(json!({"x":"a".repeat(MAX_RESULT)}));
+        assert_eq!(
+            validate_response(&over_structured).unwrap_err(),
+            "library-unavailable"
+        );
+        let over_envelope: CallToolResult = serde_json::from_value(json!({
+            "content": [{"type": "text", "text": "b".repeat(MAX_ENVELOPE)}],
+            "structuredContent": {"ok": true}
+        }))
+        .unwrap();
+        assert_eq!(
+            validate_response(&over_envelope).unwrap_err(),
+            "library-unavailable"
+        );
     }
 }

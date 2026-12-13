@@ -10,7 +10,11 @@ export const pluginIdSchema = z
       !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id),
     '插件标识为保留名称。',
   )
-const authorSchema = z.string().trim().min(1).max(100)
+const authorSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .refine((value) => value.trim().length > 0)
 export const manifestSchema = z
   .object({
     id: pluginIdSchema,

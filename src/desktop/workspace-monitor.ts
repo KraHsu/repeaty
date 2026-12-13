@@ -193,7 +193,11 @@ export function createWorkspaceMonitor(
       }
       error.value = ''
     } catch (issue) {
-      if (alive) error.value = issue as Error
+      if (alive) {
+        // Recover any drained incremental paths or asset batches on the next check.
+        full = true
+        error.value = issue as Error
+      }
       failure = issue
     } finally {
       running = false

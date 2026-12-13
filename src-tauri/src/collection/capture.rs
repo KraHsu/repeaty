@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     str::FromStr,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Instant,
@@ -105,8 +105,14 @@ struct CaptureInner {
 pub struct Capture {
     path: PathBuf,
     inner: Mutex<CaptureInner>,
-    busy: AtomicBool,
+    busy: Arc<AtomicBool>,
     shortcut_available: AtomicBool,
+}
+struct BusyGuard(Arc<AtomicBool>);
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 fn parsed(configuration: &CaptureConfiguration) -> Result<Shortcut> {
     if configuration.shortcut.len() > 100 {
@@ -171,7 +177,7 @@ impl Capture {
                 error,
                 pending: None,
             }),
-            busy: AtomicBool::new(false),
+            busy: Arc::new(AtomicBool::new(false)),
             shortcut_available: AtomicBool::new(false),
         })
     }
@@ -480,17 +486,16 @@ pub fn capture_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut, event: Shor
     if capture.busy.swap(true, Ordering::AcqRel) {
         return;
     }
+    let busy = BusyGuard(capture.busy.clone());
     // Bind to the library active at key release, before queuing any blocking work.
     let collection = app.state::<Collection>();
     let (scope, epoch) = match collection.0.lock() {
         Ok(inner) if inner.check(&inner.scope).is_ok() => (inner.scope.clone(), inner.epoch),
-        _ => {
-            capture.busy.store(false, Ordering::Release);
-            return;
-        }
+        _ => return,
     };
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
         let capture = app.state::<Capture>();
         let collection = app.state::<Collection>();
         let id = uuid::Uuid::new_v4().to_string();
@@ -550,7 +555,6 @@ pub fn capture_shortcut(app: &tauri::AppHandle, shortcut: &Shortcut, event: Shor
                 let _ = window.emit("repeaty-capture", CaptureEvent { id, scope, error });
             }
         }
-        capture.busy.store(false, Ordering::Release);
     });
 }
 
@@ -625,6 +629,17 @@ mod tests {
             "private"
         );
     }
+    #[test]
+    fn busy_guard_resets_shortcut_flag_even_after_panic() {
+        let flag = Arc::new(AtomicBool::new(true));
+        let panic_flag = flag.clone();
+        let caught = std::panic::catch_unwind(move || {
+            let _guard = BusyGuard(panic_flag);
+            panic!("simulated capture panic");
+        });
+        assert!(caught.is_err());
+        assert!(!flag.load(Ordering::Acquire));
+    }
 }
 #[tauri::command]
 pub fn collection_capture_status(
@@ -673,32 +688,37 @@ pub async fn collection_capture_clipboard(
     Ok(payload)
 }
 #[tauri::command]
-pub fn collection_capture_take(
+pub async fn collection_capture_take(
     window: tauri::WebviewWindow,
-    state: State<'_, Capture>,
-    collection: State<'_, Collection>,
+    app: tauri::AppHandle,
     expected_scope: String,
     id: String,
 ) -> Result<CapturePayload> {
     crate::main_window(&window)?;
-    let epoch = collection
-        .0
-        .lock()
-        .map_err(|_| "capture-unavailable")?
-        .check(&expected_scope)?;
-    let mut inner = state.inner.lock().map_err(|_| "capture-unavailable")?;
-    if inner.pending.as_ref().is_some_and(|p| {
-        p.created.elapsed().as_secs() > 60 || p.epoch != epoch || p.scope != expected_scope
-    }) {
-        inner.pending = None;
-    }
-    let pending = inner.pending.as_ref().ok_or("capture-expired")?;
-    if pending.id != id
-        || pending.scope != expected_scope
-        || pending.epoch != epoch
-        || pending.created.elapsed().as_secs() > 60
-    {
-        return Err("capture-expired".into());
-    }
-    Ok(inner.pending.take().ok_or("capture-expired")?.payload)
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Capture>();
+        let collection = app.state::<Collection>();
+        let epoch = collection
+            .0
+            .lock()
+            .map_err(|_| "capture-unavailable")?
+            .check(&expected_scope)?;
+        let mut inner = state.inner.lock().map_err(|_| "capture-unavailable")?;
+        if inner.pending.as_ref().is_some_and(|p| {
+            p.created.elapsed().as_secs() > 60 || p.epoch != epoch || p.scope != expected_scope
+        }) {
+            inner.pending = None;
+        }
+        let pending = inner.pending.as_ref().ok_or("capture-expired")?;
+        if pending.id != id
+            || pending.scope != expected_scope
+            || pending.epoch != epoch
+            || pending.created.elapsed().as_secs() > 60
+        {
+            return Err("capture-expired".into());
+        }
+        Ok(inner.pending.take().ok_or("capture-expired")?.payload)
+    })
+    .await
+    .map_err(|_| "capture-unavailable".to_owned())?
 }

@@ -156,3 +156,33 @@ it('renders complete English translations without leftover Chinese characters', 
   expect(host.textContent).toContain('Test proxy connection')
   expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/)
 })
+
+it('only hints saved-password reuse while proxy URL and username still match saved values', async () => {
+  vi.mocked(service.proxyStatus).mockResolvedValue({
+    configuration: {
+      mode: 'custom',
+      url: 'http://127.0.0.1:7890',
+      username: 'alice',
+      hasPassword: true,
+      noProxy: 'localhost',
+    },
+    detectedEnvProxy: null,
+    configurationError: false,
+  })
+  const host = await mount()
+  expect(host.textContent).toContain('清除已保存的代理密码')
+  const urlInput = host.querySelector<HTMLInputElement>('#proxy-url')!
+  urlInput.value = 'http://127.0.0.1:8888'
+  urlInput.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(host.textContent).not.toContain('清除已保存的代理密码')
+  urlInput.value = 'http://127.0.0.1:7890'
+  urlInput.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(host.textContent).toContain('清除已保存的代理密码')
+  const userInput = host.querySelector<HTMLInputElement>('#proxy-username')!
+  userInput.value = 'bob'
+  userInput.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(host.textContent).not.toContain('清除已保存的代理密码')
+})
