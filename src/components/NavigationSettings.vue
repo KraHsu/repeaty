@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import { ArrowUp, ArrowDown } from '@lucide/vue'
 import { useApplication } from '../app/context'
+import { buildNavigationDescriptors } from '../app/navigation-items'
 import { useOptionalNotifications } from '../notifications'
 import { t } from '../i18n'
 import {
@@ -20,27 +21,13 @@ watch(navigationError, (value) => {
     notifications.notify(value, 'warning', 'system', { title: '导航设置提醒', skipLog: true })
   }
 })
-const { pluginPages } = useApplication()
+const { library, pluginPages } = useApplication()
 const items = computed(() =>
-  orderedNavigation([
-    ...[
-      ['overview', '学习概览'],
-      ['cards', '全部卡片'],
-      ['sources', '学习材料'],
-      ['history', '练习历史'],
-      ['workspace', '工作目录'],
-      ['data', '数据与备份'],
-    ].map(([id, label]) => ({ id: id!, label: label! })),
-    ...pluginPages.value.map((entry) => ({
-      id: `plugin:${entry.pluginId}/${entry.contribution.id}`,
-      label: entry.contribution.title,
-    })),
-    ...[
-      ['plugins', '插件'],
-      ['settings', '设置'],
-      ['help', '帮助'],
-    ].map(([id, label]) => ({ id: id!, label: label! })),
-  ]),
+  orderedNavigation(
+    buildNavigationDescriptors(pluginPages.value, {
+      hasPractices: library.value.practices.length > 0,
+    }),
+  ),
 )
 const icons = computed(() =>
   navigationIcons.map((value, index) => ({
@@ -124,7 +111,7 @@ function hide(id: string, visible: boolean) {
           type="switch"
           :label="t(item.label)"
           :model-value="!navigationPreferences.hidden.includes(item.id)"
-          :disabled="item.id === 'settings' || item.id === 'help'"
+          :disabled="item.pinned"
           @update:model-value="hide(item.id, !!$event)"
         />
         <SettingField
