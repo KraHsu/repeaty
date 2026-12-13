@@ -1,4 +1,16 @@
 import { openDB } from 'idb'
+export interface BrowserSyncValueBridge {
+  readSyncValue<T = unknown>(namespace: string, id: string): Promise<T | undefined>
+  writeSyncValue(namespace: string, id: string, value: unknown | null): Promise<void>
+}
+const syncBridges = new Map<string, BrowserSyncValueBridge>()
+export function registerBrowserSyncValues(
+  scope: string,
+  bridge: BrowserSyncValueBridge | undefined,
+) {
+  if (bridge) syncBridges.set(scope, bridge)
+  else syncBridges.delete(scope)
+}
 export async function currentPluginWorkspace(): Promise<{ id: string }> {
   throw new Error('此插件能力需要桌面客户端。')
 }
@@ -26,6 +38,11 @@ async function database() {
   })
 }
 export async function readPluginData(plugin: string, id: string, scope: string): Promise<unknown> {
+  const bridge = syncBridges.get(scope)
+  if (bridge) {
+    const synced = await bridge.readSyncValue(`plugin:${plugin}`, id)
+    if (synced !== undefined) return synced
+  }
   const db = await database()
   try {
     return await db.get('values', JSON.stringify([scope, plugin, id]))
@@ -39,6 +56,11 @@ export async function writePluginData(
   value: unknown,
   scope: string,
 ): Promise<void> {
+  const bridge = syncBridges.get(scope)
+  if (bridge) {
+    await bridge.writeSyncValue(`plugin:${plugin}`, id, value ?? null)
+    return
+  }
   const db = await database()
   try {
     const key = JSON.stringify([scope, plugin, id])

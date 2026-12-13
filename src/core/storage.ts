@@ -1703,6 +1703,16 @@ export function createRepository(
       const record = await (await getDatabase()).get('syncValues', [namespace, id])
       return record?.value as T | undefined
     },
+    async listSyncValues(namespace: string): Promise<Record<string, unknown>> {
+      const rows = await (
+        await getDatabase()
+      ).getAll('syncValues', IDBKeyRange.bound([namespace, ''], [namespace, '\uffff']))
+      const result: Record<string, unknown> = {}
+      for (const row of rows) {
+        if (row.namespace === namespace) result[row.id] = row.value
+      }
+      return result
+    },
     async writeSyncValue(namespace: string, id: string, value: unknown | null): Promise<void> {
       validateSyncValueKey(namespace, id)
       const after = value === undefined || value === null ? null : toSyncJson(value)
@@ -1979,11 +1989,12 @@ export function createRepository(
             return { complete: false, received: chunks, chunkSize: CHUNK_SIZE }
           }
           // Full local object inventory
+          const includeStaged = payload.includeStaged === true
           const mediaRows = await db.getAll('media')
           const retiredNotes = await db.getAll('retiredNotes')
           const standaloneRetiredMedia = await db.getAll('retiredMedia')
-          const stagedMedia = await db.getAll('syncMediaBlobs')
-          const stagedDocs = await db.getAll('syncDocuments')
+          const stagedMedia = includeStaged ? await db.getAll('syncMediaBlobs') : []
+          const stagedDocs = includeStaged ? await db.getAll('syncDocuments') : []
           const objects = new Map<string, SyncObjectMeta>()
 
           const mediaMetas = new Map<string, Library['media'][number]>()

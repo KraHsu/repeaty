@@ -5,3 +5,7 @@ mod device_sync;
 #[allow(dead_code)]
 #[path = "../src/proxy.rs"]
 mod proxy;
+#[cfg(windows)]
+#[allow(dead_code)]
+#[path = "../src/windows_permissions.rs"]
+mod windows_permissions;

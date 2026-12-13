@@ -7,21 +7,6 @@ use std::{
     path::Path,
 };
 
-#[cfg(windows)]
-mod windows_permissions;
-
-#[cfg(windows)]
-pub(crate) fn restrict_owner_only(path: &Path) -> std::io::Result<()> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::WRITE_DAC};
-    let handle = OpenOptions::new()
-        .read(true)
-        .custom_flags(0x00200000)
-        .access_mode(GENERIC_READ | WRITE_DAC)
-        .open(path)?;
-    windows_permissions::restrict(&handle)
-}
-
 #[derive(Clone)]
 pub(super) struct Identity {
     pub id: String,
@@ -98,7 +83,7 @@ fn protect(file: &File) -> Result<()> {
         {
             return Err(disk(()));
         }
-        windows_permissions::restrict(file).map_err(disk)?;
+        crate::windows_permissions::restrict_file(file).map_err(disk)?;
     }
     Ok(())
 }
@@ -130,18 +115,7 @@ impl Store {
         }
         #[cfg(windows)]
         {
-            use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-            use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::WRITE_DAC};
-            if metadata.file_attributes() & 0x400 != 0 {
-                return Err(disk(()));
-            }
-            let handle = OpenOptions::new()
-                .read(true)
-                .custom_flags(0x02000000 | 0x00200000)
-                .access_mode(GENERIC_READ | WRITE_DAC)
-                .open(&directory)
-                .map_err(disk)?;
-            windows_permissions::restrict(&handle).map_err(disk)?;
+            crate::windows_permissions::restrict_directory(&directory).map_err(disk)?;
         }
         let path = directory.join("device-sync.sqlite3");
         let mut options = OpenOptions::new();

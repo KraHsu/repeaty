@@ -15,10 +15,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(windows)]
-#[path = "windows_permissions.rs"]
-mod windows_permissions;
-
 pub type Result<T> = std::result::Result<T, String>;
 
 const MAX_CONFIG_BYTES: u64 = 16 * 1024;
@@ -389,7 +385,7 @@ fn load_config(path: &Path) -> std::result::Result<StoredProxyConfig, ()> {
 fn save_config(path: &Path, config: &StoredProxyConfig) -> Result<()> {
     let parent = path.parent().ok_or("desktop-proxy-save-failed")?;
     #[cfg(windows)]
-    let mut temporary = windows_permissions::create_restricted_temp(parent)
+    let mut temporary = crate::windows_permissions::create_restricted_temp(parent)
         .map_err(|_| "desktop-proxy-save-failed")?;
     #[cfg(not(windows))]
     let mut temporary = {

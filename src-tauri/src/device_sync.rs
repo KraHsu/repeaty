@@ -12,8 +12,6 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 pub(crate) use identity::RelayGroup;
-#[cfg(windows)]
-pub(crate) use identity::restrict_owner_only;
 use identity::{Identity, Store};
 use relay::{
     EncryptedChunkPayload, EncryptedEventEnvelope, InitObjectRequest, PROTOCOL_VERSION, RelayClient,

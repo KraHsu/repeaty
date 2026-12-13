@@ -4,6 +4,7 @@
  * using Web Crypto, IndexedDB sync storage, and fetch.
  */
 import { computed } from 'vue'
+import { restorePluginPreferences } from '../plugins/preferences'
 import {
   createSyncController,
   emptySyncUiState,
@@ -704,5 +705,18 @@ export async function createBrowserDeviceSync(
   return createSyncController({
     ...options,
     request,
+    async afterApply() {
+      if (!options.current()) return
+      if (typeof localStorage !== 'undefined' && repository?.listSyncValues) {
+        const values = await repository.listSyncValues('settings')
+        for (const [key, value] of Object.entries(values)) {
+          if (key.startsWith('plugin:') && typeof value === 'string') {
+            localStorage.setItem(key, value)
+          }
+        }
+        restorePluginPreferences()
+      }
+      await options.afterApply?.()
+    },
   })
 }

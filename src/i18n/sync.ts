@@ -227,4 +227,9 @@ export const syncMessages = {
     'Sync updates were applied, but plugin settings could not be refreshed. Reopen the library.',
   '正在提交合入，已提交的学习内容会保留。':
     'Applying updates. Study content that has been committed will be kept.',
+  学习库结构: 'Library structure',
+  关联记录存在冲突: 'Related records conflict',
+  查看详情: 'View details',
+  结构冲突详情: 'Structural conflict details',
+  重置冲突选择: 'Reset conflict choices',
 } as const
