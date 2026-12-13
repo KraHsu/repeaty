@@ -188,7 +188,7 @@ export function createReadingCommands(context: LibraryContext) {
     },
     async saveSource(input: SourceInput, expectedScope: string) {
       if (!expectedScope || expectedScope !== context.scope.value)
-        throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+        throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
       const { source, asset } = prepareSource(input)
       return context.commit((current) => addSource(current, source, asset), {
         assets: [asset],
@@ -242,7 +242,7 @@ export function createReadingCommands(context: LibraryContext) {
     },
     deleteSource(id: string, expectedScope: string) {
       if (!expectedScope || expectedScope !== context.scope.value)
-        return Promise.reject(new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')))
+        return Promise.reject(new LocalizedError(msg('学习库内容已变化，请重新载入。')))
       return context.commit((current) => removeSource(current, id), {
         reason: '删除材料前',
         undoLabel: '删除材料',

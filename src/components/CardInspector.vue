@@ -9,6 +9,8 @@ import { noteTypes, type CardView, type Library } from '../core/model'
 import { canResetCard } from '../core/scheduler'
 import { cardStatus } from '../core/search'
 import { studySettings } from '../core/study-settings'
+import { usePlugins } from '../plugins'
+import { usePluginManager } from '../plugins/manager'
 
 const props = defineProps<{
   card: CardView | null
@@ -38,12 +40,24 @@ const deckName = computed(() =>
     : '',
 )
 
+const { installedPlugins } = usePlugins()
+const { pluginPackages } = usePluginManager()
+
+function pluginLabel(id?: string): string {
+  if (!id) return t('插件')
+  const installed = installedPlugins.find(({ plugin }) => plugin.id === id)
+  if (installed?.plugin.label) return t(installed.plugin.label)
+  const pkg = pluginPackages.find((entry) => entry.id === id)
+  if (pkg?.bundle?.manifest.name) return pkg.bundle.manifest.name
+  return id
+}
+
 const typeLabel = computed(() => {
   const card = props.card
   if (!card) return ''
   if (card.type === 'cloze') return t('挖空 {number}', { number: Number(card.variant.slice(6)) })
   if (card.type === 'plugin') {
-    return card.plugin?.id === 'leetcode' ? 'LeetCode' : (card.plugin?.id ?? t('插件'))
+    return pluginLabel(card.plugin?.id)
   }
   const base = t(noteTypes[card.type])
   if (card.type === 'reversed') {

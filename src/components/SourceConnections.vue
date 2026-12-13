@@ -4,7 +4,7 @@ import { AlertTriangle, Check, FolderOpen, Link, Plus, RefreshCw, Unplug, X } fr
 import type { useSourceConnections } from '../app/useSourceConnections'
 import type { SourceConnection, SourceCandidate } from '../core/collection-data'
 import type { Source } from '../core/source-data'
-import type { CollectionHostApi } from '@repeaty/plugin-api'
+import type { CollectionHostApi } from '../application/collection-host'
 import { t, locale } from '../i18n'
 import { UiButton, UiInput, UiSelect, UiNotice } from './ui'
 import AppModal from './AppModal.vue'

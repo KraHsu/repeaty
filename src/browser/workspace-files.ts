@@ -1,4 +1,5 @@
 import { WorkspaceReadError } from './errors'
+import { sha256Hex } from '../core/hash'
 
 // Deliberately exposes no write, create, rename, or remove API.
 export interface ReadFileHandle {
@@ -25,10 +26,7 @@ const journals = [databasePath + '-wal', databasePath + '-journal']
 const acceptedPath =
   /^(?:workspace\.json|\.repeaty\/state\.sqlite3(?:-wal|-journal)?|\.repeaty\/objects\/[a-f0-9]{64}|\.repeaty\/media\/[a-f0-9]{64}\.[a-z0-9]+)$/
 
-export async function digest(bytes: Uint8Array) {
-  const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes).buffer)
-  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')
-}
+export const digest = sha256Hex
 async function optionalFile(directory: ReadDirectoryHandle, name: string) {
   try {
     return await (await directory.getFileHandle(name)).getFile()

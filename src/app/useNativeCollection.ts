@@ -1,6 +1,6 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { ComputedRef } from 'vue'
-import type { CollectionHostApi } from '@repeaty/plugin-api'
+import type { CollectionHostApi } from '../application/collection-host'
 import type { useLibrary } from '../composables/useLibrary'
 import type { CapturePayload } from '../desktop/collection'
 import { inspectCollectionPath } from '../core/collection-input'

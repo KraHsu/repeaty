@@ -7,6 +7,7 @@ import type {
 import type { Library, Review } from './model'
 import { studyDay } from './study-day'
 import { effectiveFsrsWeights, studySettings, type StudySettings } from './study-settings'
+import { sha256Hex } from './hash'
 
 const DAY_MS = 86_400_000
 function calendarDays(day: string) {
@@ -102,12 +103,9 @@ function select(library: Library, deckId?: string, signal?: AbortSignal) {
 
 async function fingerprint(value: unknown, signal?: AbortSignal) {
   abort(signal)
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(JSON.stringify(value)),
-  )
+  const hex = await sha256Hex(new TextEncoder().encode(JSON.stringify(value)))
   abort(signal)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return hex
 }
 
 /** Same projection as snapshots, without count thresholds or statistics revisions. */

@@ -20,9 +20,10 @@ import {
 } from './material-organization'
 import { editNotes } from './batch'
 import { operationFor } from './operations'
-import { noteLifecycle, type RetiredNote } from '../desktop/retirement'
+import { noteLifecycle, type RetiredNote } from './retirement'
 import { canonicalAutomationValue, type AutomationIds } from './automation-data'
 import { materialCollectionSchema } from './collection-data'
+import { sha256Hex } from './hash'
 export type { AutomationIds, AutomationReceipt, AutomationResult } from './automation-data'
 
 const id = z.string().min(1).max(150)
@@ -270,10 +271,7 @@ export function canonicalAutomationRequest(input: unknown): string {
   return canonicalAutomationValue(parseAutomationRequest(input))
 }
 export async function automationFingerprint(input: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(canonicalAutomationRequest(input))
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-    .map((value) => value.toString(16).padStart(2, '0'))
-    .join('')
+  return sha256Hex(new TextEncoder().encode(canonicalAutomationRequest(input)))
 }
 export const emptyAutomationIds = (): AutomationIds => ({
   sources: [],

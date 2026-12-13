@@ -113,7 +113,7 @@ describe('asynchronous portable restore preflight', () => {
     })
     await expect(
       env.commands.importAnki(plan, selection, base.decks[0]!.id, 'first-library'),
-    ).rejects.toThrow('登录账户已变更')
+    ).rejects.toThrow('学习库内容已变化')
     expect(env.commit).not.toHaveBeenCalled()
   })
 })

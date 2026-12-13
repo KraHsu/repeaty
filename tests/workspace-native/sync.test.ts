@@ -12,7 +12,7 @@ import { fixture, now } from '../../src/core/test-fixtures'
 import { reviewCard, undoReview } from '../../src/core/scheduler'
 import { removeNotes, saveNote, type Library } from '../../src/core/model'
 import { addSource, prepareSource } from '../../src/core/sources'
-import { noteLifecycle } from '../../src/desktop/retirement'
+import { noteLifecycle } from '../../src/core/retirement'
 import { planSync, type SyncChoice, type SyncPlan } from '../../src/sync/merge'
 import { libraryFromSnapshot, snapshotToRetired } from '../../src/sync/projection'
 import {

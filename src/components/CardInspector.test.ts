@@ -5,6 +5,7 @@ import CardInspector from './CardInspector.vue'
 import { cardViews } from '../core/model'
 import { fixture, now } from '../core/test-fixtures'
 import { setLocale } from '../i18n'
+import { createPluginManager, providePluginManager } from '../plugins/manager'
 
 let app: App | undefined
 
@@ -86,4 +87,52 @@ it('shows an empty placeholder when no card is selected', () => {
     hasHistory: false,
   })
   expect(host.textContent).toContain('选择左侧卡片查看正面、答案与 FSRS 调度详情。')
+})
+
+it('resolves plugin card labels from plugin registry metadata with plugin id fallback', () => {
+  const manager = createPluginManager()
+  manager.pluginRuntime.installations.push({
+    plugin: {
+      id: 'sample-quiz',
+      kind: 'frontend',
+      label: 'Sample Quiz',
+      version: 1,
+      showQuestion: { template: '<div />' },
+      showAnswer: { template: '<div />' },
+    },
+  })
+  const library = fixture()
+  const note = library.notes[0]!
+  note.type = 'plugin'
+  note.plugin = { id: 'sample-quiz', version: 1, data: {} }
+  const registeredView = cardViews(library)[0]!
+  const host = document.createElement('div')
+  document.body.append(host)
+  app = createApp({
+    setup() {
+      providePluginManager(manager)
+      return () =>
+        h(CardInspector, {
+          card: registeredView,
+          library,
+          now,
+          busy: false,
+          hasHistory: false,
+        })
+    },
+  })
+  app.mount(host)
+  expect(host.textContent).toContain('Sample Quiz')
+  app.unmount()
+
+  note.plugin = { id: 'uninstalled-plugin', version: 1, data: {} }
+  const fallbackView = cardViews(library)[0]!
+  const host2 = mountInspector({
+    card: fallbackView,
+    library,
+    now,
+    busy: false,
+    hasHistory: false,
+  })
+  expect(host2.textContent).toContain('uninstalled-plugin')
 })

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { retiredNoteSchema, type RetiredNote } from '../desktop/retirement'
+import { retiredNoteSchema, type RetiredNote } from './retirement'
 import { hasAttemptBody } from './practice-data'
 import { mediaTypes, type Library, type Media, type Note } from './model'
 import type { PluginData } from '../plugins/data'

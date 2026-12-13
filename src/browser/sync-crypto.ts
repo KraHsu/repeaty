@@ -3,6 +3,10 @@
  * Mirrors `src-tauri/src/device_sync/crypto.rs` byte-for-byte.
  */
 
+import { bytesToHex, sha256Bytes, sha256Hex } from '../core/hash'
+
+export { bytesToHex, sha256Bytes, sha256Hex }
+
 const textEncoder = new TextEncoder()
 
 export const PROTOCOL_VERSION = 2
@@ -20,14 +24,6 @@ export function generateDeviceId(): string {
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   return bytesToHex(bytes)
-}
-
-export function bytesToHex(bytes: Uint8Array): string {
-  let out = ''
-  for (let i = 0; i < bytes.length; i++) {
-    out += bytes[i]!.toString(16).padStart(2, '0')
-  }
-  return out
 }
 
 export function encodeBase64(bytes: Uint8Array): string {
@@ -87,15 +83,6 @@ function toArrayBufferView(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength))
   copy.set(bytes)
   return copy
-}
-
-export async function sha256Bytes(bytes: Uint8Array): Promise<Uint8Array> {
-  const digest = await crypto.subtle.digest('SHA-256', toArrayBufferView(bytes))
-  return new Uint8Array(digest)
-}
-
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return bytesToHex(await sha256Bytes(bytes))
 }
 
 export async function deriveAuthToken(groupKey: Uint8Array, groupId: string): Promise<string> {

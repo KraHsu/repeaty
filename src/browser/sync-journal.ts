@@ -2,7 +2,7 @@
  * Pure sync journal helpers shared by the IndexedDB repository and browser sync adapter.
  * Mirrors `crates/workspace-store/src/sync.rs` and `sync_objects.rs`.
  */
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from '../core/retirement'
 import {
   canonicalSyncValue,
   parseSyncClock,

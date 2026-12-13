@@ -33,7 +33,7 @@ export interface LibraryState {
 }
 export interface CommitOptions {
   sync?: import('../sync/commit').SyncCommit
-  retired?: import('../desktop/retirement').RetiredNote[]
+  retired?: import('../core/retirement').RetiredNote[]
   assets?: MediaUpload[]
   reason?: string
   consumeCardDraft?: string

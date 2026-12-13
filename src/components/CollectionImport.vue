@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Check, Clipboard, FilePlus, FolderOpen, Upload, X } from '@lucide/vue'
-import type { CollectionHostApi, CollectionImportPlan } from '@repeaty/plugin-api'
+import type { CollectionHostApi, CollectionImportPlan } from '../application/collection-host'
 import {
   collectDataTransfer,
   collectSelectedFiles,

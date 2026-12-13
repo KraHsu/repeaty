@@ -1,11 +1,11 @@
 import type { Note } from './model'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from './retirement'
 import {
   readWorkspaceMarkdown,
   rewriteWorkspaceDocument,
   type JsonObject,
 } from '../workspace/markdown'
-import { sha256 } from '../workspace/hash'
+import { sha256Hex } from './hash'
 
 const extensions: Record<string, string> = {
   'image/png': 'png',
@@ -37,7 +37,7 @@ export async function prepareRetiredDocument(
     parsed.document.identity.kind !== 'note'
   )
     throw new Error('invalid-retired-document')
-  if ((await sha256(new TextEncoder().encode(prior.raw))) !== prior.hash)
+  if ((await sha256Hex(new TextEncoder().encode(prior.raw))) !== prior.hash)
     throw new Error('退役笔记原文的校验和不一致。')
   const document = parsed.document
   const references = new Map(
@@ -51,7 +51,7 @@ export async function prepareRetiredDocument(
     const blob = await getMedia(id)
     const extension = blob && extensions[blob.type]
     if (!blob || !extension) throw new Error('退役笔记的附件缺失或格式不支持。')
-    const digest = await sha256(new Uint8Array(await blob.arrayBuffer()))
+    const digest = await sha256Hex(new Uint8Array(await blob.arrayBuffer()))
     return { id, path: `assets/${digest}.${extension}` }
   }
   const header = {
@@ -76,5 +76,5 @@ export async function prepareRetiredDocument(
     { repeaty: header, tags: note.tags } as unknown as JsonObject,
     { kind: 'note', front: note.front, back: note.back },
   )
-  return { ...prior, raw, hash: await sha256(new TextEncoder().encode(raw)) }
+  return { ...prior, raw, hash: await sha256Hex(new TextEncoder().encode(raw)) }
 }

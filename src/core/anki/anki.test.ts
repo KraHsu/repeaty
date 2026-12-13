@@ -4,7 +4,8 @@ import initSqlJs, { type SqlJsStatic } from 'sql.js'
 import { BlobReader, BlobWriter, ZipReader, ZipWriter } from '@zip.js/zip.js'
 import { parseAnkiPackage } from './package'
 import { convertAnkiHtml } from './html'
-import { prepareAnkiImport } from './import'
+import { compareAnkiImport } from './changes'
+import { applyAnkiImportPlan } from './import'
 import { decompressAnki } from './compression'
 import { protobuf } from './protobuf'
 import { ankiNoteId, MAX_APKG_BYTES } from './types'
@@ -40,6 +41,20 @@ async function rewrite(
   }
 }
 
+async function importNewAnkiNotes(
+  library: ReturnType<typeof fixture>,
+  data: Awaited<ReturnType<typeof parseAnkiPackage>>,
+  deckId: string,
+  at = now,
+  getMedia: (id: string) => Promise<Blob | undefined> = async () => undefined,
+) {
+  const plan = await compareAnkiImport(library, data, getMedia)
+  const ids = plan.changes
+    .filter((change) => change.status === 'new')
+    .map((change) => change.incoming.id)
+  return applyAnkiImportPlan(library, plan, { ids, confirmCardChanges: false }, deckId, at)
+}
+
 describe('Anki package import', () => {
   it.each(['legacy', 'modern'] as const)(
     'reads real Anki 26.9.3 %s exports, media, variants and reports',
@@ -69,7 +84,7 @@ describe('Anki package import', () => {
         'active-content',
         'external-media',
       ])
-      const imported = prepareAnkiImport(fixture(), data, 'deck', now)
+      const imported = await importNewAnkiNotes(fixture(), data, 'deck', now)
       librarySchema.parse(imported.library)
       expect(imported.library.notes).toHaveLength(5)
       expect(imported.library.cards).toHaveLength(7)
@@ -90,7 +105,7 @@ describe('Anki package import', () => {
 
   it('keeps existing content and progress on reimport, including after full backup restore', async () => {
     const data = await parseAnkiPackage(await file('modern'), SQL)
-    let { library, assets } = prepareAnkiImport(fixture(), data, 'deck', now)
+    let { library, assets } = await importNewAnkiNotes(fixture(), data, 'deck', now)
     library = reviewCard(
       library,
       library.cards.find((card) => card.noteId === ankiNoteId('rpt-basic'))!.id,
@@ -101,11 +116,13 @@ describe('Anki package import', () => {
     const restored = rekeyBackup(
       await parseArchive((await exportArchive(library, async (id) => blobs.get(id)))!),
     )
-    const next = prepareAnkiImport(
+    const restoredBlobs = new Map(restored.assets.map((asset) => [asset.meta.id, asset.blob]))
+    const next = await importNewAnkiNotes(
       restored.library,
       await parseAnkiPackage(await file('legacy'), SQL),
       'deck',
       now,
+      async (id) => restoredBlobs.get(id),
     )
     expect(next.library).toEqual(restored.library)
     expect(next.assets).toEqual([])
@@ -159,9 +176,21 @@ describe('Anki package import', () => {
     await expect(parseAnkiPackage({ size: MAX_APKG_BYTES + 1 } as Blob, SQL)).rejects.toThrow(
       '256 MB',
     )
-    expect(() => prepareAnkiImport(fixture(), { notes: [] } as never, 'missing')).toThrow(
-      '目标卡组不存在',
+    const sample = await parseAnkiPackage(await file('modern'), SQL)
+    const missingDeckLibrary = fixture()
+    const missingDeckPlan = await compareAnkiImport(
+      missingDeckLibrary,
+      sample,
+      async () => undefined,
     )
+    expect(() =>
+      applyAnkiImportPlan(
+        missingDeckLibrary,
+        missingDeckPlan,
+        { ids: [missingDeckPlan.changes[0]!.incoming.id], confirmCardChanges: false },
+        'missing',
+      ),
+    ).toThrow('目标卡组不存在')
   })
 })
 

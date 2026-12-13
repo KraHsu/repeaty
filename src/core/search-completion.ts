@@ -5,10 +5,18 @@ export interface SearchCompletion {
   caret: number
 }
 
+export interface SearchPluginType {
+  id: string
+  label?: string
+}
+
 export interface SearchVocabulary {
   tags: readonly string[]
   decks: readonly string[]
+  plugins?: readonly SearchPluginType[]
 }
+
+const pluginIdPattern = /^[a-z][a-z0-9-]{0,63}$/
 
 const conditions = [
   ['is:due', '已到期'],
@@ -22,7 +30,6 @@ const conditions = [
   ['type:reversed', '双向卡'],
   ['type:cloze', '挖空卡'],
   ['type:plugin', '插件题目'],
-  ['type:leetcode', 'LeetCode 题目'],
   ['due:<=0', '今天及之前到期'],
   ['due:<=7', '七天内到期（含逾期）'],
   ['due:<0', '已逾期'],
@@ -87,6 +94,15 @@ export function searchCompletions(
         yield { token: `deck:${quote(deck)}`, description: '卡组', value: deck }
     if (!fragment)
       for (const [token, description] of conditions.slice(7)) yield { token, description }
+    if (colon < 0 || key === 'type')
+      for (const plugin of vocabulary.plugins ?? []) {
+        if (!pluginIdPattern.test(plugin.id)) continue
+        yield {
+          token: `type:${plugin.id}`,
+          description: plugin.label?.trim() || '插件题目',
+          value: plugin.id,
+        }
+      }
   }
   const seen = new Set<string>()
   const result: SearchCompletion[] = []

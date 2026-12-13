@@ -13,7 +13,7 @@ import { reviewCard, undoReview } from '../../src/core/scheduler'
 import { operationFor, revertOperation, replayOperation } from '../../src/core/operations'
 import { operationHistory } from '../../src/core/operation-history'
 import { saveNote, removeNotes } from '../../src/core/model'
-import { noteLifecycle } from '../../src/desktop/retirement'
+import { noteLifecycle } from '../../src/core/retirement'
 import {
   prepareSource,
   prepareSourceExcerpt,

@@ -47,7 +47,38 @@ describe('structured search and saved filters', () => {
     expect(searchCards(library, filter('is:buried'), now)).toHaveLength(1)
     expect(searchCards(library, { ...filter(''), state: '顽固卡' }, now)).toHaveLength(1)
   })
-  it.each(['is:typo', 'lapses:>bad', 'due:>', 'tag:', '"unterminated', 'type:unknown', '-'])(
+  it('matches generic plugin IDs via type:<plugin-id> without hardcoding specific plugins', () => {
+    let library = collection()
+    library = saveNote(
+      library,
+      {
+        ...input,
+        type: 'plugin',
+        front: 'Two Sum',
+        plugin: { id: 'leetcode', version: 1, data: { slug: 'two-sum' } },
+      },
+      undefined,
+      false,
+      now,
+    )
+    library = saveNote(
+      library,
+      {
+        ...input,
+        type: 'plugin',
+        front: 'Custom Quiz',
+        plugin: { id: 'custom-quiz', version: 1, data: {} },
+      },
+      undefined,
+      false,
+      now,
+    )
+    expect(searchCards(library, filter('type:plugin'), now)).toHaveLength(2)
+    expect(searchCards(library, filter('type:leetcode'), now)).toHaveLength(1)
+    expect(searchCards(library, filter('type:custom-quiz'), now)).toHaveLength(1)
+    expect(searchCards(library, filter('type:other-plugin'), now)).toHaveLength(0)
+  })
+  it.each(['is:typo', 'lapses:>bad', 'due:>', 'tag:', '"unterminated', 'type:bad!', '-'])(
     'rejects invalid condition %s',
     (query) => {
       expect(() => searchCards(collection(), filter(query), now)).toThrow()
