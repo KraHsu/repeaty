@@ -309,6 +309,7 @@ async function open(id: string) {
   if (busy.value || scopeBusy.value) return
   const sequence = ++openSequence
   await persist()
+  if (!alive || sequence !== openSequence) return
   try {
     const result = await store.load(id)
     if (!alive || sequence !== openSequence) return
@@ -318,16 +319,19 @@ async function open(id: string) {
     scopeOpen.value = false
     error.value = ''
   } catch {
-    if (alive) error.value = errorText('storage')
+    if (alive && sequence === openSequence) error.value = errorText('storage')
   }
 }
 async function create(continued = false) {
   if (busy.value || scopeBusy.value) return
+  const sequence = ++openSequence
+  const source = continued ? current.value : undefined
   await persist()
+  if (!alive || sequence !== openSequence) return
   revoke()
   const result =
-    continued && current.value
-      ? store.continue(current.value)
+    continued && source
+      ? store.continue(source)
       : store.create(
           connections.value.find((item) => item.id === readSetting('default-profile'))?.id ??
             connections.value[0]?.id ??
@@ -447,7 +451,11 @@ onBeforeUnmount(() => {
   if (saveTimer) clearTimeout(saveTimer)
   if (current.value && !busy.value) void store.save(current.value).catch(() => {})
   controller.dispose()
-  revoke()
+  try {
+    revoke()
+  } catch {
+    authorized.value = false
+  }
 })
 </script>
 

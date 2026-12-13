@@ -39,10 +39,29 @@ const summary = (thread: Thread): ThreadSummary => ({
 })
 const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9-]{1,100}$/.test(value)
+const chunkedInfo = (value: unknown): { revision: string; parts: number } | undefined => {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('kind' in value) ||
+    value.kind !== 'chunked-message-v1'
+  )
+    return undefined
+  const candidate = value as Partial<ChunkedMessage>
+  if (
+    !validId(candidate.revision) ||
+    !Number.isSafeInteger(candidate.parts) ||
+    candidate.parts! < 1 ||
+    candidate.parts! > 64
+  )
+    return undefined
+  return { revision: candidate.revision, parts: candidate.parts! }
+}
 
 export class SessionStore {
   private queue: Promise<void> = Promise.resolve()
   private savedMessages = new Map<string, string>()
+  private chunkedRevisions = new Map<string, { revision: string; parts: number }>()
   constructor(
     private data: DataStore,
     private files?: FileStore,
@@ -101,6 +120,10 @@ export class SessionStore {
         } catch {
           throw new AssistantError('storage')
         }
+        this.chunkedRevisions.set(messageId, {
+          revision: storedMessage.revision,
+          parts: storedMessage.parts,
+        })
       } else message = storedMessage as Message | undefined
       if (!message || message.id !== messageId || typeof message.text !== 'string')
         throw new AssistantError('storage')
@@ -118,24 +141,55 @@ export class SessionStore {
         for (const message of snapshot.messages) {
           const serialized = JSON.stringify(message)
           if (this.savedMessages.get(message.id) === serialized) continue
+          const previous =
+            this.chunkedRevisions.get(message.id) ??
+            (!this.savedMessages.has(message.id)
+              ? chunkedInfo(await this.data.get(`message-${message.id}`))
+              : undefined)
           if (serialized.length > 1024 * 1024) {
             const revision = uid()
             const size = 256 * 1024
             const parts = Math.ceil(serialized.length / size)
             if (parts > 64) throw new AssistantError('storage')
-            for (let index = 0; index < parts; index++)
-              await this.data.set(
-                `message-${message.id}-${revision}-${index}`,
-                serialized.slice(index * size, (index + 1) * size),
-              )
-            // Publish only after every immutable fragment is durable. Failed writes keep the old message intact.
-            await this.data.set(`message-${message.id}`, {
-              kind: 'chunked-message-v1',
-              id: message.id,
-              revision,
-              parts,
-            } satisfies ChunkedMessage)
-          } else await this.data.set(`message-${message.id}`, message)
+            let written = 0
+            try {
+              for (let index = 0; index < parts; index++) {
+                await this.data.set(
+                  `message-${message.id}-${revision}-${index}`,
+                  serialized.slice(index * size, (index + 1) * size),
+                )
+                written = index + 1
+              }
+              // Publish only after every immutable fragment is durable. Failed writes keep the old message intact.
+              await this.data.set(`message-${message.id}`, {
+                kind: 'chunked-message-v1',
+                id: message.id,
+                revision,
+                parts,
+              } satisfies ChunkedMessage)
+            } catch (error) {
+              for (let index = 0; index < written; index++) {
+                try {
+                  await this.data.set(`message-${message.id}-${revision}-${index}`, undefined)
+                } catch {}
+              }
+              throw error
+            }
+            this.chunkedRevisions.set(message.id, { revision, parts })
+          } else {
+            await this.data.set(`message-${message.id}`, message)
+            this.chunkedRevisions.delete(message.id)
+          }
+          if (previous) {
+            for (let index = 0; index < previous.parts; index++) {
+              try {
+                await this.data.set(
+                  `message-${message.id}-${previous.revision}-${index}`,
+                  undefined,
+                )
+              } catch {}
+            }
+          }
           this.savedMessages.set(message.id, serialized)
         }
         const { messages, ...metadata } = snapshot

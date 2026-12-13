@@ -221,4 +221,35 @@ describe('training controller', () => {
       expect.any(AbortSignal),
     )
   })
+  it('lazily initializes workspaceScope in tick() and train() after starting while studying', async () => {
+    const first = setup()
+    first.value.activity = { foreground: true, studying: true, idleMs: 40_000 }
+    await first.controller.start()
+    expect(first.controller.state.value).toBeUndefined()
+    first.controller.configure(true, false)
+    first.value.activity = { foreground: true, studying: false, idleMs: 30_000 }
+    await first.controller.tick()
+    expect(first.api.trainingSnapshot).toHaveBeenCalledOnce()
+    expect(first.api.submitCandidate).toHaveBeenCalledOnce()
+    expect(first.controller.message.value).toBe('candidate')
+
+    const second = setup()
+    second.value.activity = { foreground: true, studying: true, idleMs: 40_000 }
+    await second.controller.start()
+    expect(second.controller.state.value).toBeUndefined()
+    second.value.activity = { foreground: true, studying: false, idleMs: 0 }
+    await second.controller.train()
+    expect(second.api.trainingSnapshot).toHaveBeenCalledOnce()
+    expect(second.api.submitCandidate).toHaveBeenCalledOnce()
+    expect(second.controller.message.value).toBe('candidate')
+  })
+  it('guards api.activity() inside activityChanged() against teardown errors', async () => {
+    const { controller, api, changed } = setup()
+    await controller.start()
+    api.activity = () => {
+      throw new Error('stale-workspace-session')
+    }
+    expect(() => changed()).not.toThrow()
+    expect((controller.error.value as Error).message).toBe('stale-workspace-session')
+  })
 })
