@@ -12,6 +12,7 @@ import {
   UiProgress,
   UiStatus,
 } from '../components/ui'
+import { useOptionalApplication } from '../app/context'
 import { useOptionalShellBridge } from '../app/shell-bridge'
 import { desktopEdition } from '../edition'
 import { t } from '../i18n'
@@ -31,8 +32,14 @@ import {
 import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncDeviceInfo } from './ui'
 
 const controller = inject(syncUiKey, undefined)
+const app = useOptionalApplication()
 const shellBridge = useOptionalShellBridge()
 const logs = useOptionalLogs()
+
+const deckNames = computed(
+  () => new Map((app?.library.value.decks ?? []).map((deck) => [deck.id, deck.name])),
+)
+const libraryMedia = computed(() => app?.library.value.media ?? [])
 
 const state = computed(() => controller?.state.value)
 const pendingAction = shallowRef<SyncAction['type'] | null>(null)
@@ -857,6 +864,9 @@ function handleInviteClose() {
         :state="state"
         :busy="busy"
         :unavailable="unavailable"
+        :deck-names="deckNames"
+        :media="libraryMedia"
+        :get-media="app?.workspace.getMedia"
         :run-action="run"
         @close="conflictModalOpen = false"
       />

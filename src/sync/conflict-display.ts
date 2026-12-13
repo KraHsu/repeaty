@@ -34,6 +34,7 @@ export interface ScheduleSummary {
 export interface RecordFieldSummary {
   label: string
   value: string
+  markdown?: boolean
 }
 
 export interface ConflictGroup {
@@ -591,7 +592,8 @@ export function summarizeRecordFields(
       if (cleaned) {
         rows.push({
           label: fieldLabel(key),
-          value: cleaned.length > 240 ? `${cleaned.slice(0, 240)}…` : cleaned,
+          value: cleaned,
+          markdown: MARKDOWN_FIELDS.has(key) && record.format !== 'plain',
         })
       }
     }

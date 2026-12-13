@@ -1726,4 +1726,8 @@ export const en = {
   '允许后，插件可以向此网站发送请求，并使用为此网站保存的设备凭据。授权仅在当前学习库、本次插件启用期间有效。':
     'The plugin can send requests to this website and use device credentials saved for it. Access lasts only for this library and this plugin activation.',
   允许连接: 'Allow connection',
+  卡片预览: 'Card preview',
+  材料预览: 'Material preview',
+  预览方式: 'Preview mode',
+  渲染预览: 'Rendered preview',
 } as const

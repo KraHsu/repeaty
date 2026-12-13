@@ -1614,3 +1614,51 @@ it('never auto-applies when conflicts exist or when autoApply toggle is OFF, and
   expect(manual.controller.state.value.preview).toEqual({ changes: 1, events: 1 })
   expect(manual.controller.state.value.message).toBe('收到 1 项更新')
 })
+
+it('populates full card and note preview contexts on schedule and content conflicts', async () => {
+  const base = fixture({ format: 'markdown' })
+  const note = base.notes[0]!
+  const card = base.cards[0]!
+  const deck = base.decks[0]!
+  const longBack = `详细推导：${'矩阵指数计算。'.repeat(40)}末尾验证`
+  const richNote = { ...note, front: '传递函数 $G(s)$ 是什么？', back: longBack }
+  const richBase = { ...base, notes: [richNote] }
+
+  const localReviewed = reviewCard(richBase, card.id, 3, now)
+  const remoteReviewed = reviewCard(richBase, card.id, 4, new Date(now.getTime() + 60_000))
+  const remoteScheduleEvent: SyncEvent = {
+    protocol: 1,
+    groupId: group,
+    deviceId: 'other',
+    id: 'other:1',
+    sequence: 1,
+    clock: { other: 0 },
+    changes: JSON.parse(
+      JSON.stringify([
+        { store: 'cards', id: card.id, before: card, after: remoteReviewed.cards[0]! },
+        {
+          store: 'reviews',
+          id: remoteReviewed.reviews[0]!.id,
+          before: null,
+          after: remoteReviewed.reviews[0]!,
+        },
+      ]),
+    ),
+  }
+
+  const test = harness([remoteScheduleEvent])
+  test.setSnapshot(snapshotFromLibrary(localReviewed))
+  await test.controller.run({ type: 'preview' })
+
+  const scheduleConflict = test.controller.state.value.conflicts.find(
+    (entry) => entry.kind === 'schedule',
+  )
+  expect(scheduleConflict).toBeDefined()
+  expect(scheduleConflict?.contextPreview).toMatchObject({
+    kind: 'card',
+    front: '传递函数 $G(s)$ 是什么？',
+    back: longBack,
+    format: 'markdown',
+    deckName: deck.name,
+  })
+})
