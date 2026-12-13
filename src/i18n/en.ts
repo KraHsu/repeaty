@@ -1741,4 +1741,8 @@ export const en = {
   '删除卡组 {p0}': 'Delete deck {p0}',
   '拖拽卡组或使用上下按钮调整顺序，修改会自动保存并支持撤销。':
     'Drag decks or use the up/down buttons to reorder. Changes save automatically and support undo.',
+  '加入前清空本机未修改的默认入门卡组（推荐）':
+    'Clear untouched local starter deck before joining (recommended)',
+  '检测到当前学习库仅含未学习的默认入门卡组。清空后再加入，可避免与已有设备的入门卡组重复。':
+    'This library only contains the unmodified starter deck. Clearing it before joining avoids duplicating the starter deck across devices.',
 } as const

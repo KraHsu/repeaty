@@ -1662,3 +1662,34 @@ it('populates full card and note preview contexts on schedule and content confli
     deckName: deck.name,
   })
 })
+
+it('forwards clearPristineStarter on join and invokes afterJoin reload hook', async () => {
+  const afterJoin = vi.fn(async () => {})
+  const test = harness([])
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'join') return test.transport
+    return original(method, payload)
+  })
+  const invite = JSON.stringify({
+    version: 2,
+    groupId: group,
+    groupKey: 'k'.repeat(44),
+    relayUrl: 'https://relay.example.com',
+  })
+  const controller = createSyncController({
+    scope: 'local:test-join-clear',
+    current: () => true,
+    blockedReason: () => null,
+    request: test.request,
+    apply: test.apply,
+    afterJoin,
+  })
+  await controller.run({ type: 'join', invite, clearPristineStarter: true })
+  expect(test.request).toHaveBeenCalledWith(
+    'join',
+    expect.objectContaining({ clearPristineStarter: true }),
+  )
+  expect(afterJoin).toHaveBeenCalledOnce()
+  await controller.dispose()
+})

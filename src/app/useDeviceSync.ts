@@ -102,6 +102,7 @@ export function useDeviceSync(
             apply: (expectedScope, revision, library, options) =>
               workspace.applyDeviceSync(expectedScope, revision, library, options),
             afterApply,
+            afterJoin: () => workspace.reloadFromStorage?.(scope) ?? Promise.resolve(),
           })
           if (!current()) {
             await controller.dispose()

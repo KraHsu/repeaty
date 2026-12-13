@@ -12,6 +12,7 @@ import {
   UiProgress,
   UiStatus,
 } from '../components/ui'
+import { isPristineStarterLibrary } from '../core/starter/detect'
 import { useOptionalApplication } from '../app/context'
 import { useOptionalShellBridge } from '../app/shell-bridge'
 import { desktopEdition } from '../edition'
@@ -40,6 +41,9 @@ const deckNames = computed(
   () => new Map((app?.library.value.decks ?? []).map((deck) => [deck.id, deck.name])),
 )
 const libraryMedia = computed(() => app?.library.value.media ?? [])
+const pristineStarter = computed(() =>
+  Boolean(app?.library.value && isPristineStarterLibrary(app.library.value)),
+)
 
 const state = computed(() => controller?.state.value)
 const pendingAction = shallowRef<SyncAction['type'] | null>(null)
@@ -335,11 +339,18 @@ async function run(action: SyncAction): Promise<boolean> {
   }
 }
 
-async function joinAndSync(invite: string): Promise<boolean> {
+async function joinAndSync(
+  invite: string,
+  options?: { clearPristineStarter?: boolean },
+): Promise<boolean> {
   const current = generation
   wizardJoining.value = true
   try {
-    const joined = await run({ type: 'join', invite })
+    const joined = await run({
+      type: 'join',
+      invite,
+      ...(options?.clearPristineStarter ? { clearPristineStarter: true } : {}),
+    })
     if (!joined || !alive || current !== generation) return false
     await run({ type: 'exchange' })
     return true
@@ -484,6 +495,7 @@ function handleInviteClose() {
         :busy="busy"
         :unavailable="unavailable"
         :show-step3="wizardStep3"
+        :pristine-starter="pristineStarter"
         :run-action="run"
         :join-and-sync="joinAndSync"
         @started="handleWizardStarted"

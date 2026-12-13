@@ -686,6 +686,21 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
           { ...options, undoBarrier: true, reason: '设备同步' },
         )
       },
+      async reloadFromStorage(expectedScope: string) {
+        await withExclusive(
+          async () => {
+            if (!ready.value || expectedScope !== scope.value) return
+            const target = repository
+            const fresh = await target.load()
+            if (target !== repository || expectedScope !== scope.value) return
+            library.value = fresh.library
+            revision = fresh.revision
+            adoptHistory(fresh.operationHistory)
+            void refreshBackups().catch(() => {})
+          },
+          { queue: true },
+        )
+      },
       undoLastOperation,
       redoLastOperation,
       readCardDrafts: (scope: string) => draftRepository(scope).readCardDrafts(),

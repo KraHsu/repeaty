@@ -596,10 +596,15 @@ export async function createBrowserDeviceSync(
       }
       case 'join': {
         const group = validateInvitation(payload.invitation)
+        const clearPristineStarter = payload.clearPristineStarter === true
         if (journal.groupId !== null) {
           throw new Error('sync-already-grouped')
         }
-        await repository!.syncRequest('start', { groupId: group.groupId, deviceId })
+        await repository!.syncRequest('start', {
+          groupId: group.groupId,
+          deviceId,
+          ...(clearPristineStarter ? { clearPristineStarter: true } : {}),
+        })
         try {
           await saveGroup(group)
         } catch (issue) {

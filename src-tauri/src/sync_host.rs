@@ -141,6 +141,7 @@ pub async fn device_sync_request(
         "join" => {
             let invitation: Invitation = serde_json::from_value(payload["invitation"].clone())
                 .map_err(|_| "sync-invalid-invitation")?;
+            let clear_pristine_starter = payload["clearPristineStarter"].as_bool().unwrap_or(false);
             let group = SyncService::validate_invitation(invitation)?;
             let group_id = group.group_id.clone();
             let host = service.inner().clone();
@@ -152,8 +153,15 @@ pub async fn device_sync_request(
                     return Err("sync-already-grouped".into());
                 }
                 let workspace_id = active_workspace_id(s, &token)?;
-                s.sync_request(&token, "start", json!({ "groupId": group_id }))
-                    .map_err(|e| e.0.to_owned())?;
+                s.sync_request(
+                    &token,
+                    "start",
+                    json!({
+                        "groupId": group_id,
+                        "clearPristineStarter": clear_pristine_starter,
+                    }),
+                )
+                .map_err(|e| e.0.to_owned())?;
                 match host.join_group(
                     Scope {
                         token: token.clone(),

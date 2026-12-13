@@ -57,6 +57,7 @@ export interface DeviceSyncOptions {
     options: { retired: RetiredNote[]; sync: SyncCommit },
   ): Promise<void>
   afterApply?(): Promise<void>
+  afterJoin?(): Promise<void>
 }
 export interface DeviceSyncController extends SyncUiController {
   refresh(): Promise<void>
@@ -1418,7 +1419,13 @@ export function createSyncController(
         }
         if (!invitation || typeof invitation !== 'object' || Array.isArray(invitation))
           throw new Error('sync-invalid-invitation')
-        await call('join', { invitation })
+        await call('join', {
+          invitation,
+          ...(action.clearPristineStarter ? { clearPristineStarter: true } : {}),
+        })
+        if (action.clearPristineStarter) {
+          await options.afterJoin?.()
+        }
         stagedToken = ''
         update({ message: '已加入同步组。现在可以立即同步。' })
         break

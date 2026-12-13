@@ -146,7 +146,7 @@ export type SyncAction =
       clearAccessToken?: boolean
     }
   | { type: 'check'; relayUrl?: string; accessToken?: string; clearAccessToken?: boolean }
-  | { type: 'join'; invite: string }
+  | { type: 'join'; invite: string; clearPristineStarter?: boolean }
   | { type: 'resolve'; id: string; choice: 'local' | 'remote' }
   | { type: 'setAutoApply'; enabled: boolean }
 

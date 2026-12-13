@@ -1,4 +1,6 @@
 import { studySettings, studySettingsSchema } from './study-settings'
+import { isPristineStarterLibrary } from './starter/detect'
+import { libraryFromSnapshot } from '../sync/projection'
 import { fsrsModelSchema, studyEventSchema, studyActivitySchema } from './study-data'
 import {
   sourceConnectionSchema,
@@ -1787,10 +1789,12 @@ export function createRepository(
         case 'start': {
           const groupId = String(payload.groupId ?? '')
           const deviceId = String(payload.deviceId ?? '')
+          const clearPristineStarter = payload.clearPristineStarter === true
           if (!isValidUuid(groupId) || !isValidDeviceId(deviceId)) {
             throw new Error('sync-invalid-data')
           }
           const tx = db.transaction(stores, 'readwrite')
+          let clearedRevision: number | null = null
           try {
             await migrate(tx)
             const existing = await tx.objectStore('syncState').get('main')
@@ -1800,7 +1804,36 @@ export function createRepository(
               await tx.done
               return status
             }
-            const snap = await buildSyncSnapshotInTx(tx)
+            let snap = await buildSyncSnapshotInTx(tx)
+            if (clearPristineStarter) {
+              const hasRetired = Object.values(snap.retired).some(
+                (rows) => Object.keys(rows ?? {}).length > 0,
+              )
+              if (!hasRetired && isPristineStarterLibrary(libraryFromSnapshot(snap))) {
+                for (const storeName of [
+                  'decks',
+                  'notes',
+                  'cards',
+                  'media',
+                  'assets',
+                  'studySettings',
+                  'studyActivity',
+                  'studyEvents',
+                  'backups',
+                  'checkpoints',
+                  'history',
+                  'operationHistory',
+                ] as const) {
+                  await tx.objectStore(storeName).clear()
+                }
+                const oldMeta = await tx.objectStore('meta').get('main')
+                clearedRevision = (oldMeta?.revision ?? 0) + 1
+                await tx
+                  .objectStore('meta')
+                  .put({ revision: clearedRevision, counts: counts(emptyLibrary()) }, 'main')
+                snap = await buildSyncSnapshotInTx(tx)
+              }
+            }
             let clock: SyncClock = {}
             const baseline: SyncChange[] = []
             for (const section of ['records', 'values', 'retired'] as const) {
@@ -1836,6 +1869,9 @@ export function createRepository(
             await tx.objectStore('syncState').put({ groupId, deviceId, clock }, 'main')
             const status = await readSyncStatusInTx(tx)
             await tx.done
+            if (clearedRevision !== null) {
+              remember({ revision: clearedRevision, library: emptyLibrary() })
+            }
             return status
           } catch (error) {
             await abort(tx)
