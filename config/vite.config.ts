@@ -4,6 +4,7 @@ import nuxtUI from '@nuxt/ui/vite'
 import { ui } from './ui.ts'
 import { offlinePlugin } from '../build/offline.ts'
 import { externalPlugins } from '../build/external-plugins.ts'
+import { staticIsolationGuard } from '../build/static-isolation.ts'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig(({ mode }) => {
@@ -36,7 +37,10 @@ export default defineConfig(({ mode }) => {
       target: 'esnext',
       manifest: true,
     },
-    worker: { format: 'es' },
+    worker: {
+      format: 'es',
+      plugins: () => (desktop ? [] : [staticIsolationGuard()]),
+    },
     plugins: [
       vue(),
       nuxtUI({
@@ -48,10 +52,10 @@ export default defineConfig(({ mode }) => {
         icon: { clientBundle: { scan: { globInclude: ['src/**/*.{vue,ts}'] } } },
       }),
       externalPlugins(desktop),
-      ...(desktop ? [] : [offlinePlugin()]),
+      ...(desktop ? [] : [staticIsolationGuard(), offlinePlugin()]),
     ],
     test: {
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'build/**/*.test.ts'],
       environment: 'node',
       setupFiles: ['tests/setup-ui.ts', 'tests/setup-external-plugins.ts'],
     },
