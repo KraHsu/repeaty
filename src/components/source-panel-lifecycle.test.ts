@@ -124,6 +124,14 @@ async function settle() {
     await nextTick()
   }
 }
+async function openDropdownMenu(trigger: HTMLButtonElement) {
+  trigger.focus()
+  trigger.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+  )
+  await settle()
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+}
 it('opens first collection when background persistence begins between pointer down and pointer up', async () => {
   const library = emptyLibrary(),
     busy = ref(false),
@@ -355,9 +363,10 @@ it.each([
   app.mount(host)
   await settle()
   expect(host.querySelector('[data-testid="reader"]')).not.toBeNull()
-  expect(
-    [...host.querySelectorAll('button')].some((button) => button.textContent?.includes('编辑正文')),
-  ).toBe(editable)
+  const actionsTrigger = host.querySelector<HTMLButtonElement>('[aria-label="材料操作"]')!
+  expect(actionsTrigger).not.toBeNull()
+  const items = await openDropdownMenu(actionsTrigger)
+  expect(items.some((item) => item.textContent?.includes('编辑正文'))).toBe(editable)
 })
 
 it('keeps read-only excerpt location enabled and focused during background persistence', async () => {
@@ -507,26 +516,37 @@ it('resets arranging state on scope change and keeps mobile reader open when sto
     expect(host.querySelector('[data-testid="reader"]')).not.toBeNull()
 
     // 2) Start an in-flight arrange action, then switch workspace scope before it resolves.
-    const archiveBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
-      (btn) => btn.textContent?.trim() === '归档材料',
+    const scheduleMenuTrigger =
+      host.querySelector<HTMLButtonElement>('[aria-label="更多阅读安排"]')!
+    expect(scheduleMenuTrigger).not.toBeNull()
+    expect(scheduleMenuTrigger.disabled).toBe(false)
+    const scheduleItems = await openDropdownMenu(scheduleMenuTrigger)
+    const archiveItem = scheduleItems.find((item) => item.textContent?.trim() === '归档材料')
+    expect(archiveItem).toBeDefined()
+    archiveItem!.focus()
+    archiveItem!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
     )
-    expect(archiveBtn).toBeDefined()
-    archiveBtn!.click()
     await settle()
     expect(arrange).toHaveBeenCalledOnce()
-    expect(archiveBtn!.disabled).toBe(true)
+    expect(scheduleMenuTrigger.disabled).toBe(true)
 
     autoStart.value = false
     scope.value = 'local:scope-b'
     await settle()
     autoStart.value = true
     await settle()
-    const archiveBtnAfter = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
-      (btn) => btn.textContent?.trim() === '归档材料',
-    )
-    expect(archiveBtnAfter).toBeDefined()
+    const scheduleMenuTriggerAfter =
+      host.querySelector<HTMLButtonElement>('[aria-label="更多阅读安排"]')!
+    expect(scheduleMenuTriggerAfter).not.toBeNull()
     // Arranging flag must reset on scope change instead of staying permanently disabled.
-    expect(archiveBtnAfter!.disabled).toBe(false)
+    expect(scheduleMenuTriggerAfter.disabled).toBe(false)
+    const scheduleItemsAfter = await openDropdownMenu(scheduleMenuTriggerAfter)
+    const archiveItemAfter = scheduleItemsAfter.find(
+      (item) => item.textContent?.trim() === '归档材料',
+    )
+    expect(archiveItemAfter).toBeDefined()
+    expect(archiveItemAfter!.getAttribute('aria-disabled')).not.toBe('true')
     resolveArrange(false)
     await settle()
   } finally {
