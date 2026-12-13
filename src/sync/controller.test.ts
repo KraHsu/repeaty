@@ -1,9 +1,24 @@
-import { expect, it, vi } from 'vitest'
-import { emptyLibrary } from '../core/model'
-import { fixture } from '../core/test-fixtures'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { watch } from 'vue'
+import { emptyLibrary, saveNote } from '../core/model'
+import { reviewCard } from '../core/scheduler'
+import { fixture, now } from '../core/test-fixtures'
+import { useSettingsStore } from '../settings-store'
 import { snapshotFromLibrary } from './projection'
 import { createSyncController, syncErrorMessage, type SyncRequest } from './controller'
 import type { SyncClock, SyncEvent, SyncSnapshot } from './protocol'
+import type { SyncProgress, SyncStage } from './ui'
+
+let settingsMemory = new Map<string, string>()
+beforeEach(() => {
+  settingsMemory = new Map<string, string>()
+  useSettingsStore({
+    getItem: (key) => settingsMemory.get(key) ?? null,
+    setItem: (key, value) => {
+      settingsMemory.set(key, value)
+    },
+  })
+})
 
 const group = 'group-one'
 const relayUrl = 'https://relay.example.com'
@@ -134,14 +149,36 @@ it('keeps unresolved data and a selected choice until the explicit apply transac
   await test.controller.run({ type: 'refresh' })
   await test.controller.run({ type: 'preview' })
   const conflict = test.controller.state.value.conflicts[0]!
+  expect(conflict.choice).toBeNull()
+  expect(conflict.base).toBe('original')
+  expect(conflict.remoteDeviceId).toBe('other')
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(1)
   expect(test.controller.state.value.preview).toBeNull()
   await test.controller.run({ type: 'apply' })
   expect(test.apply).not.toHaveBeenCalled()
   await test.controller.run({ type: 'resolve', id: conflict.id, choice: 'remote' })
-  expect(test.controller.state.value.conflicts).toEqual([])
+  expect(test.controller.state.value.conflicts).toHaveLength(1)
+  expect(test.controller.state.value.conflicts[0]?.choice).toBe('remote')
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(0)
   expect(test.controller.state.value.preview?.events).toBe(1)
+  expect(test.controller.state.value.previewSummary).toEqual({
+    total: 1,
+    cards: 0,
+    notes: 0,
+    reviews: 0,
+    sources: 0,
+    decks: 0,
+    plugins: 1,
+    other: 0,
+  })
+  // Re-selection works on an already-chosen conflict
+  await test.controller.run({ type: 'resolve', id: conflict.id, choice: 'local' })
+  expect(test.controller.state.value.conflicts[0]?.choice).toBe('local')
+  await test.controller.run({ type: 'resolve', id: conflict.id, choice: 'remote' })
   await test.controller.run({ type: 'preview' })
-  expect(test.controller.state.value.conflicts).toEqual([])
+  expect(test.controller.state.value.conflicts).toHaveLength(1)
+  expect(test.controller.state.value.conflicts[0]?.choice).toBe('remote')
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(0)
   expect(test.apply).not.toHaveBeenCalled()
   await test.controller.run({ type: 'apply' })
   const options = (test.apply.mock.calls[0] as unknown as unknown[])[3] as {
@@ -187,15 +224,18 @@ it('allows choosing concurrent conflicts in reverse order when an earlier choice
   await test.controller.run({ type: 'resolve', id: initial[1]!.id, choice: 'remote' })
   await test.controller.run({ type: 'resolve', id: initial[0]!.id, choice: 'remote' })
   expect(test.controller.state.value.error).toBeNull()
-  expect(test.controller.state.value.conflicts).toHaveLength(1)
-  expect(test.controller.state.value.conflicts[0]!.local).toBe('remote one')
+  expect(test.controller.state.value.conflicts).toHaveLength(2)
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(1)
+  const remaining = test.controller.state.value.conflicts.find((entry) => entry.choice === null)!
+  expect(remaining.local).toBe('remote one')
   await test.controller.run({ type: 'preview' })
   expect(test.controller.state.value.error).toBeNull()
   await test.controller.run({
     type: 'resolve',
-    id: test.controller.state.value.conflicts[0]!.id,
+    id: test.controller.state.value.conflicts.find((entry) => entry.choice === null)!.id,
     choice: 'remote',
   })
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(0)
   expect(test.controller.state.value.preview?.events).toBe(2)
   expect(test.apply).not.toHaveBeenCalled()
 })
@@ -204,7 +244,7 @@ it('does not keep an earlier success message when a new action fails', async () 
   const test = harness([event(1)])
   await test.controller.run({ type: 'preview' })
   await test.controller.run({ type: 'apply' })
-  expect(test.controller.state.value.message).toBe('同步更新已合入学习库。')
+  expect(test.controller.state.value.message).toBe('已合入 1 项更新：1 项插件数据')
   test.request.mockRejectedValue(new Error('sync-batch-limit'))
   await test.controller.run({ type: 'preview' })
   expect(test.controller.state.value.message).toBeNull()
@@ -237,7 +277,7 @@ it('labels note conflicts with a readable question and unwraps the versions for 
   })
 })
 
-it('rechecks study state, revision and clock at the apply boundary', async () => {
+it('rechecks study state, revision and clock at the apply boundary without wiping valid choices', async () => {
   const test = harness([event(1)])
   await test.controller.run({ type: 'preview' })
   test.setBlocked('editing')
@@ -247,12 +287,17 @@ it('rechecks study state, revision and clock at the apply boundary', async () =>
   test.setRevision(5)
   await test.controller.run({ type: 'apply' })
   expect(test.apply).not.toHaveBeenCalled()
-  expect(test.controller.state.value.error).toContain('重新预览')
-  expect(test.controller.state.value.preview).toBeNull()
-  await test.controller.run({ type: 'preview' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.message).toBe('学习库刚有变化，已重新核对')
+  expect(test.controller.state.value.preview).toEqual({ changes: 1, events: 1 })
   test.setClock({ new: 1 })
   await test.controller.run({ type: 'apply' })
   expect(test.apply).not.toHaveBeenCalled()
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.message).toBe('学习库刚有变化，已重新核对')
+  // Confirming again with unchanged revision and clock succeeds cleanly
+  await test.controller.run({ type: 'apply' })
+  expect(test.apply).toHaveBeenCalledOnce()
 })
 
 it('can preview an offline backlog larger than 2048 events without silently truncating it', async () => {
@@ -296,7 +341,7 @@ it('does not cancel a transaction that has entered the commit boundary', async (
   expect(test.controller.state.value.message).toContain('正在提交合入')
   finish()
   await applying
-  expect(test.controller.state.value.message).toBe('同步更新已合入学习库。')
+  expect(test.controller.state.value.message).toBe('已合入 1 项更新：1 项插件数据')
 })
 
 it('clears invitations, relay state, and previews when leaving without replacing learning data', async () => {
@@ -461,6 +506,7 @@ it('exchanges events and resumable chunked objects bidirectionally through the p
     return original(method, payload)
   })
 
+  test.controller.setAutoApply(false)
   await test.controller.run({ type: 'exchange' })
   expect(test.controller.state.value.error).toBeNull()
   expect(pushedEventIds).toEqual(['this-device:1'])
@@ -469,7 +515,10 @@ it('exchanges events and resumable chunked objects bidirectionally through the p
   expect(pulledChunkOffsets).toEqual([262144])
   expect(finishedLocalIds).toEqual(['remote-attachment'])
   expect(test.apply).not.toHaveBeenCalled()
-  expect(test.controller.state.value.preview).toBeNull()
+  expect(test.controller.state.value.preview).toEqual({ changes: 1, events: 1 })
+  expect(test.controller.state.value.message).toBe('收到 1 项更新')
+  expect(test.controller.state.value.lastSyncedAt).toBeTruthy()
+  expect(test.controller.state.value.stage).toBe('idle')
 })
 
 it('rejects relay exchange when relay URL is missing, sync is paused, or sync is disabled', async () => {
@@ -1000,4 +1049,568 @@ it('drains in-flight activeTask and refreshTask before deactivate resolves in di
   finishInflight()
   await Promise.all([active, disposing])
   expect(order.indexOf('status:done')).toBeLessThan(order.indexOf('deactivate'))
+})
+
+it('P0-S1: distinguishes 0 updates (已是最新) vs N updates without emitting misleading preview prompts', async () => {
+  const idleTest = harness([])
+  const idleOriginal = idleTest.request.getMockImplementation()!
+  idleTest.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return idleOriginal(method, payload)
+  })
+  await idleTest.controller.run({ type: 'exchange' })
+  expect(idleTest.controller.state.value.error).toBeNull()
+  expect(idleTest.controller.state.value.message).toBe('已是最新')
+  expect(idleTest.controller.state.value.message).not.toContain('请预览')
+  expect(idleTest.controller.state.value.preview).toBeNull()
+  expect(idleTest.controller.state.value.previewSummary).toBeNull()
+  expect(idleTest.apply).not.toHaveBeenCalled()
+
+  const incomingTest = harness([event(1), event(2)])
+  const incomingOriginal = incomingTest.request.getMockImplementation()!
+  incomingTest.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') return { receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return incomingOriginal(method, payload)
+  })
+  incomingTest.controller.setAutoApply(false)
+  await incomingTest.controller.run({ type: 'exchange' })
+  expect(incomingTest.controller.state.value.error).toBeNull()
+  expect(incomingTest.controller.state.value.message).toBe('收到 2 项更新')
+  expect(incomingTest.controller.state.value.preview).toEqual({ changes: 2, events: 2 })
+  expect(incomingTest.apply).not.toHaveBeenCalled()
+})
+
+it('P0-S2 (K4): preserves still-valid conflict choices when revision or clock changes before apply', async () => {
+  const remote = {
+    ...event(1),
+    changes: [
+      { store: 'values:plugin:reader', id: 'key-a', before: 'orig-a', after: 'remote-a' },
+      { store: 'values:plugin:reader', id: 'key-b', before: 'orig-b', after: 'remote-b' },
+    ],
+  }
+  const test = harness([remote])
+  const source = snapshotFromLibrary(emptyLibrary())
+  source.values['plugin:reader'] = {
+    'key-a': { value: 'local-a', position: 0 },
+    'key-b': { value: 'local-b', position: 1 },
+  }
+  test.setSnapshot(source)
+  await test.controller.run({ type: 'preview' })
+  expect(test.controller.state.value.conflicts).toHaveLength(2)
+  const conflictA = test.controller.state.value.conflicts.find((c) => c.recordId === 'key-a')!
+  const conflictB = test.controller.state.value.conflicts.find((c) => c.recordId === 'key-b')!
+  await test.controller.run({ type: 'resolve', id: conflictA.id, choice: 'remote' })
+  await test.controller.run({ type: 'resolve', id: conflictB.id, choice: 'local' })
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(0)
+
+  // Case 1: unrelated revision + clock advance preserves BOTH choices and asks user to confirm again
+  test.setRevision(5)
+  test.setClock({ 'this-device': 1 })
+  await test.controller.run({ type: 'apply' })
+  expect(test.apply).not.toHaveBeenCalled()
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.message).toBe('学习库刚有变化，已重新核对')
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(0)
+  expect(test.controller.state.value.conflicts.find((c) => c.recordId === 'key-a')?.choice).toBe(
+    'remote',
+  )
+  expect(test.controller.state.value.conflicts.find((c) => c.recordId === 'key-b')?.choice).toBe(
+    'local',
+  )
+
+  // Case 2: local edit invalidates only key-a -> key-b choice is STILL preserved, key-a asks again
+  source.values['plugin:reader']!['key-a']!.value = 'edited-local-a'
+  test.setRevision(6)
+  await test.controller.run({ type: 'apply' })
+  expect(test.apply).not.toHaveBeenCalled()
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.message).toContain('学习库刚有变化，已重新核对')
+  expect(test.controller.state.value.message).toContain('关联冲突已变化')
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(1)
+  expect(test.controller.state.value.preview).toBeNull()
+  const nextA = test.controller.state.value.conflicts.find((c) => c.recordId === 'key-a')!
+  const nextB = test.controller.state.value.conflicts.find((c) => c.recordId === 'key-b')!
+  expect(nextA.choice).toBeNull()
+  expect(nextA.local).toBe('edited-local-a')
+  expect(nextB.choice).toBe('local')
+
+  // Resolving key-a and confirming applies at revision 6 with both choices intact
+  await test.controller.run({ type: 'resolve', id: nextA.id, choice: 'remote' })
+  await test.controller.run({ type: 'apply' })
+  expect(test.apply).toHaveBeenCalledOnce()
+  const [, appliedRevision, , applyOptions] = test.apply.mock.calls[0] as unknown as [
+    string,
+    number,
+    unknown,
+    { sync: { values: Record<string, Record<string, unknown>> } },
+  ]
+  expect(appliedRevision).toBe(6)
+  expect(applyOptions.sync.values['plugin:reader']).toEqual({ 'key-a': 'remote-a' })
+})
+
+it('P0-S3: retains resolved conflicts with choice, supports re-selection and resetChoices while resolved', async () => {
+  const test = harness([event(1, 'base-val', 'remote-val')])
+  const source = snapshotFromLibrary(emptyLibrary())
+  source.values['plugin:reader'] = { 'key-1': { value: 'local-val', position: 0 } }
+  test.setSnapshot(source)
+  await test.controller.run({ type: 'preview' })
+  const conflict = test.controller.state.value.conflicts[0]!
+  expect(conflict.choice).toBeNull()
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(1)
+
+  await test.controller.run({ type: 'resolve', id: conflict.id, choice: 'remote' })
+  expect(test.controller.state.value.conflicts).toHaveLength(1)
+  expect(test.controller.state.value.conflicts[0]!.choice).toBe('remote')
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(0)
+  expect(test.controller.state.value.preview).not.toBeNull()
+
+  // Resetting choices works even when all conflicts are resolved
+  await test.controller.run({ type: 'resetChoices' })
+  expect(test.controller.state.value.conflicts).toHaveLength(1)
+  expect(test.controller.state.value.conflicts[0]!.choice).toBeNull()
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(1)
+  expect(test.controller.state.value.preview).toBeNull()
+
+  // Re-select local and apply
+  await test.controller.run({ type: 'resolve', id: conflict.id, choice: 'local' })
+  expect(test.controller.state.value.conflicts[0]!.choice).toBe('local')
+  await test.controller.run({ type: 'apply' })
+  expect(test.apply).toHaveBeenCalledOnce()
+  const [, , , applyOptions] = test.apply.mock.calls[0] as unknown as [
+    string,
+    number,
+    unknown,
+    { sync: { values: Record<string, Record<string, unknown>> } },
+  ]
+  expect(applyOptions.sync.values).toEqual({})
+})
+
+it('P1-13: tracks stage/progress, persists lastSyncedAt scoped by workspace/group, exposes outgoingCount, devices, previewSummary, and conflict metadata', async () => {
+  const baseLib = fixture({ front: 'Base Q', back: 'Base A' })
+  const note = baseLib.notes[0]!
+  const card = baseLib.cards[0]!
+  const reviewed = reviewCard(baseLib, card.id, 3, now)
+  const localEditedNote = {
+    ...note,
+    front: 'Local Q',
+    updatedAt: '2026-10-18T08:00:00.000Z',
+  }
+  const remoteEditedNote = {
+    ...note,
+    front: 'Remote Q',
+    updatedAt: '2026-10-19T09:30:00.000Z',
+  }
+  const secondNoteLib = saveNote(
+    baseLib,
+    {
+      deckId: baseLib.decks[0]!.id,
+      type: 'basic',
+      format: 'markdown',
+      front: 'Added note',
+      back: 'Added back',
+      tags: [],
+      frontMedia: [],
+      backMedia: [],
+    },
+    undefined,
+    false,
+    now,
+  )
+  const addedNote = secondNoteLib.notes[1]!
+  const addedCard = secondNoteLib.cards[1]!
+
+  const conflictEvent: SyncEvent = {
+    protocol: 1,
+    groupId: group,
+    deviceId: 'peer-beta',
+    id: 'peer-beta:1',
+    sequence: 1,
+    clock: { 'peer-beta': 0 },
+    changes: JSON.parse(
+      JSON.stringify([
+        { store: 'notes', id: note.id, before: note, after: remoteEditedNote },
+        { store: 'notes', id: addedNote.id, before: null, after: addedNote },
+        { store: 'cards', id: addedCard.id, before: null, after: addedCard },
+        {
+          store: 'reviews',
+          id: reviewed.reviews[0]!.id,
+          before: null,
+          after: reviewed.reviews[0]!,
+        },
+        { store: 'values:plugin:demo', id: 'k', before: null, after: { ok: true } },
+      ]),
+    ),
+  }
+
+  const localSnapshot = snapshotFromLibrary({
+    ...baseLib,
+    notes: [localEditedNote],
+  })
+  const test = harness([conflictEvent])
+  test.setSnapshot(localSnapshot)
+  test.setClock({ 'this-device': 3, 'peer-alpha': 2 })
+  const original = test.request.getMockImplementation()!
+  const localObj = {
+    kind: 'media' as const,
+    id: 'up-obj',
+    mime: 'image/png',
+    hash: 'a'.repeat(64),
+    size: 262144 + 10,
+  }
+  const remoteObj = {
+    kind: 'media' as const,
+    id: 'down-obj',
+    mime: 'image/png',
+    hash: 'b'.repeat(64),
+    size: 262144 + 10,
+  }
+  const localPendingPush = [
+    event(2, null, 'v2', 'this-device'),
+    event(3, null, 'v3', 'this-device'),
+  ]
+  let pushed = false
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') {
+      return { groupId: group, receivedClock: { 'this-device': 1, 'peer-alpha': 2 } }
+    }
+    if (method === 'journal/list') {
+      const args = payload as { clock: SyncClock; limit: number }
+      if (!pushed && (args.clock['this-device'] ?? 0) < 3) {
+        return localPendingPush.filter(
+          (entry) => entry.sequence > (args.clock[entry.deviceId] ?? 0),
+        )
+      }
+      return original(method, payload)
+    }
+    if (method === 'relay/events/push') {
+      pushed = true
+      return { receivedClock: { 'this-device': 3, 'peer-alpha': 2 } }
+    }
+    if (method === 'objects/info') {
+      const args = (payload ?? {}) as { object?: typeof remoteObj }
+      if (!args.object) return { objects: [localObj], chunkSize: 262144 }
+      return { complete: false, received: [], chunkSize: 262144 }
+    }
+    if (method === 'relay/objects/list') {
+      return { chunkSize: 262144, objects: [{ ...remoteObj, complete: true }] }
+    }
+    if (method === 'relay/objects/init') return { complete: false, received: [], chunkSize: 262144 }
+    if (method === 'objects/read' || method === 'relay/objects/read') {
+      return {
+        offset: (payload as { offset: number }).offset,
+        data: 'eA==',
+        chunkHash: 'c'.repeat(64),
+      }
+    }
+    if (method === 'relay/objects/write' || method === 'objects/write') {
+      return { complete: false, received: [0, 1], chunkSize: 262144 }
+    }
+    if (method === 'relay/objects/finish' || method === 'objects/finish') return { complete: true }
+    if (method === 'relay/events/pull') return []
+    return original(method, payload)
+  })
+
+  // Before exchange: outgoingCount counts this device's local clock
+  await test.controller.run({ type: 'refresh' })
+  expect(test.controller.state.value.outgoingCount).toBe(3)
+  expect(test.controller.state.value.devices).toEqual([
+    { id: 'this-device', current: true },
+    { id: 'peer-alpha', current: false },
+  ])
+
+  const observedStages: Array<{
+    stage: SyncStage | undefined
+    progress: SyncProgress | null | undefined
+  }> = []
+  const stopWatch = watch(
+    () => [test.controller.state.value.stage, test.controller.state.value.progress] as const,
+    ([stage, progress]) => {
+      observedStages.push({ stage, progress: progress ? { ...progress } : progress })
+    },
+    { flush: 'sync' },
+  )
+
+  await test.controller.run({ type: 'exchange' })
+  stopWatch()
+
+  const stageNames = observedStages.map((s) => s.stage)
+  expect(stageNames).toContain('uploading')
+  expect(stageNames).toContain('uploading-attachments')
+  expect(stageNames).toContain('downloading')
+  expect(stageNames).toContain('downloading-attachments')
+  expect(stageNames).toContain('planning')
+  expect(test.controller.state.value.stage).toBe('idle')
+  expect(test.controller.state.value.progress).toBeNull()
+  expect(
+    observedStages.some(
+      (s) =>
+        s.stage === 'uploading-attachments' && s.progress?.done === 2 && s.progress?.total === 2,
+    ),
+  ).toBe(true)
+  expect(
+    observedStages.some(
+      (s) =>
+        s.stage === 'downloading-attachments' && s.progress?.done === 2 && s.progress?.total === 2,
+    ),
+  ).toBe(true)
+
+  // After push confirmed by relay: outgoingCount drops to 0, advances when local clock advances
+  expect(test.controller.state.value.outgoingCount).toBe(0)
+  test.setClock({ 'this-device': 5, 'peer-alpha': 2 })
+  await test.controller.refresh()
+  expect(test.controller.state.value.outgoingCount).toBe(2)
+
+  // Conflict metadata includes base, remoteDeviceId, localUpdatedAt, remoteUpdatedAt
+  const noteConflict = test.controller.state.value.conflicts[0]!
+  expect(noteConflict).toMatchObject({
+    store: 'notes',
+    recordId: note.id,
+    base: 'Base Q',
+    local: 'Local Q',
+    remote: 'Remote Q',
+    choice: null,
+    remoteDeviceId: 'peer-beta',
+    localUpdatedAt: '2026-10-18T08:00:00.000Z',
+    remoteUpdatedAt: '2026-10-19T09:30:00.000Z',
+  })
+
+  // Resolve conflict -> previewSummary accurately categorizes cards/notes/reviews/plugins
+  await test.controller.run({ type: 'resolve', id: noteConflict.id, choice: 'remote' })
+  expect(test.controller.state.value.previewSummary).toEqual({
+    total: 5,
+    cards: 1,
+    notes: 2,
+    reviews: 1,
+    sources: 0,
+    decks: 0,
+    plugins: 1,
+    other: 0,
+  })
+
+  // lastSyncedAt persisted for same workspace + group, isolated from other scope/group
+  const savedSyncedAt = test.controller.state.value.lastSyncedAt
+  expect(savedSyncedAt).toBeTruthy()
+  const sameScope = harness([])
+  await sameScope.controller.run({ type: 'refresh' })
+  expect(sameScope.controller.state.value.lastSyncedAt).toBe(savedSyncedAt)
+
+  const otherGroup = harness([])
+  otherGroup.transport.group = 'group-two'
+  await otherGroup.controller.run({ type: 'refresh' })
+  expect(otherGroup.controller.state.value.lastSyncedAt).toBeNull()
+})
+
+it('propagates structural conflict affectedRecords into SyncUiState.conflicts', async () => {
+  const base = fixture()
+  const deck = base.decks[0]!
+  const note = base.notes[0]!
+  const deleteDeck: SyncEvent = {
+    protocol: 1,
+    groupId: group,
+    deviceId: 'other',
+    id: 'other:1',
+    sequence: 1,
+    clock: { other: 0 },
+    changes: JSON.parse(
+      JSON.stringify([{ store: 'decks', id: deck.id, before: deck, after: null }]),
+    ),
+  }
+  const test = harness([deleteDeck])
+  test.setSnapshot(snapshotFromLibrary(base))
+  await test.controller.run({ type: 'preview' })
+  const structure = test.controller.state.value.conflicts.find((c) => c.kind === 'structure')
+  expect(structure).toBeDefined()
+  expect(structure?.resolvable).toBe(false)
+  expect(structure?.choice).toBeNull()
+  expect(structure?.affectedRecords).toEqual(
+    expect.arrayContaining([{ store: 'notes', recordId: note.id, reason: '笔记所属卡组不存在' }]),
+  )
+})
+
+it('auto-applies conflict-free updates by default when idle and emits concise applied summary', async () => {
+  const base = fixture()
+  const card = base.cards[0]!
+  const reviewed = reviewCard(base, card.id, 3, now)
+  const remoteReview: SyncEvent = {
+    protocol: 1,
+    groupId: group,
+    deviceId: 'other',
+    id: 'other:1',
+    sequence: 1,
+    clock: { other: 0 },
+    changes: JSON.parse(
+      JSON.stringify([
+        { store: 'cards', id: card.id, before: card, after: reviewed.cards[0]! },
+        {
+          store: 'reviews',
+          id: reviewed.reviews[0]!.id,
+          before: null,
+          after: reviewed.reviews[0]!,
+        },
+      ]),
+    ),
+  }
+  let applied = false
+  const test = harness([remoteReview])
+  test.setSnapshot(snapshotFromLibrary(base))
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') return { receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    if (method === 'status' && applied) {
+      return {
+        transport: test.transport,
+        journal: { groupId: group, clock: { other: 1 }, receivedClock: { other: 1 }, pending: 0 },
+      }
+    }
+    return original(method, payload)
+  })
+  test.apply.mockImplementation(async () => {
+    applied = true
+  })
+
+  expect(test.controller.state.value.autoApply).toBe(true)
+  await test.controller.run({ type: 'exchange' })
+  expect(test.apply).toHaveBeenCalledOnce()
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.autoApplyPending).toBe(false)
+  expect(test.controller.state.value.preview).toBeNull()
+  expect(test.controller.state.value.previewSummary).toBeNull()
+  expect(test.controller.state.value.message).toBe('已合入 2 项更新：1 张卡片 · 1 次评分')
+})
+
+it('defers conflict-free auto-apply while blocked and flushes safely when unblocked (even after unrelated revision bump)', async () => {
+  const remote = event(1, null, 'remote-value')
+  let applied = false
+  const test = harness([remote])
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') return { receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    if (method === 'status' && applied) {
+      return {
+        transport: test.transport,
+        journal: { groupId: group, clock: { other: 1 }, receivedClock: { other: 1 }, pending: 0 },
+      }
+    }
+    return original(method, payload)
+  })
+  test.apply.mockImplementation(async () => {
+    applied = true
+  })
+
+  // Blocked by active study during exchange -> never mutates, queues autoApplyPending
+  test.setBlocked('请先结束当前复习，再合入同步更新。')
+  await test.controller.run({ type: 'exchange' })
+  expect(test.apply).not.toHaveBeenCalled()
+  expect(test.controller.state.value.autoApplyPending).toBe(true)
+  expect(test.controller.state.value.preview).toEqual({ changes: 1, events: 1 })
+  expect(test.controller.state.value.message).toBe('收到 1 项更新')
+
+  // Calling flush while still blocked returns false without mutating
+  expect(await test.controller.flushAutoApplyIfReady()).toBe(false)
+  expect(test.apply).not.toHaveBeenCalled()
+
+  // Study completes: unrelated local revision & clock advance, then blockedReason clears
+  test.setRevision(7)
+  test.setClock({ 'this-device': 2 })
+  test.setBlocked(null)
+
+  expect(await test.controller.flushAutoApplyIfReady()).toBe(true)
+  expect(test.apply).toHaveBeenCalledOnce()
+  expect((test.apply.mock.calls[0] as unknown as unknown[])[1]).toBe(7)
+  expect(test.controller.state.value.autoApplyPending).toBe(false)
+  expect(test.controller.state.value.preview).toBeNull()
+  expect(test.controller.state.value.message).toBe('已合入 1 项更新：1 项插件数据')
+})
+
+it('falls back to manual resolution if a conflict appears while deferred auto-apply was waiting', async () => {
+  const remote = event(1, 'base', 'remote-edit')
+  const source = snapshotFromLibrary(emptyLibrary())
+  source.values['plugin:reader'] = { 'key-1': { value: 'base', position: 0 } }
+  const test = harness([remote])
+  test.setSnapshot(source)
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') return { receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return original(method, payload)
+  })
+
+  test.setBlocked('请先结束阅读或编辑，再合入同步更新。')
+  await test.controller.run({ type: 'exchange' })
+  expect(test.apply).not.toHaveBeenCalled()
+  expect(test.controller.state.value.autoApplyPending).toBe(true)
+
+  // User's active edit modifies the same key before closing the editor!
+  source.values['plugin:reader']!['key-1']!.value = 'conflicting-local-edit'
+  test.setRevision(5)
+  test.setBlocked(null)
+
+  expect(await test.controller.flushAutoApplyIfReady()).toBe(false)
+  expect(test.apply).not.toHaveBeenCalled()
+  expect(test.controller.state.value.autoApplyPending).toBe(false)
+  expect(test.controller.state.value.unresolvedConflictCount).toBe(1)
+  expect(test.controller.state.value.conflicts[0]).toMatchObject({
+    recordId: 'key-1',
+    base: 'base',
+    local: 'conflicting-local-edit',
+    remote: 'remote-edit',
+    choice: null,
+  })
+})
+
+it('never auto-applies when conflicts exist or when autoApply toggle is OFF, and persists autoApply setting', async () => {
+  // 1. Conflict case with autoApply ON
+  const conflicting = harness([event(1, 'base', 'remote')])
+  const source = snapshotFromLibrary(emptyLibrary())
+  source.values['plugin:reader'] = { 'key-1': { value: 'local', position: 0 } }
+  conflicting.setSnapshot(source)
+  const origConflict = conflicting.request.getMockImplementation()!
+  conflicting.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') return { receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return origConflict(method, payload)
+  })
+  await conflicting.controller.run({ type: 'exchange' })
+  expect(conflicting.apply).not.toHaveBeenCalled()
+  expect(conflicting.controller.state.value.autoApplyPending).toBe(false)
+  expect(conflicting.controller.state.value.unresolvedConflictCount).toBe(1)
+  expect(conflicting.controller.state.value.message).toBe('收到 1 项更新')
+
+  // 2. Toggle OFF via setAutoApply / action persists via readSetting/writeSetting and skips auto-apply
+  const manual = harness([event(1, null, 'remote-1')])
+  const origManual = manual.request.getMockImplementation()!
+  manual.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') return { receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return origManual(method, payload)
+  })
+  await manual.controller.run({ type: 'setAutoApply', enabled: false })
+  expect(manual.controller.state.value.autoApply).toBe(false)
+
+  // Persisted across fresh controller for same scope
+  const reloaded = harness([event(1, null, 'remote-1')])
+  expect(reloaded.controller.state.value.autoApply).toBe(false)
+
+  await manual.controller.run({ type: 'exchange' })
+  expect(manual.apply).not.toHaveBeenCalled()
+  expect(manual.controller.state.value.autoApplyPending).toBe(false)
+  expect(manual.controller.state.value.preview).toEqual({ changes: 1, events: 1 })
+  expect(manual.controller.state.value.message).toBe('收到 1 项更新')
 })
