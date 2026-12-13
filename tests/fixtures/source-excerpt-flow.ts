@@ -187,7 +187,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   expect(cards.notes.find((note) => note.type === 'cloze')).toBeDefined()
   expect(cards.reviews).toHaveLength(2)
 
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -220,7 +220,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   expect(removed.notes.every((note) => !note.excerpt)).toBe(true)
   expect(removed.cards).toEqual(cards.cards)
   expect(removed.reviews).toEqual(cards.reviews)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'excerpts.repeaty', mimeType: 'application/zip', buffer: bytes })

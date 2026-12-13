@@ -101,7 +101,7 @@ export async function restoreNavigation(page: Page) {
     data.library,
     async (id) => data.assets.find((asset) => asset.meta.id === id)?.blob,
   ))!
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'navigation.repeaty',
     mimeType: 'application/zip',
@@ -263,7 +263,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
       store === 'notes' ? notesAfterSourceRekey(before, recovered) : before[store],
     )
 
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -282,7 +282,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
   await expect(list).not.toContainText('开头摘录🙂')
   expect((await read()).cards).toEqual(before.cards)
   expect((await read()).reviews).toEqual(before.reviews)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'navigation-restored.repeaty',
     mimeType: 'application/zip',

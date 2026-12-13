@@ -151,7 +151,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   await page.locator('.source-list-title').filter({ hasText: markdown.title }).click()
   // Capture the state being exported after focus and layout changes settle.
   await saveReading(page)
-  await clickMainNav(page, '数据与备份')
+  await clickMainNav(page, '备份与恢复')
   // Leaving the reader flushes its latest position. Compare the backup to that
   // persisted state, including the exact timestamp, rather than the pre-flush state.
   await expect(page.getByRole('heading', { name: '数据与备份', exact: true })).toBeVisible()
@@ -173,7 +173,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
         (await read()).sources.find((source) => source.id === markdown.id)!.reading?.offset,
     )
     .toBe(0)
-  await clickMainNav(page, '数据与备份')
+  await clickMainNav(page, '备份与恢复')
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'reading.repeaty', mimeType: 'application/zip', buffer: bytes })

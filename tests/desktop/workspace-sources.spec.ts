@@ -54,7 +54,7 @@ async function documents(page: Page) {
   })
 }
 async function files(page: Page, path?: string) {
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   if (path) {
     await page.getByRole('button', { name: '重新扫描', exact: true }).click()
@@ -192,7 +192,10 @@ test('external notes render a relative picture and 8 MiB audio; attachment repla
   const updated = values<Note>((await storedLibrary(page)).notes)[0]!
   expect(updated.inlineMedia![0]!.mediaId).not.toBe(before.inlineMedia![0]!.mediaId)
   expect(await readFile(join(storage.root, path), 'utf8')).toContain('../assets/picture.png')
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await expect
     .poll(async () => values<Note>((await storedLibrary(page)).notes)[0]!.inlineMedia![0]!.mediaId)
     .toBe(before.inlineMedia![0]!.mediaId)

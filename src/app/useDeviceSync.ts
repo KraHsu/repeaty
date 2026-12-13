@@ -30,13 +30,33 @@ export function useDeviceSync(
   shared.owner = owner
   let alive = true,
     generation = 0,
-    timer: ReturnType<typeof setTimeout> | undefined
+    timer: ReturnType<typeof setTimeout> | undefined,
+    flushingGeneration: number | undefined
   function close() {
     clearTimeout(timer)
+    flushingGeneration = undefined
     const previous = selected.value ?? shared.controller
     selected.value = undefined
     if (previous) shared.closing = shared.closing.then(() => previous.dispose()).catch(() => {})
     shared.controller = undefined
+  }
+  function tryFlushAutoApply() {
+    if (!alive || shared.owner !== owner) return
+    if (blockedReason.value !== null) return
+    const controller = selected.value
+    if (!controller?.flushAutoApplyIfReady) return
+    const currentState = controller.state.value
+    if (!currentState.autoApplyPending || currentState.phase === 'busy') return
+    const sequence = generation
+    const scope = workspace.scope.value
+    if (!workspace.ready.value || !scope) return
+    if (flushingGeneration === sequence) return
+    flushingGeneration = sequence
+    void Promise.resolve(controller.flushAutoApplyIfReady())
+      .catch(() => false)
+      .finally(() => {
+        if (flushingGeneration === sequence) flushingGeneration = undefined
+      })
   }
   function poll(controller: DeviceSyncController, sequence: number) {
     if (!alive || shared.owner !== owner || sequence !== generation) return
@@ -45,6 +65,18 @@ export function useDeviceSync(
       void controller.refresh().finally(() => poll(controller, sequence))
     }, 3_000)
   }
+  watch(
+    [
+      blockedReason,
+      () => selected.value?.state.value.autoApplyPending,
+      () => selected.value?.state.value.phase,
+      selected,
+    ],
+    () => {
+      tryFlushAutoApply()
+    },
+    { flush: 'post' },
+  )
   watch(
     [workspace.scope, workspace.ready],
     async ([scope, ready]) => {
@@ -87,6 +119,7 @@ export function useDeviceSync(
         const controller = await setup
         if (!controller || !current()) return
         await controller.refresh()
+        tryFlushAutoApply()
         poll(controller, sequence)
       } catch (issue) {
         if (current())
@@ -100,6 +133,10 @@ export function useDeviceSync(
     run: async (action) => {
       await selected.value?.run(action)
     },
+    setAutoApply: (enabled) => {
+      selected.value?.setAutoApply?.(enabled)
+    },
+    flushAutoApplyIfReady: async () => (await selected.value?.flushAutoApplyIfReady?.()) ?? false,
   }
   provide(syncUiKey, facade)
   onScopeDispose(() => {

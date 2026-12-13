@@ -32,7 +32,8 @@ export async function seedMixedCards(page: Page) {
       false,
       now,
     )
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'mixed.json',
     mimeType: 'application/json',
@@ -85,7 +86,7 @@ export async function adaptiveFlow(page: Page, read: () => Promise<Library>, inf
   expect(second.adaptiveReading).toMatchObject({ intervalDays: 2, readCount: 2, feedback: 'again' })
   await page.getByRole('button', { name: '撤销阅读安排', exact: true }).click()
   expect((await read()).sources[0]!.adaptiveReading).toEqual(source.adaptiveReading)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const file = await download

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, shallowReactive, type App } from 'vue'
 import SettingsPage from './SettingsPage.vue'
+import { shellBridgeKey } from '../app/shell-bridge'
 import { setLocale } from '../i18n'
 import type { PluginInstallation } from '../plugins/types'
 import type { SettingsEntry } from '../settings/types'
@@ -19,9 +20,13 @@ vi.mock('../plugins', () => ({
 vi.mock('../plugins/manager', () => ({
   usePluginManager: () => ({ pluginScope: boundary.state.scope }),
 }))
-vi.mock('../settings/application', () => ({
-  createApplicationSettings: () => boundary.state.application,
-}))
+vi.mock('../settings/application', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../settings/application')>()
+  return {
+    ...actual,
+    createApplicationSettings: () => boundary.state.application,
+  }
+})
 let app: App | undefined
 let host: HTMLDivElement
 const originalMatchMedia = window.matchMedia
@@ -297,4 +302,36 @@ it('uses the canonical localized title for connections.capture across locales', 
   setLocale('en')
   await nextTick()
   expect(category('connections.capture').textContent?.trim()).toBe('Quick capture')
+})
+
+it('resolves legacy connections.sync focusCategory alias to workspace.sync', async () => {
+  boundary.state.application.push({
+    ownerId: 'application',
+    scope: 'one',
+    isCurrent: () => true,
+    contribution: {
+      id: 'sync',
+      title: '设备同步',
+      category: [
+        { id: 'workspace', title: '工作目录' },
+        { id: 'sync', title: '设备同步' },
+      ],
+      fields: [{ key: 'relay', label: 'Relay', modelValue: '', onChange() {} }],
+    },
+  })
+  const clearPendingSyncConflicts = vi.fn()
+  app = createApp(SettingsPage, { focusCategory: 'connections.sync' })
+  app.provide(shellBridgeKey, {
+    updateDesktopShell: vi.fn(),
+    openWorkspace: vi.fn(),
+    clearPendingSyncConflicts,
+  })
+  app.mount(host)
+  await nextTick()
+  expect(category('workspace.sync').getAttribute('aria-selected')).toBe('true')
+  expect(clearPendingSyncConflicts).not.toHaveBeenCalled()
+
+  category('general.appearance').click()
+  await nextTick()
+  expect(clearPendingSyncConflicts).toHaveBeenCalledOnce()
 })

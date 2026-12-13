@@ -1,6 +1,7 @@
 import { computed, shallowRef } from 'vue'
 import { z } from 'zod'
 import { t } from '../i18n'
+import { readSetting, writeSetting } from '../settings-store'
 import type { Library } from '../core/model'
 import type { RetiredNote } from '../core/retirement'
 import {
@@ -22,7 +23,15 @@ import {
   type SyncSnapshot,
 } from './protocol'
 import type { SyncCommit } from './commit'
-import { isValidRelayUrl, type SyncAction, type SyncUiController, type SyncUiState } from './ui'
+import {
+  isValidRelayUrl,
+  type SyncAction,
+  type SyncConflictItem,
+  type SyncDeviceInfo,
+  type SyncPreviewSummary,
+  type SyncUiController,
+  type SyncUiState,
+} from './ui'
 
 export type SyncRequest = (method: string, payload?: unknown) => Promise<unknown>
 export interface BrowserSyncStorage {
@@ -50,10 +59,18 @@ export interface DeviceSyncOptions {
 export interface DeviceSyncController extends SyncUiController {
   refresh(): Promise<void>
   dispose(): Promise<void>
+  setAutoApply?(enabled: boolean): void
+  flushAutoApplyIfReady?(): Promise<boolean>
+}
+export interface ManagedDeviceSyncController extends DeviceSyncController {
+  setAutoApply(enabled: boolean): void
+  flushAutoApplyIfReady(): Promise<boolean>
 }
 export const emptySyncUiState = (): SyncUiState => ({
   available: false,
   phase: 'idle',
+  stage: 'idle',
+  progress: null,
   enabled: false,
   paused: false,
   deviceId: '',
@@ -62,8 +79,15 @@ export const emptySyncUiState = (): SyncUiState => ({
   hasAccessToken: false,
   invite: null,
   pending: 0,
+  outgoingCount: 0,
+  lastSyncedAt: null,
+  devices: [],
   conflicts: [],
+  unresolvedConflictCount: 0,
   preview: null,
+  previewSummary: null,
+  autoApply: true,
+  autoApplyPending: false,
   diagnostics: null,
   message: null,
   error: null,
@@ -144,6 +168,172 @@ function sameRelayOrigin(left: string, right: string): boolean {
   }
 }
 
+const SYNC_SETTING_PREFIX = 'repeaty.sync'
+const autoApplyKey = (scope: string) => `${SYNC_SETTING_PREFIX}.autoApply:${scope}`
+const lastSyncedAtKey = (scope: string, groupId: string) =>
+  `${SYNC_SETTING_PREFIX}.lastSyncedAt:${scope}:${groupId}`
+const relayClockKey = (scope: string, groupId: string) =>
+  `${SYNC_SETTING_PREFIX}.relayClock:${scope}:${groupId}`
+
+function safeReadSetting(key: string): string | null {
+  try {
+    return readSetting(key)
+  } catch {
+    return null
+  }
+}
+
+function safeWriteSetting(key: string, value: string): void {
+  try {
+    writeSetting(key, value)
+  } catch {
+    /* Storage may be unavailable in non-browser or restricted environments. */
+  }
+}
+
+function readAutoApply(scope: string): boolean {
+  const raw = safeReadSetting(autoApplyKey(scope))
+  if (raw === 'false' || raw === '0') return false
+  if (raw === 'true' || raw === '1') return true
+  return true
+}
+
+function readLastSyncedAt(scope: string, groupId: string): string | null {
+  const raw = safeReadSetting(lastSyncedAtKey(scope, groupId))
+  if (!raw || !Number.isFinite(Date.parse(raw))) return null
+  return raw
+}
+
+function readRelayClock(scope: string, groupId: string): SyncClock | null {
+  const raw = safeReadSetting(relayClockKey(scope, groupId))
+  if (!raw) return null
+  try {
+    return parseSyncClock(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+function saveRelayClock(scope: string, groupId: string, clock: SyncClock): void {
+  safeWriteSetting(relayClockKey(scope, groupId), canonicalSyncValue(clock))
+}
+
+function mergeClocks(base: SyncClock | null, incoming: SyncClock): SyncClock {
+  const next: SyncClock = base ? { ...base } : {}
+  for (const [device, seq] of Object.entries(incoming)) {
+    const prev = Object.hasOwn(next, device) ? next[device]! : 0
+    next[device] = Math.max(prev, seq)
+  }
+  return next
+}
+
+function computeOutgoingCount(
+  localClock: SyncClock,
+  deviceId: string,
+  relayClock: SyncClock | null,
+  hasGroup: boolean,
+): number {
+  if (!hasGroup) return 0
+  if (relayClock) {
+    let total = 0
+    for (const [dev, seq] of Object.entries(localClock)) {
+      const confirmed = Object.hasOwn(relayClock, dev) ? relayClock[dev]! : 0
+      if (seq > confirmed) total += seq - confirmed
+    }
+    return total
+  }
+  return deviceId && Object.hasOwn(localClock, deviceId) ? localClock[deviceId]! : 0
+}
+
+function buildDevices(
+  deviceId: string,
+  hasGroup: boolean,
+  ...clocks: Array<SyncClock | null | undefined>
+): SyncDeviceInfo[] {
+  const ids = new Set<string>()
+  if (deviceId) ids.add(deviceId)
+  if (hasGroup) {
+    for (const clock of clocks) {
+      if (!clock) continue
+      for (const id of Object.keys(clock)) {
+        if (id) ids.add(id)
+      }
+    }
+  }
+  return [...ids]
+    .sort((a, b) => {
+      if (a === deviceId) return -1
+      if (b === deviceId) return 1
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+    .map((id) => ({ id, current: id === deviceId }))
+}
+
+function summarizeChanges(
+  events: readonly SyncEvent[],
+  includedIds?: ReadonlySet<string>,
+): SyncPreviewSummary {
+  const summary: SyncPreviewSummary = {
+    total: 0,
+    cards: 0,
+    notes: 0,
+    reviews: 0,
+    sources: 0,
+    decks: 0,
+    plugins: 0,
+    other: 0,
+  }
+  for (const event of events) {
+    if (includedIds && !includedIds.has(event.id)) continue
+    for (const change of event.changes) {
+      summary.total += 1
+      const store = change.store
+      if (store === 'cards' || store === 'retired:cards') summary.cards += 1
+      else if (store === 'notes' || store === 'retired:notes') summary.notes += 1
+      else if (store === 'reviews' || store === 'retired:reviews') summary.reviews += 1
+      else if (store === 'sources') summary.sources += 1
+      else if (store === 'decks') summary.decks += 1
+      else if (store.startsWith('values:')) summary.plugins += 1
+      else summary.other += 1
+    }
+  }
+  return summary
+}
+
+function formatAppliedMessage(summary: SyncPreviewSummary): string {
+  if (summary.total <= 0) return '同步更新已合入学习库。'
+  const parts: string[] = []
+  if (summary.cards) parts.push(t('{count} 张卡片', { count: summary.cards }))
+  if (summary.notes) parts.push(t('{count} 条笔记', { count: summary.notes }))
+  if (summary.reviews) parts.push(t('{count} 次评分', { count: summary.reviews }))
+  if (summary.sources) parts.push(t('{count} 份材料', { count: summary.sources }))
+  if (summary.decks) parts.push(t('{count} 个卡组', { count: summary.decks }))
+  if (summary.plugins) parts.push(t('{count} 项插件数据', { count: summary.plugins }))
+  if (summary.other) parts.push(t('{count} 项其他更改', { count: summary.other }))
+  if (!parts.length) return t('已合入 {count} 项更新', { count: summary.total })
+  return t('已合入 {count} 项更新：{detail}', {
+    count: summary.total,
+    detail: parts.join(' · '),
+  })
+}
+
+function combineMessages(...parts: Array<string | null | undefined>): string | null {
+  const active = parts.filter((part): part is string => Boolean(part))
+  if (!active.length) return null
+  if (active.length === 1) return active[0]!
+  return active.map((part) => t(part)).join('\n')
+}
+
+function recordTimestamp(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  for (const key of ['updatedAt', 'reviewedAt', 'submittedAt', 'createdAt']) {
+    const candidate = record[key]
+    if (typeof candidate === 'string' && candidate.trim()) return candidate
+  }
+  return undefined
+}
+
 /** Redact exceptions by translating known codes; never echo transport, token, or invitation payloads. */
 export function syncErrorMessage(issue: unknown): string {
   const code = typeof issue === 'string' ? issue : issue instanceof Error ? issue.message : ''
@@ -193,8 +383,12 @@ export function syncErrorMessage(issue: unknown): string {
 
 export function createSyncController(
   options: DeviceSyncOptions & { request: SyncRequest },
-): DeviceSyncController {
-  const data = shallowRef<SyncUiState>({ ...emptySyncUiState(), available: true })
+): ManagedDeviceSyncController {
+  const data = shallowRef<SyncUiState>({
+    ...emptySyncUiState(),
+    available: true,
+    autoApply: readAutoApply(options.scope),
+  })
   let alive = true,
     epoch = 0,
     active = false,
@@ -204,6 +398,8 @@ export function createSyncController(
   let activeTask: Promise<void> | undefined
   let refreshTask: Promise<void> | undefined
   let stagedToken = ''
+  let lastRelayClock: SyncClock | null = null
+  let loadedGroupId: string | null = null
   let preview:
     | {
         source: SyncSnapshot
@@ -237,18 +433,39 @@ export function createSyncController(
   function clearPreview() {
     preview = undefined
     choices = Object.create(null)
-    update({ preview: null, conflicts: [] })
+    update({
+      preview: null,
+      previewSummary: null,
+      conflicts: [],
+      unresolvedConflictCount: 0,
+      autoApplyPending: false,
+    })
   }
   async function status(call: SyncRequest) {
     const result = statusSchema.parse(await call('status'))
     const { transport, journal } = result
-    parseSyncClock(journal.clock)
+    const localClock = parseSyncClock(journal.clock)
+    const localReceivedClock = journal.receivedClock
+      ? parseSyncClock(journal.receivedClock)
+      : undefined
     if (data.value.groupId && data.value.groupId !== journal.groupId) {
       clearPreview()
       stagedToken = ''
-      update({ invite: null })
+      lastRelayClock = null
+      loadedGroupId = null
+      update({ invite: null, lastSyncedAt: null })
     }
     const hasGroup = Boolean(journal.groupId)
+    let lastSyncedAt = data.value.lastSyncedAt ?? null
+    if (hasGroup && journal.groupId && loadedGroupId !== journal.groupId) {
+      loadedGroupId = journal.groupId
+      lastSyncedAt = readLastSyncedAt(options.scope, journal.groupId)
+      lastRelayClock = readRelayClock(options.scope, journal.groupId)
+    } else if (!hasGroup) {
+      loadedGroupId = null
+      lastRelayClock = null
+      lastSyncedAt = null
+    }
     update({
       deviceId: transport.deviceId,
       enabled: transport.enabled,
@@ -259,6 +476,15 @@ export function createSyncController(
         ? transport.hasAccessToken
         : transport.hasAccessToken || Boolean(stagedToken),
       pending: journal.pending,
+      outgoingCount: computeOutgoingCount(localClock, transport.deviceId, lastRelayClock, hasGroup),
+      lastSyncedAt,
+      devices: buildDevices(
+        transport.deviceId,
+        hasGroup,
+        localClock,
+        localReceivedClock,
+        lastRelayClock,
+      ),
     })
     return result
   }
@@ -299,15 +525,46 @@ export function createSyncController(
       if (collected.length > SYNC_LIMITS.events) throw new Error('sync-batch-limit')
     }
   }
-  function showPlan(plan: SyncPlan, changedChoices = false) {
-    const conflicts = plan.conflicts.filter((entry) => !entry.choice && !entry.supersededBy)
+  function showPlan(plan: SyncPlan, changedChoices = false, notice?: string | null) {
+    const visibleConflicts = plan.conflicts.filter((entry) => !entry.supersededBy)
+    const unresolvedConflictCount = visibleConflicts.filter(
+      (entry) => !entry.resolvable || !entry.choice,
+    ).length
     const applied = new Set(plan.appliedIds)
-    const value = (entry: unknown) => {
+    const eventById = new Map((preview?.events ?? []).map((event) => [event.id, event]))
+    const unwrap = (entry: unknown) => {
       const envelope = entry as { present: boolean; value?: unknown }
       return envelope.present ? envelope.value : undefined
     }
-    update({
-      conflicts: conflicts.map((entry) => ({
+    const summary =
+      plan.blocked || !plan.appliedIds.length
+        ? null
+        : summarizeChanges(preview?.events ?? [], applied)
+    const items: SyncConflictItem[] = visibleConflicts.map((entry) => {
+      const baseValue = unwrap(entry.base)
+      const localValue = unwrap(entry.local)
+      const remoteValue = unwrap(entry.remote)
+      const isStructure = entry.kind === 'structure' || entry.store === 'library'
+      const causeEvent = !isStructure ? eventById.get(entry.eventId) : undefined
+      const causeChange = causeEvent?.changes.find(
+        (change) =>
+          (change.store === entry.store && change.id === entry.recordId) ||
+          (entry.store === 'retired:cards' &&
+            change.store === 'cards' &&
+            change.id === entry.recordId),
+      )
+      const localRow =
+        !isStructure && preview
+          ? syncRow(preview.source, entry.store, entry.recordId)?.value
+          : undefined
+      const localUpdatedAt = !isStructure
+        ? (recordTimestamp(localValue) ?? recordTimestamp(localRow))
+        : undefined
+      const remoteUpdatedAt = !isStructure
+        ? (recordTimestamp(remoteValue) ?? recordTimestamp(causeChange?.after))
+        : undefined
+      const remoteDeviceId = !isStructure ? causeEvent?.deviceId : undefined
+      return {
         id: entry.id,
         store: entry.store,
         recordId: entry.recordId,
@@ -315,27 +572,26 @@ export function createSyncController(
         fields: entry.path ? [entry.path] : [],
         kind: entry.kind,
         resolvable: entry.resolvable,
-        local: value(entry.local),
-        remote: value(entry.remote),
-      })),
-      preview:
-        plan.blocked || !plan.appliedIds.length
-          ? null
-          : {
-              changes:
-                preview?.events.reduce(
-                  (total, event) => total + (applied.has(event.id) ? event.changes.length : 0),
-                  0,
-                ) ?? 0,
-              events: plan.appliedIds.length,
-            },
-      message:
-        [
-          changedChoices ? '关联冲突已变化，请重新检查剩余的版本选择。' : null,
-          plan.pending.length ? syncErrorMessage('sync-dependency-missing') : null,
-        ]
-          .filter(Boolean)
-          .join('\n') || null,
+        base: baseValue,
+        local: localValue,
+        remote: remoteValue,
+        choice: entry.choice ?? null,
+        ...(remoteDeviceId ? { remoteDeviceId } : {}),
+        ...(localUpdatedAt ? { localUpdatedAt } : {}),
+        ...(remoteUpdatedAt ? { remoteUpdatedAt } : {}),
+        ...(entry.affectedRecords?.length ? { affectedRecords: entry.affectedRecords } : {}),
+      }
+    })
+    update({
+      conflicts: items,
+      unresolvedConflictCount,
+      preview: summary ? { changes: summary.total, events: plan.appliedIds.length } : null,
+      previewSummary: summary,
+      message: combineMessages(
+        notice,
+        changedChoices ? '关联冲突已变化，请重新检查剩余的版本选择。' : null,
+        plan.pending.length ? syncErrorMessage('sync-dependency-missing') : null,
+      ),
     })
   }
   function planWithChoices(input: SyncPlanInput) {
@@ -396,7 +652,14 @@ export function createSyncController(
   }
   async function buildPreview(call: SyncRequest) {
     preview = undefined
-    update({ preview: null, conflicts: [] })
+    update({
+      stage: 'planning',
+      progress: null,
+      preview: null,
+      previewSummary: null,
+      conflicts: [],
+      unresolvedConflictCount: 0,
+    })
     const base = await snapshot(call)
     if (!base.groupId) throw new Error('sync-not-enabled')
     const pending = await events(call, base.clock, base.groupId)
@@ -417,19 +680,80 @@ export function createSyncController(
     preview = { ...base, groupId: base.groupId, events: pending, plan }
     showPlan(plan, changedChoices)
   }
-  async function pushEventsToRelay(call: SyncRequest, groupId: string) {
+  async function rebuildPreviewPreservingChoices(
+    call: SyncRequest,
+    latest: {
+      source: SyncSnapshot
+      revision: number
+      clock: SyncClock
+      groupId: string | null
+    },
+  ) {
+    if (!latest.groupId) {
+      clearPreview()
+      throw new Error('sync-not-enabled')
+    }
+    update({ stage: 'planning', progress: null, autoApplyPending: false })
+    const pendingEvents = await events(call, latest.clock, latest.groupId)
+    const check = await snapshot(call)
+    if (check.groupId !== latest.groupId) {
+      clearPreview()
+      throw new Error('sync-preview-stale')
+    }
+    if (check.revision !== latest.revision || !sameSyncValue(check.clock, latest.clock)) {
+      preview = undefined
+      update({
+        stage: 'idle',
+        progress: null,
+        preview: null,
+        previewSummary: null,
+        autoApplyPending: false,
+      })
+      throw new Error('sync-preview-stale')
+    }
+    const input: SyncPlanInput = {
+      snapshot: latest.source,
+      events: pendingEvents,
+      appliedClock: latest.clock,
+      groupId: latest.groupId,
+    }
+    const { plan, changedChoices } = planWithChoices(input)
+    preview = { ...latest, groupId: latest.groupId, events: pendingEvents, plan }
+    showPlan(plan, changedChoices, '学习库刚有变化，已重新核对')
+  }
+  async function pushEventsToRelay(
+    call: SyncRequest,
+    groupId: string,
+    localClock: SyncClock,
+  ): Promise<SyncClock> {
+    update({ stage: 'uploading', progress: null })
     const relay = relayStatusSchema.parse(await call('relay/status'))
     if (relay.groupId !== groupId) throw new Error('sync-wrong-group')
     const cursor = parseSyncClock(relay.receivedClock)
+    lastRelayClock = { ...cursor }
+    saveRelayClock(options.scope, groupId, lastRelayClock)
+    let totalToPush = 0
+    for (const [dev, seq] of Object.entries(localClock)) {
+      const confirmed = Object.hasOwn(cursor, dev) ? cursor[dev]! : 0
+      if (seq > confirmed) totalToPush += seq - confirmed
+    }
+    let pushed = 0
+    update({
+      stage: 'uploading',
+      progress: totalToPush > 0 ? { done: 0, total: totalToPush } : null,
+      outgoingCount: totalToPush,
+    })
     let limit = 128
     while (true) {
       const batch = parseSyncEvents(await call('journal/list', { clock: cursor, limit }), groupId)
-      if (!batch.length) return
+      if (!batch.length) return lastRelayClock ?? cursor
       try {
         const response = z
           .object({ receivedClock: z.unknown() })
           .parse(await call('relay/events/push', { events: batch }))
-        parseSyncClock(response.receivedClock)
+        const confirmed = parseSyncClock(response.receivedClock)
+        lastRelayClock = mergeClocks(lastRelayClock, confirmed)
+        saveRelayClock(options.scope, groupId, lastRelayClock)
       } catch (issue) {
         if (issue instanceof Error && issue.message === 'sync-message-limit' && batch.length > 1) {
           limit = Math.max(1, Math.floor(Math.min(limit, batch.length) / 2))
@@ -441,9 +765,17 @@ export function createSyncController(
         if (event.sequence <= (cursor[event.deviceId] ?? 0)) throw invalid()
         cursor[event.deviceId] = event.sequence
       }
+      pushed += batch.length
+      const total = Math.max(totalToPush, pushed)
+      update({
+        stage: 'uploading',
+        progress: { done: pushed, total },
+        outgoingCount: computeOutgoingCount(localClock, data.value.deviceId, lastRelayClock, true),
+      })
     }
   }
   async function pushObjectsToRelay(call: SyncRequest) {
+    update({ stage: 'uploading-attachments', progress: null })
     const { objects } = inventorySchema.parse(await call('objects/info'))
     if (!objects.length) return
     const relayInventory = relayInventorySchema.parse(await call('relay/objects/list'))
@@ -452,31 +784,70 @@ export function createSyncController(
         .filter((entry) => entry.complete)
         .map((entry) => `${entry.kind}\0${entry.id}\0${entry.mime}\0${entry.hash}\0${entry.size}`),
     )
-    for (const object of objects) {
+    const pendingObjects = objects.filter((object) => {
       const key = `${object.kind}\0${object.id}\0${object.mime}\0${object.hash}\0${object.size}`
-      if (completeOnRelay.has(key)) continue
+      return !completeOnRelay.has(key)
+    })
+    if (!pendingObjects.length) return
+    const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_BYTES))
+    const total = pendingObjects.reduce((sum, object) => sum + chunkCount(object.size), 0)
+    let done = 0
+    update({ stage: 'uploading-attachments', progress: { done, total } })
+    for (const object of pendingObjects) {
+      const objChunks = chunkCount(object.size)
       const progress = progressSchema.parse(await call('relay/objects/init', { object }))
-      if (!progress.complete) {
-        const received = new Set(progress.received)
-        for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
-          if (received.has(index)) continue
-          const offset = index * CHUNK_BYTES
-          const chunk = chunkSchema.parse(await call('objects/read', { object, offset }))
-          if (chunk.offset !== offset) throw invalid()
-          progressSchema.parse(await call('relay/objects/write', { object, ...chunk }))
-        }
+      if (progress.complete) {
+        done += objChunks
+        update({ stage: 'uploading-attachments', progress: { done: Math.min(done, total), total } })
+        continue
+      }
+      const received = new Set(progress.received)
+      if (object.size === 0) {
         const finished = z
           .object({ complete: z.literal(true) })
           .parse(await call('relay/objects/finish', { object }))
         if (!finished.complete) throw invalid()
+        done += 1
+        update({ stage: 'uploading-attachments', progress: { done: Math.min(done, total), total } })
+        continue
       }
+      for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
+        if (received.has(index)) {
+          done += 1
+          update({
+            stage: 'uploading-attachments',
+            progress: { done: Math.min(done, total), total },
+          })
+          continue
+        }
+        const offset = index * CHUNK_BYTES
+        const chunk = chunkSchema.parse(await call('objects/read', { object, offset }))
+        if (chunk.offset !== offset) throw invalid()
+        progressSchema.parse(await call('relay/objects/write', { object, ...chunk }))
+        done += 1
+        update({ stage: 'uploading-attachments', progress: { done: Math.min(done, total), total } })
+      }
+      const finished = z
+        .object({ complete: z.literal(true) })
+        .parse(await call('relay/objects/finish', { object }))
+      if (!finished.complete) throw invalid()
     }
   }
-  async function pullEventsFromRelay(call: SyncRequest, groupId: string) {
+  async function pullEventsFromRelay(call: SyncRequest, groupId: string, relayClock: SyncClock) {
     const local = journalSchema.parse(await call('journal/status'))
     if (local.groupId !== groupId) throw new Error('sync-workspace-changed')
     // This traversal cursor never becomes the applied frontier. The receiver acknowledges only contiguous receipt.
     const cursor = parseSyncClock(local.receivedClock ?? {})
+    let expectedTotal = 0
+    for (const [dev, seq] of Object.entries(relayClock)) {
+      const received = Object.hasOwn(cursor, dev) ? cursor[dev]! : 0
+      if (seq > received) expectedTotal += seq - received
+    }
+    let pulled = 0
+    update({
+      stage: 'downloading',
+      progress: expectedTotal > 0 ? { done: 0, total: expectedTotal } : null,
+    })
     let limit = 128
     while (true) {
       let batch: SyncEvent[]
@@ -498,12 +869,21 @@ export function createSyncController(
         if (event.sequence <= (cursor[event.deviceId] ?? 0)) throw invalid()
         cursor[event.deviceId] = event.sequence
       }
+      pulled += batch.length
+      const total = Math.max(expectedTotal, pulled)
+      update({ stage: 'downloading', progress: { done: pulled, total } })
     }
   }
   async function pullObjectsFromRelay(call: SyncRequest) {
+    update({ stage: 'downloading-attachments', progress: null })
     const { objects } = relayInventorySchema.parse(await call('relay/objects/list'))
-    for (const entry of objects) {
-      if (!entry.complete) continue
+    const completeEntries = objects.filter((entry) => entry.complete)
+    if (!completeEntries.length) return
+    const toDownload: Array<{
+      object: { kind: 'media' | 'document'; id: string; mime: string; hash: string; size: number }
+      received: Set<number>
+    }> = []
+    for (const entry of completeEntries) {
       const object = {
         kind: entry.kind,
         id: entry.id,
@@ -513,13 +893,44 @@ export function createSyncController(
       }
       const progress = progressSchema.parse(await call('objects/info', { object }))
       if (progress.complete) continue
-      const received = new Set(progress.received)
+      toDownload.push({ object, received: new Set(progress.received) })
+    }
+    if (!toDownload.length) return
+    const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_BYTES))
+    const total = toDownload.reduce((sum, item) => sum + chunkCount(item.object.size), 0)
+    let done = 0
+    update({ stage: 'downloading-attachments', progress: { done, total } })
+    for (const { object, received } of toDownload) {
+      if (object.size === 0) {
+        const finished = z
+          .object({ complete: z.literal(true) })
+          .parse(await call('objects/finish', { object }))
+        if (!finished.complete) throw invalid()
+        done += 1
+        update({
+          stage: 'downloading-attachments',
+          progress: { done: Math.min(done, total), total },
+        })
+        continue
+      }
       for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
-        if (received.has(index)) continue
+        if (received.has(index)) {
+          done += 1
+          update({
+            stage: 'downloading-attachments',
+            progress: { done: Math.min(done, total), total },
+          })
+          continue
+        }
         const offset = index * CHUNK_BYTES
         const chunk = chunkSchema.parse(await call('relay/objects/read', { object, offset }))
         if (chunk.offset !== offset) throw invalid()
         progressSchema.parse(await call('objects/write', { object, ...chunk }))
+        done += 1
+        update({
+          stage: 'downloading-attachments',
+          progress: { done: Math.min(done, total), total },
+        })
       }
       const finished = z
         .object({ complete: z.literal(true) })
@@ -527,18 +938,88 @@ export function createSyncController(
       if (!finished.complete) throw invalid()
     }
   }
-  async function exchange(call: SyncRequest) {
+  function receivedUpdateCount(
+    built: NonNullable<typeof preview>,
+    fallbackPending: number,
+  ): number {
+    if (!built.plan.blocked && built.plan.appliedIds.length > 0) {
+      const summary = summarizeChanges(built.events, new Set(built.plan.appliedIds))
+      return summary.total > 0 ? summary.total : built.plan.appliedIds.length
+    }
+    const waitingIds = new Set(built.plan.pending.map((entry) => entry.eventId))
+    const candidateChanges = built.events
+      .filter((event) => !waitingIds.has(event.id))
+      .reduce((sum, event) => sum + event.changes.length, 0)
+    return candidateChanges > 0 ? candidateChanges : fallbackPending || built.events.length
+  }
+  async function exchange(call: SyncRequest, generation: number) {
     clearPreview()
     const currentStatus = await status(call)
     const groupId = currentStatus.journal.groupId
     if (!groupId || !currentStatus.transport.enabled) throw new Error('sync-not-enabled')
     if (currentStatus.transport.paused) throw new Error('sync-paused')
     if (!currentStatus.transport.relayUrl) throw new Error('sync-relay-required')
-    await pushEventsToRelay(call, groupId)
+    const localClock = parseSyncClock(currentStatus.journal.clock)
+    const relayClockAfterPush = await pushEventsToRelay(call, groupId, localClock)
     await pushObjectsToRelay(call)
-    await pullEventsFromRelay(call, groupId)
+    await pullEventsFromRelay(call, groupId, relayClockAfterPush)
     await pullObjectsFromRelay(call)
-    update({ message: '同步交换完成。请预览收到的更新，再确认合入。' })
+
+    const syncedAt = new Date().toISOString()
+    safeWriteSetting(lastSyncedAtKey(options.scope, groupId), syncedAt)
+    update({ lastSyncedAt: syncedAt })
+
+    const afterStatus = await status(call)
+    if (afterStatus.journal.pending === 0) {
+      update({ stage: 'idle', progress: null, autoApplyPending: false, message: '已是最新' })
+      return
+    }
+
+    await buildPreview(call)
+    const built = preview
+    if (!built) {
+      update({ stage: 'idle', progress: null, autoApplyPending: false, message: '已是最新' })
+      return
+    }
+
+    const unresolved = built.plan.conflicts.filter(
+      (entry) => !entry.supersededBy && (!entry.resolvable || !entry.choice),
+    ).length
+    if (!built.plan.blocked && built.plan.appliedIds.length === 0) {
+      if (built.plan.pending.length === 0) {
+        update({ stage: 'idle', progress: null, autoApplyPending: false, message: '已是最新' })
+      }
+      return
+    }
+
+    if (data.value.autoApply && unresolved === 0 && !built.plan.blocked) {
+      if (!options.blockedReason()) {
+        await apply(call, generation, { auto: true })
+        return
+      }
+      const count = receivedUpdateCount(built, afterStatus.journal.pending)
+      update({
+        stage: 'idle',
+        progress: null,
+        autoApplyPending: true,
+        message: combineMessages(
+          t('收到 {count} 项更新', { count }),
+          built.plan.pending.length ? syncErrorMessage('sync-dependency-missing') : null,
+        ),
+      })
+      return
+    }
+
+    const count = receivedUpdateCount(built, afterStatus.journal.pending)
+    update({
+      stage: 'idle',
+      progress: null,
+      autoApplyPending: false,
+      message: combineMessages(
+        t('收到 {count} 项更新', { count }),
+        built.plan.pending.length ? syncErrorMessage('sync-dependency-missing') : null,
+      ),
+    })
   }
   async function documentBodies(call: SyncRequest, next: SyncSnapshot) {
     const required = new Set(
@@ -603,24 +1084,45 @@ export function createSyncController(
     }
     return result
   }
-  async function apply(call: SyncRequest, generation: number) {
-    if (options.blockedReason()) throw new Error('sync-study-active')
+  async function apply(
+    call: SyncRequest,
+    generation: number,
+    opts: { auto?: boolean } = {},
+  ): Promise<boolean> {
+    if (options.blockedReason()) {
+      if (opts.auto) {
+        update({ stage: 'idle', progress: null, autoApplyPending: true })
+        return false
+      }
+      throw new Error('sync-study-active')
+    }
+    if (!preview) {
+      await buildPreview(call)
+    }
     const pending = preview
     if (!pending || pending.plan.blocked || !pending.plan.appliedIds.length)
       throw new Error('sync-conflict-blocked')
+    update({ stage: 'applying', progress: null })
     const latest = await snapshot(call)
-    if (
-      latest.groupId !== pending.groupId ||
-      latest.revision !== pending.revision ||
-      !sameSyncValue(latest.clock, pending.clock)
-    ) {
+    if (latest.groupId !== pending.groupId) {
       clearPreview()
       throw new Error('sync-preview-stale')
     }
+    if (latest.revision !== pending.revision || !sameSyncValue(latest.clock, pending.clock)) {
+      await rebuildPreviewPreservingChoices(call, latest)
+      return false
+    }
+    const appliedSummary = summarizeChanges(pending.events, new Set(pending.plan.appliedIds))
     const bodies = await documentBodies(call, pending.plan.snapshot)
     const retired = snapshotToRetired(pending.plan.snapshot, bodies)
     current(generation)
-    if (options.blockedReason()) throw new Error('sync-study-active')
+    if (options.blockedReason()) {
+      if (opts.auto) {
+        update({ stage: 'idle', progress: null, autoApplyPending: true })
+        return false
+      }
+      throw new Error('sync-study-active')
+    }
     committing = true
     try {
       await options.apply(
@@ -649,13 +1151,19 @@ export function createSyncController(
     }
     current(generation)
     clearPreview()
-    update({ message: '同步更新已合入学习库。' })
+    update({
+      stage: 'idle',
+      progress: null,
+      autoApplyPending: false,
+      message: formatAppliedMessage(appliedSummary),
+    })
     try {
       await options.afterApply?.()
     } catch {
       if (alive && generation === epoch && options.current())
         update({ error: '同步已合入，但插件设置暂未刷新，请重新打开学习库。' })
     }
+    return true
   }
   async function execute(action: SyncAction, call: SyncRequest, generation: number) {
     switch (action.type) {
@@ -685,6 +1193,10 @@ export function createSyncController(
           if (action.clearAccessToken) payload.clearAccessToken = true
           else if (accessToken) payload.accessToken = accessToken
           await call('configure', payload)
+          if (relayUrl !== data.value.relayUrl) {
+            lastRelayClock = null
+            safeWriteSetting(relayClockKey(options.scope, data.value.groupId), '')
+          }
           update({ invite: null, message: '中继配置已保存。' })
         } else {
           const originChanged =
@@ -748,22 +1260,34 @@ export function createSyncController(
       case 'invite':
         update({ invite: JSON.stringify(inviteSchema.parse(await call('invite'))) })
         break
-      case 'leave':
+      case 'leave': {
+        const previousGroupId = data.value.groupId
         await call('leave')
         clearPreview()
         stagedToken = ''
+        lastRelayClock = null
+        loadedGroupId = null
+        if (previousGroupId) {
+          safeWriteSetting(lastSyncedAtKey(options.scope, previousGroupId), '')
+          safeWriteSetting(relayClockKey(options.scope, previousGroupId), '')
+        }
         update({
           invite: null,
           groupId: null,
           relayUrl: '',
           hasAccessToken: false,
           pending: 0,
+          outgoingCount: 0,
+          lastSyncedAt: null,
+          devices: buildDevices(data.value.deviceId, false),
+          autoApplyPending: false,
           message: '已退出同步组，学习内容和插件数据保留。',
         })
         break
+      }
       case 'pause':
         await call('pause')
-        update({ invite: null })
+        update({ invite: null, autoApplyPending: false })
         break
       case 'resume':
         await call('resume')
@@ -771,8 +1295,11 @@ export function createSyncController(
       case 'clearInvite':
         update({ invite: null })
         return
+      case 'setAutoApply':
+      case 'flushAutoApply':
+        return
       case 'exchange':
-        await exchange(call)
+        await exchange(call, generation)
         break
       case 'preview':
         await buildPreview(call)
@@ -856,10 +1383,101 @@ export function createSyncController(
     }
     await status(call)
   }
+  function setAutoApply(enabled: boolean) {
+    if (!alive || !options.current()) return
+    const next = Boolean(enabled)
+    safeWriteSetting(autoApplyKey(options.scope), next ? 'true' : 'false')
+    update({
+      autoApply: next,
+      ...(!next ? { autoApplyPending: false } : {}),
+    })
+  }
+  async function flushAutoApplyIfReady(): Promise<boolean> {
+    if (!alive || !options.current()) return false
+    if (!data.value.autoApply || !data.value.autoApplyPending) return false
+    if (options.blockedReason()) return false
+    if (active) return false
+    active = true
+    const generation = ++epoch
+    const previousActive = activeTask
+    const previousRefresh = refreshTask
+    let applied = false
+    update({ phase: 'busy', stage: 'planning', progress: null, error: null })
+    let task!: Promise<void>
+    task = (async () => {
+      try {
+        if (previousActive) await previousActive.catch(() => {})
+        if (previousRefresh) await previousRefresh.catch(() => {})
+        if (!alive || generation !== epoch || !options.current()) return
+        if (!data.value.autoApply || !data.value.autoApplyPending) return
+        if (options.blockedReason()) return
+        const call = request(generation)
+        const currentStatus = await status(call)
+        if (
+          !currentStatus.journal.groupId ||
+          !currentStatus.transport.enabled ||
+          currentStatus.transport.paused
+        ) {
+          update({ autoApplyPending: false })
+          return
+        }
+        if (currentStatus.journal.pending === 0) {
+          clearPreview()
+          update({ autoApplyPending: false })
+          return
+        }
+        await buildPreview(call)
+        const built = preview
+        if (!built || built.plan.appliedIds.length === 0) {
+          update({ autoApplyPending: false })
+          return
+        }
+        const unresolved = built.plan.conflicts.filter(
+          (entry) => !entry.supersededBy && (!entry.resolvable || !entry.choice),
+        ).length
+        if (unresolved > 0 || built.plan.blocked) {
+          update({ autoApplyPending: false })
+          return
+        }
+        if (options.blockedReason()) return
+        applied = await apply(call, generation, { auto: true })
+        await status(call)
+      } catch (issue) {
+        if (alive && generation === epoch && options.current()) {
+          update({
+            phase: 'error',
+            stage: 'idle',
+            progress: null,
+            autoApplyPending: false,
+            error: syncErrorMessage(issue),
+          })
+        }
+      } finally {
+        if (activeTask === task) activeTask = undefined
+        if (alive && generation === epoch) {
+          active = false
+          if (data.value.phase === 'busy') update({ phase: 'idle', stage: 'idle', progress: null })
+          else if (data.value.stage !== 'idle' || data.value.progress !== null)
+            update({ stage: 'idle', progress: null })
+        }
+      }
+    })()
+    activeTask = task
+    await task
+    return applied
+  }
   async function run(action: SyncAction) {
     if (!alive || !options.current()) return
     if (action.type === 'clearInvite') {
       if (data.value.invite !== null) update({ invite: null })
+      return
+    }
+    if (action.type === 'setAutoApply') {
+      setAutoApply(action.enabled)
+      return
+    }
+    if (action.type === 'flushAutoApply') {
+      await flushAutoApplyIfReady()
       return
     }
     if (action.type === 'cancel') {
@@ -870,11 +1488,17 @@ export function createSyncController(
       const generation = ++epoch
       active = true
       clearPreview()
-      update({ phase: 'busy', error: null, message: syncErrorMessage('sync-cancelled') })
+      update({
+        phase: 'busy',
+        stage: 'idle',
+        progress: null,
+        error: null,
+        message: syncErrorMessage('sync-cancelled'),
+      })
       await options.request('cancel', {}).catch(() => {})
       if (alive && generation === epoch && options.current()) {
         active = false
-        update({ phase: 'idle' })
+        update({ phase: 'idle', stage: 'idle', progress: null })
       }
       return
     }
@@ -883,7 +1507,13 @@ export function createSyncController(
     const generation = ++epoch
     const previousActive = activeTask
     const previousRefresh = refreshTask
-    update({ phase: 'busy', error: null, ...(action.type === 'refresh' ? {} : { message: null }) })
+    update({
+      phase: 'busy',
+      stage: 'idle',
+      progress: null,
+      error: null,
+      ...(action.type === 'refresh' ? {} : { message: null }),
+    })
     let task!: Promise<void>
     task = (async () => {
       try {
@@ -893,12 +1523,14 @@ export function createSyncController(
         await execute(action, request(generation), generation)
       } catch (issue) {
         if (alive && generation === epoch && options.current())
-          update({ phase: 'error', error: syncErrorMessage(issue) })
+          update({ phase: 'error', stage: 'idle', progress: null, error: syncErrorMessage(issue) })
       } finally {
         if (activeTask === task) activeTask = undefined
         if (alive && generation === epoch) {
           active = false
-          if (data.value.phase === 'busy') update({ phase: 'idle' })
+          if (data.value.phase === 'busy') update({ phase: 'idle', stage: 'idle', progress: null })
+          else if (data.value.stage !== 'idle' || data.value.progress !== null)
+            update({ stage: 'idle', progress: null })
         }
       }
     })()
@@ -908,6 +1540,8 @@ export function createSyncController(
   return {
     state,
     run,
+    setAutoApply,
+    flushAutoApplyIfReady,
     async refresh() {
       if (!alive || active || activeTask || refreshing || !options.current()) return
       const generation = epoch
@@ -933,6 +1567,8 @@ export function createSyncController(
       epoch++
       active = false
       stagedToken = ''
+      lastRelayClock = null
+      loadedGroupId = null
       preview = undefined
       choices = Object.create(null)
       data.value = emptySyncUiState()

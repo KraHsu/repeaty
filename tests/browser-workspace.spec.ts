@@ -15,7 +15,7 @@ async function folderFallback(page: Page) {
   )
 }
 async function open(page: Page, path: string) {
-  await page.getByRole('button', { name: '工作目录', exact: true }).first().click()
+  await page.locator('.main-nav').getByRole('button', { name: '学习库', exact: true }).click()
   await page.getByLabel('选择工作目录文件夹', { exact: true }).setInputFiles(path)
   await expect(page.getByRole('region', { name: '工作目录预览' })).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: '开始试用', exact: true }).click()
@@ -91,7 +91,7 @@ test('a real directory supports trial review, editing, source versions and a com
     await page.getByRole('button', { name: '练习历史', exact: true }).click()
     await page.locator('.attempt-history-trigger').first().click()
     await expect(page.locator('.attempt-body')).toContainText('attempt')
-    await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+    await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
     const downloaded = page.waitForEvent('download')
     await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
     const download = await downloaded
@@ -103,7 +103,7 @@ test('a real directory supports trial review, editing, source versions and a com
     expect(restored.library.attempts).toHaveLength(3)
     expect(restored.library.attempts[0]!.code).toContain('attempt 0')
     expect(restored.assets).toHaveLength(env.assets.length)
-    await page.getByRole('button', { name: '工作目录', exact: true }).first().click()
+    await page.locator('.main-nav').getByRole('button', { name: '学习库', exact: true }).click()
     await page.screenshot({ path: testInfo.outputPath('workspace-trial.png'), fullPage: true })
     await page.getByRole('button', { name: '返回浏览器学习库', exact: true }).click()
     await expect(page.getByRole('dialog', { name: '结束当前试用' })).toBeVisible()
@@ -135,7 +135,7 @@ test('unfinished and incomplete directories and cancelled reads leave the browse
     await page.goto('./')
     await expect(page.locator('.deck-title').first()).toBeVisible()
     const original = await storedLibrary(page)
-    await page.getByRole('button', { name: '工作目录', exact: true }).click()
+    await page.locator('.main-nav').getByRole('button', { name: '学习库', exact: true }).click()
     const input = page.getByLabel('选择工作目录文件夹', { exact: true })
     await writeFile(join(env.path, '.repeaty/state.sqlite3-wal'), 'not-checkpointed')
     await input.setInputFiles(env.path)
@@ -157,7 +157,7 @@ test('unfinished and incomplete directories and cancelled reads leave the browse
     await expect(page.getByRole('button', { name: '开始试用', exact: true })).toHaveCount(0)
     expect(await storedLibrary(page)).toEqual(original)
     await open(page, env.path)
-    await page.getByRole('button', { name: '工作目录', exact: true }).first().click()
+    await page.locator('.main-nav').getByRole('button', { name: '学习库', exact: true }).click()
     await page.getByRole('button', { name: '返回浏览器学习库', exact: true }).click()
     // Foreground activity recorded in the trial is exportable progress too.
     const ending = page.getByRole('dialog', { name: '结束当前试用', exact: true })
@@ -236,7 +236,7 @@ test('the read-only directory picker runs in a real Worker and the English narro
     await setInterfaceLanguage(page, 'en')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('.app-layout')).toHaveClass(/mobile-shell/)
-    await clickMainNav(page, 'Workspace')
+    await clickMainNav(page, 'Library')
     await page.getByRole('button', { name: 'Open local workspace', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Workspace preview' })).toBeVisible({
       timeout: 30_000,
@@ -253,7 +253,7 @@ test('the read-only directory picker runs in a real Worker and the English narro
       path: testInfo.outputPath('workspace-trial-en-narrow.png'),
       fullPage: true,
     })
-    await clickMainNav(page, 'Workspace')
+    await clickMainNav(page, 'Library')
     await page.getByRole('button', { name: 'Return to browser library', exact: true }).click()
     expect(await directoryDigest(env.path)).toEqual(before)
   } finally {

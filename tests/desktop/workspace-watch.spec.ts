@@ -41,7 +41,7 @@ async function storage(page: Page) {
     return { root: active.path, docs }
   })
 }
-const sidebar = (page: Page) => page.getByRole('button', { name: '工作目录', exact: true })
+const sidebar = (page: Page) => page.getByRole('button', { name: '学习库', exact: true })
 const pending = (page: Page) => sidebar(page).locator('.nav-count')
 async function openFiles(page: Page) {
   await sidebar(page).click()
@@ -69,7 +69,7 @@ test('automatically detects saves and renames, keeps a review stable, and refuse
   await separator.press('Home')
   await expect(page.locator('.app-layout')).toHaveClass(/sidebar-collapsed/)
   await expect(pending(page)).toBeVisible()
-  await expect(sidebar(page)).toHaveAttribute('aria-description', '1 项文件修改待检查')
+  await expect(sidebar(page)).toHaveAttribute('aria-description', '1 项文件修改·待检查')
   await separator.press('End')
   await expect(page.locator('.card-question')).toContainText('保存时的原题目')
   unchangedLearning(await storedLibrary(page), before)

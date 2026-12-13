@@ -1,6 +1,7 @@
 import { beforeEach, expect, it } from 'vitest'
 import {
   navigationPreferences,
+  orderedGroupedNavigation,
   orderedNavigation,
   restoreNavigationPreferences,
   setNavigationPreference,
@@ -41,4 +42,26 @@ it('restores separate library choices without persisting defaults', () => {
   restoreNavigationPreferences()
   expect(navigationPreferences.hidden).toEqual([])
   expect(data.size).toBe(0)
+})
+it('reorders items within each navigation section without crossing section boundaries', () => {
+  setNavigationPreference('order', ['help', 'cards', 'overview', 'settings'])
+  const ordered = orderedGroupedNavigation(
+    [
+      { id: 'overview', group: 'learning' as const },
+      { id: 'cards', group: 'learning' as const },
+      { id: 'workspace', group: 'library' as const },
+      { id: 'data', group: 'system' as const },
+      { id: 'settings', group: 'system' as const },
+      { id: 'help', group: 'system' as const },
+    ],
+    ['learning', 'library', 'system'] as const,
+  )
+  expect(ordered.map((x) => x.id)).toEqual([
+    'cards',
+    'overview',
+    'workspace',
+    'help',
+    'settings',
+    'data',
+  ])
 })

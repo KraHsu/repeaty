@@ -178,7 +178,7 @@ export async function readingIntervalFlow(
   await dialog.getByRole('button', { name: '保存阅读安排', exact: true }).click()
   await expect(dialog).toHaveCount(0)
 
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
@@ -191,7 +191,7 @@ export async function readingIntervalFlow(
   await page.getByRole('button', { name: '重置间隔', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: '重置间隔', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'intervals.repeaty', mimeType: 'application/zip', buffer: bytes })

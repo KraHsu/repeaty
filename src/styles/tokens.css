@@ -114,6 +114,13 @@
   --app-rating-easy-bg: transparent;
   --app-rating-easy-hover: rgba(28, 95, 163, 0.12);
   --app-rating-easy-border: transparent;
+  /* Conflict diff tokens (paired light/dark, >= 4.5:1 text contrast). */
+  --diff-add-bg: #dcf4e5;
+  --diff-add-fg: #14532d;
+  --diff-add: var(--diff-add-fg);
+  --diff-del-bg: #fce4e2;
+  --diff-del-fg: #8c1d18;
+  --diff-del: var(--diff-del-fg);
 }
 
 :root.dark {
@@ -168,6 +175,12 @@
   --app-rating-easy-bg: transparent;
   --app-rating-easy-hover: rgba(130, 190, 255, 0.14);
   --app-rating-easy-border: transparent;
+  --diff-add-bg: #1e3a29;
+  --diff-add-fg: #9ae6b4;
+  --diff-add: var(--diff-add-fg);
+  --diff-del-bg: #4a2323;
+  --diff-del-fg: #ffb4ab;
+  --diff-del: var(--diff-del-fg);
 }
 
 @media (pointer: coarse) {

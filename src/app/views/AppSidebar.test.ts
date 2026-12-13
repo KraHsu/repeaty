@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, h, ref } from 'vue'
+import { createApp, h, nextTick, ref } from 'vue'
 import { resetNavigationPreferences, setNavigationPreference } from '../../navigation-preferences'
+import { useNotifications } from '../../notifications'
 import AppSidebar from './AppSidebar.vue'
 
 const context = vi.hoisted(() => ({
@@ -37,6 +39,28 @@ vi.mock('@nuxt/ui/components/Button.vue', async () => {
         (_, { attrs, slots }) =>
         () =>
           h('button', attrs, slots.default?.()),
+    }),
+  }
+})
+vi.mock('@nuxt/ui/components/Popover.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      props: ['open'],
+      emits: ['update:open'],
+      setup(props, { slots, emit }) {
+        return () =>
+          h('div', { 'data-mock-popover': '' }, [
+            h(
+              'div',
+              {
+                onClick: () => emit('update:open', !props.open),
+              },
+              slots.default?.(),
+            ),
+            props.open ? h('div', { 'data-mock-popover-content': '' }, slots.content?.()) : null,
+          ])
+      },
     }),
   }
 })
@@ -141,7 +165,7 @@ it('realigns the active background when a viewport change only moves links and r
   expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(17)
 })
 
-it('renders shared navigation preferences, plugin pages, and workspace pending counts from useNavigationItems', () => {
+it('preserves 3 section headings under custom order, shows workspace and sync badges, and routes pending clicks', () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -153,7 +177,7 @@ it('renders shared navigation preferences, plugin pages, and workspace pending c
   context.workspaceBrowser = {}
   context.workspacePendingCount.value = 4
   setNavigationPreference('hidden', ['data'])
-  setNavigationPreference('order', ['settings', 'workspace', 'overview'])
+  setNavigationPreference('order', ['cards', 'overview', 'help', 'settings'])
 
   const pluginEntry = {
     key: 'review-history/page',
@@ -161,6 +185,23 @@ it('renders shared navigation preferences, plugin pages, and workspace pending c
     contribution: { id: 'page', title: '答题历史' },
   }
   const openPluginPage = vi.fn()
+  const openWorkspacePending = vi.fn()
+  const attention = ref({
+    items: [],
+    count: 2,
+    syncing: false,
+    visible: true,
+    tone: 'warning' as const,
+    workspacePendingCount: 4,
+    hasWorkspaceDetectionError: false,
+    syncPendingCount: 0,
+    syncUnresolvedConflictCount: 2,
+    syncHasConflicts: true,
+    syncHasError: false,
+    hasAutoBackupError: false,
+    mobileBadgeCount: 6,
+    hasMobileBadgeError: true,
+  })
   context.application = {
     library: ref({ practices: [] }),
     tab: ref('overview'),
@@ -168,10 +209,12 @@ it('renders shared navigation preferences, plugin pages, and workspace pending c
     mixed: ref(),
     modal: ref(),
     navigate: vi.fn(),
+    openWorkspacePending,
     openHistory: vi.fn(),
     pluginPages: ref([pluginEntry]),
     activePluginPage: ref(),
     openPluginPage,
+    attention,
   }
 
   const host = document.createElement('div')
@@ -183,14 +226,151 @@ it('renders shared navigation preferences, plugin pages, and workspace pending c
     host.remove()
   })
 
+  const headings = [...host.querySelectorAll('.sidebar-group-heading')].map((el) =>
+    el.textContent?.trim(),
+  )
+  expect(headings).toEqual(['学习', '资料库', '系统'])
+
   const navIds = [...host.querySelectorAll<HTMLElement>('.main-nav [data-navigation-id]')].map(
     (el) => el.dataset.navigationId,
   )
-  expect(navIds.slice(0, 3)).toEqual(['settings', 'workspace', 'overview'])
+  expect(navIds.slice(0, 2)).toEqual(['cards', 'overview'])
   expect(navIds).not.toContain('data')
   expect(navIds).toContain('plugin:review-history/page')
+  expect(navIds.indexOf('help')).toBeLessThan(navIds.indexOf('settings'))
+
   expect(host.querySelector('.workspace-nav .nav-count')?.textContent).toBe('4')
+  expect(host.querySelector('.settings-nav .nav-count')?.textContent).toBe('!')
+  expect(host.querySelector('.settings-nav')?.getAttribute('aria-description')).toBe(
+    '2 处同步冲突需要选择',
+  )
+
+  host.querySelector<HTMLButtonElement>('.workspace-nav')?.click()
+  expect(openWorkspacePending).toHaveBeenCalledOnce()
 
   host.querySelector<HTMLButtonElement>('[data-plugin-page="review-history/page"]')?.click()
   expect(openPluginPage).toHaveBeenCalledWith('review-history', 'page')
+})
+
+it('renders the Library Switcher Capsule with recent libraries and Manage libraries action', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  context.workspaceBrowser = {}
+  const openRecent = vi.fn()
+  const navigate = vi.fn()
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('overview'),
+    review: ref(),
+    mixed: ref(),
+    modal: ref(),
+    navigate,
+    openHistory: vi.fn(),
+    pluginPages: ref([]),
+    activePluginPage: ref(),
+    openPluginPage: vi.fn(),
+    activeLibraryName: ref('英语单词库'),
+    activeLibraryPath: ref('/home/user/english-deck'),
+    activeLibraryId: ref('ws-1'),
+    recentLibraries: ref([
+      { id: 'ws-1', name: '英语单词库', path: '/home/user/english-deck', open: vi.fn() },
+      { id: 'ws-2', name: '计算机基础', path: '/home/user/cs-notes', open: openRecent },
+    ]),
+  }
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: false, canToggle: true }) })
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    host.remove()
+  })
+
+  const trigger = host.querySelector<HTMLButtonElement>('.sidebar-library-trigger')!
+  expect(trigger).not.toBeNull()
+  expect(trigger.textContent).toContain('英语单词库')
+  expect(trigger.getAttribute('aria-label')).toBe('切换学习库：英语单词库')
+
+  trigger.click()
+  await nextTick()
+  const panel = host.querySelector('.sidebar-library-panel')!
+  expect(panel).not.toBeNull()
+  expect(panel.textContent).toContain('计算机基础')
+
+  const recentButtons = [...panel.querySelectorAll<HTMLButtonElement>('.sidebar-library-item')]
+  recentButtons[1]!.click()
+  await nextTick()
+  expect(openRecent).toHaveBeenCalledOnce()
+
+  trigger.click()
+  await nextTick()
+  host.querySelector<HTMLButtonElement>('.sidebar-library-manage')!.click()
+  await nextTick()
+  expect(navigate).toHaveBeenCalledWith('workspace')
+})
+
+it('catches recent-library switch failures and reports them via workspace notifications', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  context.workspaceBrowser = {}
+  const pinia = createPinia()
+  const openFailed = vi.fn(async () => {
+    throw new Error('找不到该工作目录')
+  })
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('overview'),
+    review: ref(),
+    mixed: ref(),
+    modal: ref(),
+    navigate: vi.fn(),
+    openHistory: vi.fn(),
+    pluginPages: ref([]),
+    activePluginPage: ref(),
+    openPluginPage: vi.fn(),
+    activeLibraryName: ref('英语单词库'),
+    activeLibraryPath: ref('/home/user/english-deck'),
+    activeLibraryId: ref('ws-1'),
+    recentLibraries: ref([
+      { id: 'ws-missing', name: '已移动学习库', path: '/moved/library', open: openFailed },
+    ]),
+  }
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: false, canToggle: true }) }).use(
+    pinia,
+  )
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+    host.remove()
+  })
+
+  const notifications = useNotifications(pinia)
+  host.querySelector<HTMLButtonElement>('.sidebar-library-trigger')!.click()
+  await nextTick()
+  host.querySelector<HTMLButtonElement>('.sidebar-library-item')!.click()
+  await nextTick()
+  await Promise.resolve()
+
+  expect(openFailed).toHaveBeenCalledOnce()
+  expect(notifications.notifications.value).toHaveLength(1)
+  expect(notifications.notifications.value[0]?.level).toBe('error')
+  expect(notifications.notifications.value[0]?.channel).toBe('workspace')
+  expect(String(notifications.notifications.value[0]?.text)).toContain('找不到该工作目录')
 })

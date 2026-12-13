@@ -82,7 +82,7 @@ test('desktop settings opt in to local read queries, revoke keys, and retain the
   page,
 }, info) => {
   const library = practiceHistoryFixture()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'mcp-fixture.json',
     mimeType: 'application/json',
@@ -146,7 +146,7 @@ test('desktop settings opt in to local read queries, revoke keys, and retain the
 })
 
 test('closing a workspace disables MCP until a directory is opened', async ({ page }) => {
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await page.getByRole('button', { name: '关闭目录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '打开文件夹，开始学习' })).toBeVisible()
   await openSettings(page, 'connections.mcp')

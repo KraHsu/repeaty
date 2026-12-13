@@ -169,7 +169,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
     expect(identity).toEqual(priorIdentity)
   }
 
-  await clickMainNav(page, '数据与备份')
+  await clickMainNav(page, '备份与恢复')
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -184,7 +184,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   await page.getByLabel('搜索材料', { exact: true }).fill(rootTitle)
   await openMobileSourceIfList(page, rootTitle)
   await changeSourceDetails(page, 'Temporary edit after backup')
-  await clickMainNav(page, '数据与备份')
+  await clickMainNav(page, '备份与恢复')
   await page
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'details.repeaty', mimeType: 'application/zip', buffer: bytes })

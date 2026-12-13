@@ -33,7 +33,7 @@ test('Windows extended workspace paths have friendly labels while reopening reta
     }
   }, original)
 
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   await expect(page.locator('.workspace-active .workspace-path')).toHaveText(display)
   const recent = page.locator('.workspace-recent-entry')

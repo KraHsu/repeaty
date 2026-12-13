@@ -42,7 +42,8 @@ test('backend plugin notes remain exportable in the static edition without becom
     plugin: { id: 'leetcode', version: 1, data: { saved: 'untouched' } },
   })
   await page.goto('./')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'backend.json',
     mimeType: 'application/json',
@@ -53,7 +54,7 @@ test('backend plugin notes remain exportable in the static edition without becom
   await page.getByRole('button', { name: '全部卡片' }).click()
   await page.getByRole('button', { name: '复习', exact: true }).click()
   await expect(page.getByRole('button', { name: '显示答案', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
   const backup = JSON.parse(await readFile((await (await download).path())!, 'utf8'))
@@ -76,7 +77,8 @@ test('imported practice history is readable in the static edition without loadin
   })
   const library = practiceHistoryFixture(3)
   await page.goto('./')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'history.json',
     mimeType: 'application/json',
@@ -94,7 +96,7 @@ test('imported practice history is readable in the static edition without loadin
   await expect(page.locator('.attempt-code script')).toHaveCount(0)
   await page.locator('.attempt-history-trigger').first().click()
   await expect(page.locator('.attempt-code')).toHaveCount(0)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
   const backup = JSON.parse(await readFile((await (await download).path())!, 'utf8'))

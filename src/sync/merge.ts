@@ -2,6 +2,7 @@ import {
   canonicalSyncValue,
   parseSyncClock,
   parseSyncEvents,
+  retiredStores,
   sameSyncValue,
   syncFailure,
   syncFingerprint,
@@ -18,9 +19,22 @@ import {
   validateSyncSnapshot,
   libraryFromSnapshot,
 } from './projection'
-import { validateMaterialChanges } from '../core/material-data'
+import {
+  mediaTypes,
+  recordSchemas,
+  variants,
+  type Card,
+  type Deck,
+  type Library,
+  type Media,
+  type Note,
+} from '../core/model'
+import { referencedSource } from '../core/source-data'
+import { materialLocatorMatches, validateMaterialChanges } from '../core/material-data'
 import { validateAutomationReceipts } from '../core/automation-data'
+import type { SyncAffectedRecord } from './ui'
 
+export type { SyncAffectedRecord }
 export type SyncChoice = 'local' | 'remote'
 export interface SyncConflict {
   id: string
@@ -35,6 +49,8 @@ export interface SyncConflict {
   resolvable: boolean
   choice?: SyncChoice
   supersededBy?: string
+  /** Local-only diagnostic details for structural conflicts; never enters wire protocol or conflict identity. */
+  affectedRecords?: SyncAffectedRecord[]
 }
 export interface SyncPending {
   eventId: string
@@ -70,6 +86,315 @@ const field = (record: Record<string, unknown>, key: string): Field =>
   Object.hasOwn(record, key) ? record[key] : absent
 const sequenceAt = (clock: SyncClock, device: string) =>
   Object.hasOwn(clock, device) ? clock[device]! : 0
+
+const MAX_AFFECTED_RECORDS = 50
+
+/** Local-only inspection of why a proposed snapshot failed structural validation. */
+function collectStructuralAffectedRecords(
+  beforeSnapshot: SyncSnapshot,
+  nextSnapshot: SyncSnapshot,
+  appliedEvents: SyncEvent[],
+  issue: unknown,
+): SyncAffectedRecord[] {
+  const results: SyncAffectedRecord[] = []
+  const seen = new Set<string>()
+  const add = (store: string, recordId: string, reason: string) => {
+    if (results.length >= MAX_AFFECTED_RECORDS || !recordId) return
+    const key = JSON.stringify([store, recordId, reason])
+    if (seen.has(key)) return
+    seen.add(key)
+    results.push({ store, recordId, reason })
+  }
+
+  try {
+    // 1. Check per-record schema validity on active records
+    for (const [store, rows] of Object.entries(nextSnapshot.records ?? {})) {
+      const schema = recordSchemas[store as keyof typeof recordSchemas]
+      if (!schema || !rows || typeof rows !== 'object') continue
+      for (const [id, row] of Object.entries(rows)) {
+        const parsed = schema.safeParse(row?.value)
+        if (!parsed.success || (parsed.data as { id?: unknown }).id !== id) {
+          add(store, id, '记录格式无效')
+        }
+      }
+    }
+
+    // 2. Active referential & domain invariant checks
+    const records = nextSnapshot.records ?? {}
+    const decks = new Map(
+      Object.entries(records.decks ?? {}).map(([id, row]) => [id, row.value as Deck]),
+    )
+    const notes = new Map(
+      Object.entries(records.notes ?? {}).map(([id, row]) => [id, row.value as Note]),
+    )
+    const cards = new Map(
+      Object.entries(records.cards ?? {}).map(([id, row]) => [id, row.value as Card]),
+    )
+    const media = new Map(
+      Object.entries(records.media ?? {}).map(([id, row]) => [id, row.value as Media]),
+    )
+    const sources = new Map(
+      Object.entries(records.sources ?? {}).map(([id, row]) => [
+        id,
+        row.value as Library['sources'][number],
+      ]),
+    )
+    const practices = new Map(
+      Object.entries(records.practices ?? {}).map(([id, row]) => [
+        id,
+        row.value as Library['practices'][number],
+      ]),
+    )
+    const reviews = new Map(
+      Object.entries(records.reviews ?? {}).map(([id, row]) => [
+        id,
+        row.value as Library['reviews'][number],
+      ]),
+    )
+    const fsrsModels = new Map(
+      Object.entries(records.fsrsModels ?? {}).map(([id, row]) => [
+        id,
+        row.value as Library['fsrsModels'][number],
+      ]),
+    )
+    const connections = new Set(Object.keys(records.sourceConnections ?? {}))
+    const folders = new Set(Object.keys(records.materialFolders ?? {}))
+
+    for (const [id, row] of Object.entries(records.studySettings ?? {})) {
+      const settings = row.value as Library['studySettings'][number]
+      const modelId = settings?.activeFsrsModelId
+      if (modelId && (!fsrsModels.has(modelId) || fsrsModels.get(modelId)?.deckId))
+        add('studySettings', id, '默认记忆参数不存在或不适用')
+    }
+
+    for (const [id, deck] of decks) {
+      const modelId = deck?.activeFsrsModelId
+      if (modelId) {
+        const model = fsrsModels.get(modelId)
+        if (!model || model.deckId !== id) add('decks', id, '卡组记忆参数不存在或不适用')
+      }
+    }
+
+    const cardsByNote = new Map<string, Card[]>()
+    for (const [id, card] of cards) {
+      if (!card || typeof card.noteId !== 'string' || !notes.has(card.noteId)) {
+        add('cards', id, '卡片所属笔记不存在')
+      } else {
+        const list = cardsByNote.get(card.noteId) ?? []
+        list.push(card)
+        cardsByNote.set(card.noteId, list)
+      }
+    }
+
+    for (const [id, note] of notes) {
+      if (!note) continue
+      if (typeof note.deckId !== 'string' || !decks.has(note.deckId)) {
+        add('notes', id, '笔记所属卡组不存在')
+      }
+      const frontBackMedia = [...(note.frontMedia ?? []), ...(note.backMedia ?? [])]
+      const inlineMedia = (note.inlineMedia ?? []).map((ref) => ref.mediaId)
+      if (
+        frontBackMedia.some(
+          (mediaId) =>
+            !media.has(mediaId) ||
+            !mediaTypes.includes(media.get(mediaId)?.type as (typeof mediaTypes)[number]),
+        ) ||
+        inlineMedia.some(
+          (mediaId) =>
+            !mediaTypes.includes(media.get(mediaId)?.type as (typeof mediaTypes)[number]),
+        )
+      ) {
+        add('notes', id, '笔记引用的媒体不存在')
+      }
+      if (note.excerpt) {
+        const parent = sources.get(note.excerpt.sourceId)
+        const version = parent && referencedSource(parent, note.excerpt)
+        if (
+          !version ||
+          note.excerpt.end > version.characters ||
+          note.excerpt.end - note.excerpt.start !== note.excerpt.quote.length ||
+          (note.excerpt.locator && !materialLocatorMatches(version, note.excerpt.locator)) ||
+          Object.values(note.plugin?.variantLocators ?? {}).some(
+            (locator) => !version || !materialLocatorMatches(version, locator),
+          )
+        ) {
+          add('notes', id, '摘录与来源不匹配')
+        }
+      }
+      try {
+        const expected = variants(note).sort()
+        const actualCards = cardsByNote.get(id) ?? []
+        const actual = actualCards.map((card) => card.variant).sort()
+        if (expected.join(',') !== actual.join(',')) {
+          add('notes', id, '卡片与笔记生成规则不匹配')
+          const expectedSet = new Set(expected)
+          const counts = new Map<string, number>()
+          for (const card of actualCards) {
+            const seenCount = (counts.get(card.variant) ?? 0) + 1
+            counts.set(card.variant, seenCount)
+            if (!expectedSet.has(card.variant) || seenCount > 1) {
+              add('cards', card.id, '卡片与笔记生成规则不匹配')
+            }
+          }
+        }
+      } catch {
+        add('notes', id, '挖空格式不正确')
+      }
+    }
+
+    for (const [id, review] of reviews) {
+      if (!review || !cards.has(review.cardId)) {
+        add('reviews', id, '复习记录对应的卡片不存在')
+      } else if (review.practiceId && practices.get(review.practiceId)?.cardId !== review.cardId) {
+        add('reviews', id, '评分与练习不匹配')
+      }
+    }
+
+    for (const [id, practice] of practices) {
+      if (!practice || !cards.has(practice.cardId)) {
+        add('practices', id, '练习对应的卡片不存在')
+      } else if (practice.reviewId) {
+        const review = reviews.get(practice.reviewId)
+        if (
+          !review ||
+          review.practiceId !== practice.id ||
+          review.cardId !== practice.cardId ||
+          review.rating !== practice.rating
+        ) {
+          add('practices', id, '评分与练习不匹配')
+        }
+      }
+    }
+
+    for (const [id, row] of Object.entries(records.attempts ?? {})) {
+      const attempt = row.value as { practiceId?: unknown }
+      if (typeof attempt?.practiceId !== 'string' || !practices.has(attempt.practiceId)) {
+        add('attempts', id, '提交对应的练习不存在')
+      }
+    }
+
+    for (const [id, source] of sources) {
+      if (!source) continue
+      const snapshots = [source, ...(source.versions ?? [])]
+      for (const snap of snapshots) {
+        const asset = media.get(snap.mediaId)
+        if (
+          !asset ||
+          asset.type !== (snap.format === 'markdown' ? 'text/markdown' : 'text/plain')
+        ) {
+          add('sources', id, '来源正文缺失或格式不正确')
+        }
+        if (snap.document) {
+          if (!media.has(snap.document.originalMediaId))
+            add('sources', id, '来源正文缺失或格式不正确')
+          for (const res of snap.document.resources ?? []) {
+            if (!media.has(res.mediaId)) add('sources', id, '来源关联对象不存在或无效')
+          }
+        }
+      }
+      if (source.origin) {
+        const parent = sources.get(source.origin.sourceId)
+        const version = parent && referencedSource(parent, source.origin)
+        if (!version || source.origin.end > version.characters) {
+          add('sources', id, '摘录与来源不匹配')
+        }
+      }
+      if (source.folderId && !folders.has(source.folderId)) {
+        add('sources', id, '来源关联对象不存在或无效')
+      }
+      if (source.binding && !connections.has(source.binding.connectionId)) {
+        add('sources', id, '来源关联对象不存在或无效')
+      }
+    }
+
+    for (const [id, row] of Object.entries(records.sourceCandidates ?? {})) {
+      const candidate = row.value as Library['sourceCandidates'][number]
+      if (!candidate) continue
+      if (
+        !connections.has(candidate.connectionId) ||
+        (candidate.mediaId && !media.has(candidate.mediaId))
+      ) {
+        add('sourceCandidates', id, '来源关联对象不存在或无效')
+      }
+    }
+
+    // 3. Retired record reference & duplicate checks
+    const exists = (store: string, targetId: unknown) =>
+      typeof targetId === 'string' &&
+      Boolean(
+        syncRow(nextSnapshot, store, targetId) ||
+        syncRow(nextSnapshot, `retired:${store}`, targetId),
+      )
+    const retiredExists = (store: string, targetId: unknown) =>
+      typeof targetId === 'string' && Boolean(syncRow(nextSnapshot, `retired:${store}`, targetId))
+    const activeVariants = new Set(
+      [...cards.values()].map((card) => JSON.stringify([card.noteId, card.variant])),
+    )
+    for (const store of retiredStores) {
+      for (const [id, row] of Object.entries(nextSnapshot.retired?.[store] ?? {})) {
+        const val = row.value as Record<string, unknown>
+        if (
+          (store === 'cards' && !exists('notes', val.noteId)) ||
+          (['reviews', 'practices'].includes(store) && !retiredExists('cards', val.cardId)) ||
+          (store === 'attempts' && !retiredExists('practices', val.practiceId)) ||
+          (store === 'documents' && !exists('notes', val.id))
+        ) {
+          add(`retired:${store}`, id, '已停用记录的关联对象不存在')
+        }
+        if (
+          ['cards', 'reviews', 'practices', 'attempts'].includes(store) &&
+          syncRow(nextSnapshot, store, id)
+        ) {
+          add(`retired:${store}`, id, '已停用记录与现有记录冲突')
+        }
+        if (store === 'cards') {
+          const variant = JSON.stringify([val.noteId, val.variant])
+          if (activeVariants.has(variant)) add('retired:cards', id, '已停用记录与现有记录冲突')
+          activeVariants.add(variant)
+        }
+      }
+    }
+
+    // 4. Immutability checks (material versions, material receipts, automation receipts)
+    const code = issue instanceof Error ? issue.message : ''
+    if (code === 'material-version-immutable') {
+      for (const [id, row] of Object.entries(records.sources ?? {})) {
+        const prior = beforeSnapshot.records.sources?.[id]
+        if (prior && !sameSyncValue(prior.value, row.value)) {
+          add('sources', id, '材料历史版本不可修改')
+        }
+      }
+    } else if (code === 'material-receipt-immutable') {
+      for (const [id, row] of Object.entries(records.materialReceipts ?? {})) {
+        const prior = beforeSnapshot.records.materialReceipts?.[id]
+        if (prior && !sameSyncValue(prior.value, row.value)) {
+          add('materialReceipts', id, '材料记录不可修改')
+        }
+      }
+    } else if (code === 'sync-immutable-receipt') {
+      for (const [id, row] of Object.entries(records.automationReceipts ?? {})) {
+        const prior = beforeSnapshot.records.automationReceipts?.[id]
+        if (prior && !sameSyncValue(prior.value, row.value)) {
+          add('automationReceipts', id, '自动化记录不可修改')
+        }
+      }
+    }
+  } catch {
+    // Diagnostic collection must never mask or alter the structural conflict itself.
+  }
+
+  // 5. Fallback: attribute to records touched by the applied events if no specific mismatch was isolated
+  if (!results.length) {
+    for (const event of appliedEvents) {
+      for (const change of event.changes) {
+        add(change.store, change.id, '关联记录存在冲突')
+        if (results.length >= MAX_AFFECTED_RECORDS) break
+      }
+      if (results.length >= MAX_AFFECTED_RECORDS) break
+    }
+  }
+  return results
+}
 
 /**
  * Plans an atomic application of complete causal transactions. Receiving an event is
@@ -155,6 +480,7 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
     local: Field,
     remote: Field,
     resolvable = true,
+    affectedRecords?: SyncAffectedRecord[],
   ): Field {
     // Choices are directional. Reversing the same two versions must require a
     // fresh choice instead of silently selecting the opposite content.
@@ -187,6 +513,7 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
       remote: exposed(remote),
       resolvable,
       ...(choice && resolvable ? { choice } : {}),
+      ...(affectedRecords?.length ? { affectedRecords } : {}),
     }
     conflicts.push(entry)
     const key = JSON.stringify([store, recordId])
@@ -393,9 +720,16 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
     validateAutomationReceipts(before.automationReceipts, next.automationReceipts, () =>
       syncFailure('sync-immutable-receipt'),
     )
-  } catch {
+  } catch (issue) {
     const event = events.find((entry) => entry.id === appliedIds.at(-1))
-    if (event)
+    if (event) {
+      const appliedSet = new Set(appliedIds)
+      const affectedRecords = collectStructuralAffectedRecords(
+        input.snapshot,
+        snapshot,
+        events.filter((entry) => appliedSet.has(entry.id)),
+        issue,
+      )
       conflict(
         event,
         'library',
@@ -406,8 +740,9 @@ export function planSync(input: SyncPlanInput, choices: Record<string, SyncChoic
         { eventIds: appliedIds.slice().sort(), state: syncFingerprint(input.snapshot) },
         { state: syncFingerprint(snapshot) },
         false,
+        affectedRecords,
       )
-    else return syncFailure('sync-invalid-snapshot')
+    } else return syncFailure('sync-invalid-snapshot')
   }
   for (const id of Object.keys(choices))
     if (!conflictContents.has(id)) return syncFailure('sync-stale-choice')

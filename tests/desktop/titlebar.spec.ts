@@ -76,7 +76,7 @@ for (const [width, height] of [
         return page.scrollWidth <= page.clientWidth
       }),
     ).toBe(true)
-    await page.getByRole('button', { name: '工作目录', exact: true }).click()
+    await page.getByRole('button', { name: '学习库', exact: true }).click()
     await expect(page.locator('.workspace-manager')).toBeVisible()
     await page.screenshot({ path: info.outputPath(`titlebar-${width}.png`), fullPage: true })
   })
@@ -90,7 +90,7 @@ for (const [width, height] of [
     page,
   }, info) => {
     await page.setViewportSize({ width, height })
-    await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+    await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
     const main = page.locator('.main-content')
     const bar = page.locator('.desktop-titlebar')
     const bounds = (await main.boundingBox())!

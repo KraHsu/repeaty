@@ -238,7 +238,7 @@ it('translates an already visible backup error and legacy snapshot labels withou
     },
     { timeout: 5000 },
   )
-  button('Data & backups').click()
+  button('Backup & recovery').click()
   await nextTick()
   await vi.waitFor(() => expect(button('Replace current library').disabled).toBe(false))
   const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!

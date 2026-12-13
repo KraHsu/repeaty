@@ -2,12 +2,12 @@ import type { Component } from 'vue'
 import {
   BookOpen,
   ChartColumn,
-  CircleHelp,
   Database,
   Files,
   FolderOpen,
   Grid2X2,
   History,
+  Keyboard,
   Layers,
   Puzzle,
   Settings,
@@ -16,7 +16,9 @@ import {
 import { WorkspaceBrowser } from '@repeaty-platform'
 import { desktopEdition } from '../edition'
 
-export type NavigationGroup = 'learning' | 'management' | 'utility'
+export type NavigationGroup = 'learning' | 'library' | 'system'
+
+export const NAVIGATION_GROUPS: readonly NavigationGroup[] = ['learning', 'library', 'system']
 
 export interface NavigationDescriptor {
   id: string
@@ -37,6 +39,7 @@ export interface NavigationPluginPageEntry {
     title: string
     description?: string
     icon?: Component
+    section?: 'learning' | 'library'
   }
 }
 
@@ -64,7 +67,7 @@ export const navigationIconOptions: Record<string, Component> = {
   grid: Grid2X2,
 }
 
-const PRIMARY_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
+const LEARNING_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
   { id: 'overview', label: '学习概览', icon: Layers, group: 'learning' },
   { id: 'cards', label: '全部卡片', icon: Files, group: 'learning' },
   { id: 'sources', label: '学习材料', icon: BookOpen, group: 'learning' },
@@ -75,21 +78,49 @@ const PRIMARY_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
     group: 'learning',
     visible: (ctx) => ctx.isDesktop || ctx.hasPractices,
   },
-  {
-    id: 'workspace',
-    label: '工作目录',
-    icon: FolderOpen,
-    group: 'management',
-    visible: (ctx) => ctx.hasWorkspaceBrowser,
-  },
-  { id: 'data', label: '数据与备份', icon: Database, group: 'management' },
 ]
 
-const UTILITY_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
-  { id: 'plugins', label: '插件', icon: Puzzle, group: 'utility' },
-  { id: 'settings', label: '设置', icon: Settings, group: 'utility', pinned: true },
-  { id: 'help', label: '帮助', icon: CircleHelp, group: 'utility', pinned: true },
+const LIBRARY_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
+  {
+    id: 'workspace',
+    label: '学习库',
+    icon: FolderOpen,
+    group: 'library',
+    visible: (ctx) => ctx.hasWorkspaceBrowser,
+  },
 ]
+
+const SYSTEM_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
+  { id: 'data', label: '备份与恢复', icon: Database, group: 'system' },
+  { id: 'plugins', label: '插件', icon: Puzzle, group: 'system' },
+  { id: 'settings', label: '设置', icon: Settings, group: 'system', pinned: true },
+  { id: 'help', label: '快捷键', icon: Keyboard, group: 'system', pinned: true },
+]
+
+const LIBRARY_PLUGIN_PATTERN = /(?:^|[-_/])(workspace|library|sync|backup|storage)(?:$|[-_/])/i
+
+function pluginPageGroup(entry: NavigationPluginPageEntry): 'learning' | 'library' {
+  if (entry.contribution.section === 'library') return 'library'
+  if (entry.contribution.section === 'learning') return 'learning'
+  return LIBRARY_PLUGIN_PATTERN.test(`${entry.pluginId}/${entry.contribution.id}`)
+    ? 'library'
+    : 'learning'
+}
+
+function toPluginDescriptor(
+  entry: NavigationPluginPageEntry,
+  group: 'learning' | 'library',
+): NavigationDescriptor {
+  return {
+    id: `plugin:${entry.pluginId}/${entry.contribution.id}`,
+    label: entry.contribution.title,
+    icon: entry.contribution.icon,
+    group,
+    pluginId: entry.pluginId,
+    pageId: entry.contribution.id,
+    description: entry.contribution.description,
+  }
+}
 
 /** Builds the canonical navigation descriptor list shared by the sidebar and NavigationSettings. */
 export function buildNavigationDescriptors(
@@ -102,31 +133,29 @@ export function buildNavigationDescriptors(
     hasWorkspaceBrowser: visibility.hasWorkspaceBrowser ?? Boolean(WorkspaceBrowser),
   }
 
-  const descriptors: NavigationDescriptor[] = []
-
-  for (const entry of PRIMARY_NAVIGATION_ITEMS) {
-    if (entry.visible && !entry.visible(ctx)) continue
-    const { visible: _visible, ...descriptor } = entry
-    descriptors.push(descriptor)
-  }
-
+  const learningPlugins: NavigationDescriptor[] = []
+  const libraryPlugins: NavigationDescriptor[] = []
   for (const entry of pluginPages) {
-    descriptors.push({
-      id: `plugin:${entry.pluginId}/${entry.contribution.id}`,
-      label: entry.contribution.title,
-      icon: entry.contribution.icon,
-      group: 'management',
-      pluginId: entry.pluginId,
-      pageId: entry.contribution.id,
-      description: entry.contribution.description,
-    })
+    const group = pluginPageGroup(entry)
+    const descriptor = toPluginDescriptor(entry, group)
+    if (group === 'library') libraryPlugins.push(descriptor)
+    else learningPlugins.push(descriptor)
   }
 
-  for (const entry of UTILITY_NAVIGATION_ITEMS) {
-    if (entry.visible && !entry.visible(ctx)) continue
-    const { visible: _visible, ...descriptor } = entry
-    descriptors.push(descriptor)
+  const descriptors: NavigationDescriptor[] = []
+  const appendVisible = (entries: readonly CoreNavigationEntry[]) => {
+    for (const entry of entries) {
+      if (entry.visible && !entry.visible(ctx)) continue
+      const { visible: _visible, ...descriptor } = entry
+      descriptors.push(descriptor)
+    }
   }
+
+  appendVisible(LEARNING_NAVIGATION_ITEMS)
+  descriptors.push(...learningPlugins)
+  appendVisible(LIBRARY_NAVIGATION_ITEMS)
+  descriptors.push(...libraryPlugins)
+  appendVisible(SYSTEM_NAVIGATION_ITEMS)
 
   return descriptors
 }

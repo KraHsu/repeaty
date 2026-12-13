@@ -11,9 +11,65 @@ export interface SyncDiagnostics {
   rawJson: string
 }
 
+export type SyncStage =
+  | 'idle'
+  | 'uploading'
+  | 'uploading-attachments'
+  | 'downloading'
+  | 'downloading-attachments'
+  | 'planning'
+  | 'applying'
+
+export interface SyncProgress {
+  done: number
+  total: number
+}
+
+export interface SyncPreviewSummary {
+  total: number
+  cards: number
+  notes: number
+  reviews: number
+  sources: number
+  decks: number
+  plugins: number
+  other: number
+}
+
+export interface SyncDeviceInfo {
+  id: string
+  current: boolean
+}
+
+export interface SyncAffectedRecord {
+  store: string
+  recordId: string
+  reason: string
+}
+
+export interface SyncConflictItem {
+  id: string
+  store: string
+  recordId: string
+  label?: string
+  fields: string[]
+  kind?: 'content' | 'schedule' | 'delete-edit' | 'history' | 'structure'
+  resolvable?: boolean
+  base?: unknown
+  local: unknown
+  remote: unknown
+  choice?: 'local' | 'remote' | null
+  remoteDeviceId?: string
+  localUpdatedAt?: string
+  remoteUpdatedAt?: string
+  affectedRecords?: SyncAffectedRecord[]
+}
+
 export interface SyncUiState {
   available: boolean
   phase: 'idle' | 'busy' | 'error'
+  stage?: SyncStage
+  progress?: SyncProgress | null
   enabled: boolean
   paused: boolean
   deviceId: string
@@ -22,18 +78,15 @@ export interface SyncUiState {
   hasAccessToken: boolean
   invite: string | null
   pending: number
-  conflicts: Array<{
-    id: string
-    store: string
-    recordId: string
-    label?: string
-    fields: string[]
-    kind?: 'content' | 'schedule' | 'delete-edit' | 'history' | 'structure'
-    resolvable?: boolean
-    local: unknown
-    remote: unknown
-  }>
+  outgoingCount?: number
+  lastSyncedAt?: string | null
+  devices?: SyncDeviceInfo[]
+  conflicts: SyncConflictItem[]
+  unresolvedConflictCount?: number
   preview: { changes: number; events: number } | null
+  previewSummary?: SyncPreviewSummary | null
+  autoApply?: boolean
+  autoApplyPending?: boolean
   diagnostics?: SyncDiagnostics | null
   message: string | null
   error: string | null
@@ -56,6 +109,7 @@ export type SyncAction =
         | 'cancel'
         | 'diagnostics'
         | 'leave'
+        | 'flushAutoApply'
     }
   | {
       type: 'configure'
@@ -66,10 +120,13 @@ export type SyncAction =
   | { type: 'check'; relayUrl?: string; accessToken?: string; clearAccessToken?: boolean }
   | { type: 'join'; invite: string }
   | { type: 'resolve'; id: string; choice: 'local' | 'remote' }
+  | { type: 'setAutoApply'; enabled: boolean }
 
 export interface SyncUiController {
   state: Readonly<Ref<SyncUiState>>
   run(action: SyncAction): Promise<void>
+  setAutoApply?(enabled: boolean): void
+  flushAutoApplyIfReady?(): Promise<boolean>
 }
 
 export const syncUiKey: InjectionKey<SyncUiController> = Symbol('sync-ui')
