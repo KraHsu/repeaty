@@ -208,20 +208,6 @@ const menuItems = computed<DropdownMenuItem[]>(() => {
           },
         ]
       : []),
-    ...(!props.mixedCardId
-      ? [
-          {
-            id: 'review.undo',
-            label: t('撤销上次评分'),
-            icon: 'i-lucide-undo-2',
-            kbds: ['Ctrl', 'Z'],
-            disabled: actionsLocked.value || !canUndo.value,
-            onSelect: () => {
-              void undoLast()
-            },
-          },
-        ]
-      : []),
   ]
   return arrangeMenu(
     items,
@@ -720,9 +706,16 @@ onUnmounted(() => {
       }}
     </p>
     <template v-if="current && plugin">
-      <div class="review-context">
-        <span v-if="!deckId" class="pill" :title="deck?.name">{{ deck?.name }}</span
-        ><span>{{ current.schedule.state === 0 ? t('新卡片') : t('复习卡片') }}</span>
+      <div class="review-context b-card-meta">
+        <span
+          v-if="deck?.name"
+          class="pill b-card-deck-label"
+          :class="{ 'is-deck-scoped': Boolean(deckId) }"
+          :title="deck.name"
+          >{{ deck.name }}</span
+        ><span class="b-card-state-badge">{{
+          current.schedule.state === 0 ? t('新卡片') : t('复习卡片')
+        }}</span>
         <span v-if="current.leech" class="status-chip leech">{{ t('顽固卡 · 多次遗忘') }}</span>
       </div>
       <div v-for="panel in enabledReviewPanels" :key="panel.id" class="b-review-panel">
@@ -740,15 +733,6 @@ onUnmounted(() => {
         :class="{ 'plugin-card': current.type === 'plugin' }"
         aria-live="polite"
       >
-        <div class="b-card-mobile-meta">
-          <span class="b-card-state-badge">{{
-            current.schedule.state === 0 ? t('新卡片') : t('复习卡片')
-          }}</span>
-          <span v-if="deck?.name" class="b-card-deck-label" :title="deck.name">{{
-            deck.name
-          }}</span>
-          <span v-if="current.leech" class="status-chip leech">{{ t('顽固卡 · 多次遗忘') }}</span>
-        </div>
         <component
           :is="plugin.showQuestion"
           :key="`${current.id}:${revision}`"
@@ -798,96 +782,104 @@ onUnmounted(() => {
       </article>
       <div class="b-review-dock-safe" aria-hidden="true" />
       <div class="b-review-dock" :class="{ 'is-revealed': revealed }">
-        <div v-if="!revealed" class="reveal-action">
-          <UiButton
-            v-if="!mixedCardId"
-            variant="ghost"
-            icon
-            class="b-dock-side-action b-dock-undo"
-            :aria-label="t('撤销上次评分')"
-            :title="t('撤销上次评分')"
-            :disabled="actionsLocked || !canUndo"
-            @click="undoLast"
-          >
-            <Undo2 :size="19" aria-hidden="true" />
-          </UiButton>
-          <UiButton
-            variant="primary"
-            class="button primary b-reveal-button min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
-            :disabled="questionState.busy"
-            @click="revealed = true"
-          >
-            {{ t(current.type === 'plugin' ? '结束作答并查看答案' : '显示答案') }}
-          </UiButton>
-          <kbd
-            v-if="bindingLabel('review.reveal', 'Space')"
-            class="b-reveal-kbd"
-            aria-hidden="true"
-            >{{ bindingLabel('review.reveal', 'Space') }}</kbd
-          >
-          <UiButton
-            variant="ghost"
-            icon
-            class="b-dock-side-action b-dock-edit"
-            :aria-label="t('编辑卡片')"
-            :title="t('编辑卡片')"
-            :disabled="actionsLocked"
-            @click="editCurrent"
-          >
-            <Pencil :size="18" aria-hidden="true" />
-          </UiButton>
-        </div>
-        <div v-else class="grade-area">
-          <div v-if="automatic" class="b-auto-grade">
-            <p v-if="!questionState.suggestedGrade">
-              {{ t('尚无判题结果。可以继续作答，或将本次记为“重来”。') }}
-            </p>
+        <div class="b-dock-bar">
+          <div class="b-dock-slot b-dock-slot-start">
             <UiButton
-              variant="primary"
-              class="button primary"
-              :disabled="
-                busy ||
-                questionState.busy ||
-                !questionState.allowedGrades.includes(questionState.suggestedGrade ?? 1)
-              "
-              @click="grade(questionState.suggestedGrade ?? 1)"
+              v-if="!mixedCardId"
+              variant="ghost"
+              icon
+              class="b-dock-side-action b-dock-undo"
+              :aria-label="t('撤销上次评分')"
+              :title="t('撤销上次评分')"
+              :disabled="actionsLocked || !canUndo"
+              @click="undoLast"
             >
-              {{ t('保存评分：{grade}', { grade: t(suggestedName || '重来') }) }}
+              <Undo2 :size="19" aria-hidden="true" />
             </UiButton>
           </div>
-          <div v-else class="grade-buttons">
-            <UiButton
-              variant="rating"
-              :tone="item.class"
-              v-for="item in grades"
-              :key="item.value"
-              :aria-label="gradeAriaLabel(item)"
-              :class="[
-                'grade-button px-3 py-2.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
-                item.class,
-              ]"
-              :disabled="
-                busy ||
-                questionState.busy ||
-                grading ||
-                !questionState.allowedGrades.includes(item.value)
-              "
-              @click="grade(item.value)"
-            >
-              <span class="grade-title"
-                ><span class="grade-label-group"
-                  ><span class="grade-dot" aria-hidden="true" />{{ t(item.label) }}</span
-                >
-                <kbd v-if="bindingLabel(`review.${item.class}`, String(item.value))">{{
-                  bindingLabel(`review.${item.class}`, String(item.value))
-                }}</kbd></span
+          <div class="b-dock-center">
+            <div v-if="!revealed" class="reveal-action">
+              <UiButton
+                variant="primary"
+                class="button primary b-reveal-button min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
+                :disabled="questionState.busy"
+                @click="revealed = true"
               >
-              <small>{{ t(item.hint) }}</small>
-              <strong>{{
-                practice
-                  ? t('不改进度')
-                  : preview && intervalLabel(preview[item.value].card.due, clock)
-              }}</strong>
+                {{ t(current.type === 'plugin' ? '结束作答并查看答案' : '显示答案') }}
+              </UiButton>
+              <kbd
+                v-if="bindingLabel('review.reveal', 'Space')"
+                class="b-reveal-kbd"
+                aria-hidden="true"
+                >{{ bindingLabel('review.reveal', 'Space') }}</kbd
+              >
+            </div>
+            <div v-else class="grade-area">
+              <div v-if="automatic" class="b-auto-grade">
+                <p v-if="!questionState.suggestedGrade">
+                  {{ t('尚无判题结果。可以继续作答，或将本次记为“重来”。') }}
+                </p>
+                <UiButton
+                  variant="primary"
+                  class="button primary"
+                  :disabled="
+                    busy ||
+                    questionState.busy ||
+                    !questionState.allowedGrades.includes(questionState.suggestedGrade ?? 1)
+                  "
+                  @click="grade(questionState.suggestedGrade ?? 1)"
+                >
+                  {{ t('保存评分：{grade}', { grade: t(suggestedName || '重来') }) }}
+                </UiButton>
+              </div>
+              <div v-else class="grade-buttons">
+                <UiButton
+                  variant="rating"
+                  :tone="item.class"
+                  v-for="item in grades"
+                  :key="item.value"
+                  :aria-label="gradeAriaLabel(item)"
+                  :class="[
+                    'grade-button px-3 py-2.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
+                    item.class,
+                  ]"
+                  :disabled="
+                    busy ||
+                    questionState.busy ||
+                    grading ||
+                    !questionState.allowedGrades.includes(item.value)
+                  "
+                  @click="grade(item.value)"
+                >
+                  <span class="grade-title"
+                    ><span class="grade-label-group"
+                      ><span class="grade-dot" aria-hidden="true" />{{ t(item.label) }}</span
+                    >
+                    <kbd v-if="bindingLabel(`review.${item.class}`, String(item.value))">{{
+                      bindingLabel(`review.${item.class}`, String(item.value))
+                    }}</kbd></span
+                  >
+                  <small>{{ t(item.hint) }}</small>
+                  <strong>{{
+                    practice
+                      ? t('不改进度')
+                      : preview && intervalLabel(preview[item.value].card.due, clock)
+                  }}</strong>
+                </UiButton>
+              </div>
+            </div>
+          </div>
+          <div class="b-dock-slot b-dock-slot-end">
+            <UiButton
+              variant="ghost"
+              icon
+              class="b-dock-side-action b-dock-edit"
+              :aria-label="t('编辑卡片')"
+              :title="t('编辑卡片')"
+              :disabled="actionsLocked"
+              @click="editCurrent"
+            >
+              <Pencil :size="18" aria-hidden="true" />
             </UiButton>
           </div>
         </div>
@@ -895,7 +887,7 @@ onUnmounted(() => {
     </template>
     <div v-else class="review-done">
       <div class="done-icon"><Check :size="32" /></div>
-      <h1>
+      <h2>
         {{
           study
             ? t('本轮练习结束')
@@ -905,7 +897,7 @@ onUnmounted(() => {
                 ? t('本轮复习结束')
                 : t('暂无待复习卡片')
         }}
-      </h1>
+      </h2>
       <p v-if="limited">
         {{
           t('还有 {p0} 张卡片因每日上限未加入队列。可明天继续，或调整卡组设置。', { p0: limited })
@@ -933,7 +925,7 @@ onUnmounted(() => {
         }}
       </p>
       <UiButton variant="primary" class="button primary" @click="emit('close')">
-        {{ t('返回') }}<ArrowLeft :size="16" />
+        {{ t('回到学习概览') }}<ArrowLeft :size="16" />
       </UiButton>
       <UiButton
         v-if="!mixedCardId && canUndo"
@@ -960,5 +952,154 @@ kbd {
   font-size: var(--font-size-meta);
   color: var(--ui-text-muted);
   white-space: nowrap;
+}
+.review-context.b-card-meta .b-card-deck-label.is-deck-scoped {
+  display: none;
+}
+.b-dock-bar {
+  width: min(46rem, 100%);
+  margin: 1rem auto 0;
+  padding: 0 0 0.75rem;
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+.b-review-space:has(.plugin-card) .b-dock-bar {
+  width: min(65rem, 100%);
+}
+.b-review-dock.is-revealed .b-dock-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 0;
+  padding: 0.75rem 0 0.625rem;
+  background: color-mix(in srgb, var(--app-canvas) 82%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+.b-dock-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.b-dock-center {
+  min-width: 0;
+  width: 100%;
+}
+.b-dock-bar .b-dock-side-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-text-muted);
+}
+.b-dock-bar .b-dock-side-action:hover:not(:disabled) {
+  color: var(--ui-text);
+}
+.b-dock-bar .reveal-action {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.b-dock-bar .grade-area {
+  position: static;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.review-done h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-page);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-heading);
+}
+@media (max-height: 560px) {
+  .b-review-dock.is-revealed .b-dock-bar {
+    position: static;
+  }
+}
+@media (max-width: 720px) {
+  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: calc(100% - 24px);
+    margin: 12px 12px 0;
+    font-size: 0.78125rem;
+    color: var(--ui-text-muted);
+  }
+  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta .b-card-state-badge {
+    order: 1;
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 6px;
+    background: var(--app-fill-hover);
+    color: var(--ui-text-muted);
+    font-size: 0.75rem;
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+  }
+  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta .b-card-deck-label,
+  :global(.app-layout:not(.desktop-window))
+    .review-context.b-card-meta
+    .b-card-deck-label.is-deck-scoped {
+    order: 2;
+    display: inline;
+    max-width: 100%;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ui-text-muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :global(.app-layout:not(.desktop-window)) .review-context.b-card-meta .status-chip.leech {
+    order: 3;
+    margin: 0;
+  }
+  :global(.app-layout:not(.desktop-window)) .b-dock-bar,
+  :global(.app-layout:not(.desktop-window)) .b-review-dock.is-revealed .b-dock-bar {
+    position: static;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    gap: 6px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :global(.app-layout:not(.desktop-window)) .b-dock-slot:empty {
+    display: none;
+  }
+  :global(.app-layout:not(.desktop-window)) .b-dock-bar:has(.b-dock-slot-start:empty) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+@media (max-width: 499px) {
+  .b-dock-slot-end {
+    display: none;
+  }
+  .b-dock-slot-start:empty {
+    display: none;
+  }
+  .b-dock-bar,
+  :global(.app-layout:not(.desktop-window)) .b-dock-bar,
+  :global(.app-layout:not(.desktop-window)) .b-review-dock.is-revealed .b-dock-bar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .b-dock-bar:has(.b-dock-slot-start:empty),
+  :global(.app-layout:not(.desktop-window)) .b-dock-bar:has(.b-dock-slot-start:empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

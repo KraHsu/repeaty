@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { UiButton, UiCollapsible } from '../../components/ui'
+import { UiButton, UiCollapsible, UiStatus } from '../../components/ui'
 import AppPage from '../../components/AppPage.vue'
 import PluginWidgetSlot from '../../components/PluginWidgetSlot.vue'
 import { locale, t } from '../../i18n'
+import { createCardViewReader } from '../../core/model'
+import { available, intervalLabel } from '../../core/scheduler'
+import { studySettings } from '../../core/study-settings'
+import { usePlugins } from '../../plugins'
 import {
   ArrowRight,
   BookOpen,
@@ -27,6 +31,7 @@ const {
   navigate,
   startReading,
   openDeck,
+  cards,
   due,
   readyReading,
   readyExcerpts,
@@ -40,6 +45,9 @@ const {
   editCard,
   startReview,
 } = useApplication()
+
+const { canReviewCard } = usePlugins()
+const readViews = createCardViewReader()
 
 const todaySubtitle = computed(() =>
   new Intl.DateTimeFormat(locale.value, {
@@ -59,6 +67,26 @@ const focusedState = computed(() => focusedDeck.value && deckStates.value.get(fo
 const focusedDueCount = computed(
   () => (focusedState.value?.learningReady ?? 0) + (focusedState.value?.reviewReady ?? 0),
 )
+const focusedNextDue = computed(() => {
+  const deck = focusedDeck.value
+  const state = focusedState.value
+  if (!deck || !state || state.ready > 0 || state.total === 0) return undefined
+  const views =
+    cards?.value ??
+    (library.value.cards?.length && library.value.notes?.length ? readViews(library.value) : [])
+  if (!views.length) return undefined
+  const settings = studySettings(library.value)
+  const nextCard = views
+    .filter(
+      (card) =>
+        card.deckId === deck.id &&
+        canReviewCard(card) &&
+        available(card, now.value, settings) &&
+        new Date(card.schedule.due) > now.value,
+    )
+    .sort((a, b) => a.schedule.due.localeCompare(b.schedule.due))[0]
+  return nextCard ? intervalLabel(new Date(nextCard.schedule.due), now.value) : undefined
+})
 watch(
   focusedDeck,
   (deck) => {
@@ -127,34 +155,68 @@ function addToFocused() {
           </div>
         </dl>
         <div class="b-focus-state">
-          <p v-if="focusedState.learningReady">
-            {{ t('其中 {count} 张正在学习', { count: focusedState.learningReady }) }}
-          </p>
-          <p v-if="focusedState.limited">
-            {{ t('另有 {count} 张已达今日额度', { count: focusedState.limited }) }}
-          </p>
-          <p v-else-if="!focusedState.ready && focusedState.total">{{ t('暂无待学习卡片') }}</p>
-          <p v-if="!focusedState.ready && focusedState.future">
-            {{ t('稍后到期 {count} 张', { count: focusedState.future }) }}
-          </p>
+          <template v-if="focusedState.ready">
+            <p v-if="focusedState.learningReady">
+              {{ t('其中 {count} 张正在学习', { count: focusedState.learningReady }) }}
+            </p>
+            <p v-if="focusedState.limited">
+              {{ t('另有 {count} 张已达今日额度', { count: focusedState.limited }) }}
+            </p>
+          </template>
+          <template v-else-if="focusedState.total">
+            <template v-if="focusedState.limited">
+              <UiStatus tone="warning">{{ t('已达到今日上限') }}</UiStatus>
+              <p>{{ t('另有 {count} 张已达今日额度', { count: focusedState.limited }) }}</p>
+              <p v-if="focusedNextDue">
+                {{ t('下一张约 {interval} 后到期', { interval: focusedNextDue }) }}
+              </p>
+            </template>
+            <template v-else-if="focusedNextDue">
+              <UiStatus tone="neutral">{{
+                t('下一张约 {interval} 后到期', { interval: focusedNextDue })
+              }}</UiStatus>
+              <p v-if="focusedState.future">
+                {{ t('稍后到期 {count} 张', { count: focusedState.future }) }}
+              </p>
+            </template>
+            <template v-else>
+              <UiStatus tone="neutral">{{ t('暂无待学习卡片') }}</UiStatus>
+              <p v-if="focusedState.future">
+                {{ t('稍后到期 {count} 张', { count: focusedState.future }) }}
+              </p>
+            </template>
+          </template>
         </div>
         <div class="b-focus-primary">
           <UiButton
+            v-if="focusedState.ready"
             variant="primary"
             class="b-start-review min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
             :disabled="busy"
-            @click="focusedState.total ? reviewFocused() : addToFocused()"
+            @click="reviewFocused()"
           >
-            {{
-              focusedState.ready
-                ? t('开始复习')
-                : focusedState.total
-                  ? t('查看复习安排')
-                  : t('添加卡片')
-            }}<ArrowRight :size="16" />
+            {{ t('开始复习') }}<ArrowRight :size="16" />
+          </UiButton>
+          <UiButton
+            v-else-if="focusedState.total"
+            variant="secondary"
+            class="b-start-review min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
+            :disabled="busy"
+            @click="openDeck(focusedDeck)"
+          >
+            {{ t('浏览卡组') }}<ArrowRight :size="16" />
+          </UiButton>
+          <UiButton
+            v-else
+            variant="primary"
+            class="b-start-review min-h-[max(2.375rem,var(--ui-control-height))] justify-center gap-2 rounded-[8px] px-6 whitespace-nowrap"
+            :disabled="busy"
+            @click="addToFocused()"
+          >
+            {{ t('添加卡片') }}<ArrowRight :size="16" />
           </UiButton>
         </div>
-        <div class="b-focus-secondary-row">
+        <div v-if="focusedState.ready" class="b-focus-secondary-row">
           <UiButton
             variant="ghost"
             class="b-browse-deck"
@@ -333,3 +395,18 @@ function addToFocused() {
     <PluginWidgetSlot placement="overview.bottom" />
   </AppPage>
 </template>
+
+<style scoped>
+.b-focus-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+@media (max-width: 720px) {
+  :global(.app-layout:not(.desktop-window)) .b-focus-state {
+    align-items: flex-start;
+  }
+}
+</style>

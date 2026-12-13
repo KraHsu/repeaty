@@ -44,28 +44,31 @@ const balanceIds = ref<string[]>()
   >
     <template #actions>
       <UiButton
-        v-bind="{ variant: 'ghost', icon: true }"
-        type="button"
         v-if="currentDeck"
+        variant="ghost"
+        icon
+        type="button"
         :aria-label="t('编辑当前卡组')"
+        :title="t('编辑当前卡组')"
         @click="editDeck(currentDeck)"
       >
-        <Pencil :size="17" /></UiButton
-      ><UiButton
-        v-bind="{ variant: 'ghost', icon: true }"
-        type="button"
-        v-if="currentDeck"
-        class="danger-text"
-        :aria-label="t('删除当前卡组')"
-        @click="confirmDeleteDeck(currentDeck)"
-      >
-        <Trash2 :size="17" />
+        <Pencil :size="17" aria-hidden="true" />
       </UiButton>
       <UiButton variant="secondary" type="button" @click="openImport">
-        <ArrowUpFromLine :size="15" />{{ t('批量导入') }}
+        <ArrowUpFromLine :size="15" aria-hidden="true" />{{ t('批量导入') }}
       </UiButton>
       <UiButton variant="primary" type="button" @click="editCard()">
-        <Plus :size="16" />{{ t('添加卡片') }}
+        <Plus :size="16" aria-hidden="true" />{{ t('添加卡片') }}
+      </UiButton>
+      <UiButton
+        v-if="currentDeck"
+        variant="danger"
+        type="button"
+        :aria-label="t('删除当前卡组')"
+        :title="t('删除当前卡组')"
+        @click="confirmDeleteDeck(currentDeck)"
+      >
+        <Trash2 :size="15" aria-hidden="true" />{{ t('删除卡组') }}
       </UiButton>
     </template>
     <DeckStatus v-if="currentDeck" :status="deckStates.get(currentDeck.id)!" />

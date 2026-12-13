@@ -92,7 +92,7 @@ function editingKey(event: KeyboardEvent) {
     :reset-search-term-on-blur="false"
     :open="requestedOpen && items.length > 0 && !composing"
     :aria-label="t('搜索卡片')"
-    :placeholder="t('关键词、tag:英语、is:due、lapses:>=3…')"
+    :placeholder="t('搜索卡片、标签或卡组')"
     maxlength="1000"
     :ui="{
       base: 'min-h-[var(--ui-control-height)] border border-[var(--ui-border)] ring-0 bg-[var(--app-fill-subtle)] rounded-[var(--radius-sm)] placeholder:text-muted transition-colors duration-200 ease-out focus-visible:border-[var(--app-focus-border)] focus-visible:ring-2 focus-visible:ring-[var(--ui-primary)]',

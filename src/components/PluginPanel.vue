@@ -26,7 +26,15 @@ import { UiButton, UiCollapsible, UiNotice, UiInput } from './ui'
 import CardContent from './CardContent.vue'
 import AppModal from './AppModal.vue'
 import AppPage from './AppPage.vue'
-import { ChevronLeft, ChevronRight, Puzzle, Download, RefreshCw } from '@lucide/vue'
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Puzzle,
+  Download,
+  RefreshCw,
+} from '@lucide/vue'
 import '../styles/settings-plugins.css'
 const { installedPlugins, pluginEnabled, pluginPreferenceError } = usePlugins()
 const {
@@ -73,6 +81,7 @@ type Confirmation = {
   title: () => string
   message: () => string
   permissions?: () => string
+  confirmVariant?: 'primary' | 'danger'
   isCurrent: () => boolean
   resolve: (accepted: boolean) => void
 }
@@ -225,6 +234,12 @@ function toggleReadme(id: string, open: boolean) {
   if (open) openReadmes.value.add(id)
   else openReadmes.value.delete(id)
 }
+function hasNativePermissions(manifest?: PluginManifest) {
+  const perms = manifest?.permissions
+  return Boolean(
+    perms?.origins?.length || perms?.secrets || perms?.files || perms?.models || perms?.network,
+  )
+}
 function capabilities(manifest?: PluginManifest) {
   const values: string[] = []
   if (manifest?.permissions?.origins?.length)
@@ -356,6 +371,7 @@ function uninstall(id: string) {
       (await ask({
         title: () => t('卸载插件'),
         message: () => t('卸载插件代码？题目、历史、设置和插件数据会保留。'),
+        confirmVariant: 'danger',
         isCurrent,
       })) &&
       isCurrent()
@@ -496,9 +512,6 @@ async function refreshPlugins() {
       <UiButton variant="secondary" :disabled="locked" @click="picker?.click()">
         <Download :size="18" />{{ t('安装插件包') }}
       </UiButton>
-      <UiButton variant="ghost" :disabled="locked || officialLoading" @click="refreshPlugins">
-        <RefreshCw :size="18" />{{ t('重新扫描插件') }}
-      </UiButton>
     </template>
     <UiNotice v-if="activePluginViews" tone="warning">{{
       t('请先结束复习或关闭编辑器，再修改插件。')
@@ -507,11 +520,8 @@ async function refreshPlugins() {
       t(error || pluginManagerError || pluginPreferenceError)
     }}</UiNotice>
     <div v-if="embedded && !mobileDetailActive" class="plugin-embedded-actions">
-      <UiButton :disabled="locked" @click="picker?.click()"
+      <UiButton variant="secondary" :disabled="locked" @click="picker?.click()"
         ><Download :size="18" />{{ t('安装插件包') }}</UiButton
-      >
-      <UiButton variant="ghost" :disabled="locked || officialLoading" @click="refreshPlugins"
-        ><RefreshCw :size="18" />{{ t('重新扫描插件') }}</UiButton
       >
     </div>
     <p v-if="embedded && !mobileDetailActive" class="plugin-storage-description">
@@ -717,7 +727,7 @@ async function refreshPlugins() {
                 >
                 <UiButton
                   v-if="entry.installed"
-                  variant="ghost"
+                  variant="danger"
                   :disabled="locked"
                   @click="uninstall(entry.id)"
                   >{{ t('卸载插件') }}</UiButton
@@ -764,47 +774,25 @@ async function refreshPlugins() {
           </UiNotice>
           <section class="plugin-metadata app-section-divider" :aria-label="t('插件信息')">
             <h3>{{ t('插件信息') }}</h3>
-            <dl class="ui-setting-meta plugin-summary">
-              <dt>{{ t('插件标识') }}</dt>
-              <dd>{{ entry.id }}</dd>
+            <dl class="ui-setting-meta plugin-meta-list">
               <dt>{{ t('作者') }}</dt>
               <dd>{{ authorLabel(entry.manifest, !!entry.official) }}</dd>
-              <dt>{{ t('安装位置') }}</dt>
-              <dd>
-                {{
-                  !entry.installed
-                    ? t('尚未安装')
-                    : desktopEdition
-                      ? `.repeaty/plugins/${entry.id}/`
-                      : t('浏览器副本')
-                }}
-              </dd>
               <dt>{{ t('运行环境') }}</dt>
               <dd>{{ t(entry.manifest?.kind === 'local' ? '桌面应用' : '桌面与网页') }}</dd>
-              <dt>{{ t('访问权限') }}</dt>
-              <dd class="plugin-permissions">
-                <template v-if="entry.manifest?.permissions">
-                  <span v-for="origin in entry.manifest.permissions.origins" :key="origin">{{
+              <template v-if="hasNativePermissions(entry.manifest)">
+                <dt>{{ t('访问权限') }}</dt>
+                <dd class="plugin-permissions">
+                  <span v-for="origin in entry.manifest!.permissions!.origins" :key="origin">{{
                     origin
                   }}</span>
-                  <span v-if="entry.manifest.permissions.secrets">{{ t('设备凭据') }}</span>
-                  <span v-if="entry.manifest.permissions.files">{{ t('插件文件') }}</span>
-                  <span v-if="entry.manifest.permissions.models">{{ t('设备模型连接') }}</span>
-                  <span v-if="entry.manifest.permissions.network">{{
+                  <span v-if="entry.manifest!.permissions!.secrets">{{ t('设备凭据') }}</span>
+                  <span v-if="entry.manifest!.permissions!.files">{{ t('插件文件') }}</span>
+                  <span v-if="entry.manifest!.permissions!.models">{{ t('设备模型连接') }}</span>
+                  <span v-if="entry.manifest!.permissions!.network">{{
                     t('经确认的自定义网站')
                   }}</span>
-                </template>
-                <span
-                  v-if="
-                    !entry.manifest?.permissions?.origins?.length &&
-                    !entry.manifest?.permissions?.secrets &&
-                    !entry.manifest?.permissions?.files &&
-                    !entry.manifest?.permissions?.models &&
-                    !entry.manifest?.permissions?.network
-                  "
-                  >{{ t('无原生能力') }}</span
-                >
-              </dd>
+                </dd>
+              </template>
             </dl>
           </section>
           <UiCollapsible
@@ -821,6 +809,46 @@ async function refreshPlugins() {
                 format="markdown"
               />
               <p v-else-if="!entry.bundle?.readme">{{ t('此插件包尚未提供使用说明。') }}</p>
+            </template>
+          </UiCollapsible>
+          <UiCollapsible :unmount-on-hide="false" class="plugin-tech-info app-section-divider">
+            <template #default="{ open }">
+              <UiButton variant="ghost" class="plugin-tech-trigger" :aria-expanded="open">
+                <span>{{ t('技术信息') }}</span>
+                <ChevronUp v-if="open" :size="15" aria-hidden="true" />
+                <ChevronDown v-else :size="15" aria-hidden="true" />
+              </UiButton>
+            </template>
+            <template #content>
+              <div class="plugin-tech-body">
+                <dl class="ui-setting-meta plugin-tech-summary">
+                  <dt>{{ t('插件标识') }}</dt>
+                  <dd class="plugin-mono">{{ entry.id }}</dd>
+                  <dt>{{ t('安装位置') }}</dt>
+                  <dd class="plugin-mono">
+                    {{
+                      !entry.installed
+                        ? t('尚未安装')
+                        : desktopEdition
+                          ? `.repeaty/plugins/${entry.id}/`
+                          : t('浏览器副本')
+                    }}
+                  </dd>
+                  <template v-if="!hasNativePermissions(entry.manifest)">
+                    <dt>{{ t('访问权限') }}</dt>
+                    <dd>{{ t('无原生能力') }}</dd>
+                  </template>
+                </dl>
+                <div class="plugin-tech-actions">
+                  <UiButton
+                    variant="ghost"
+                    :disabled="locked || officialLoading"
+                    @click="refreshPlugins"
+                  >
+                    <RefreshCw :size="16" aria-hidden="true" />{{ t('重新扫描插件') }}
+                  </UiButton>
+                </div>
+              </div>
             </template>
           </UiCollapsible>
           <div v-if="isMobile" class="plugin-mobile-sticky-bar plugin-primary-actions">
@@ -860,7 +888,7 @@ async function refreshPlugins() {
             >
             <UiButton
               v-if="entry.installed"
-              variant="ghost"
+              variant="danger"
               :disabled="locked"
               @click="uninstall(entry.id)"
               >{{ t('卸载插件') }}</UiButton
@@ -871,6 +899,26 @@ async function refreshPlugins() {
           <Puzzle :size="36" aria-hidden="true" />
           <h2>{{ t('选择一个插件') }}</h2>
           <p>{{ t('查看介绍与权限，安装后可单独启用。') }}</p>
+          <UiCollapsible :unmount-on-hide="false" class="plugin-tech-info plugin-tech-info--empty">
+            <template #default="{ open }">
+              <UiButton variant="ghost" class="plugin-tech-trigger" :aria-expanded="open">
+                <span>{{ t('技术信息') }}</span>
+                <ChevronUp v-if="open" :size="15" aria-hidden="true" />
+                <ChevronDown v-else :size="15" aria-hidden="true" />
+              </UiButton>
+            </template>
+            <template #content>
+              <div class="plugin-tech-actions">
+                <UiButton
+                  variant="ghost"
+                  :disabled="locked || officialLoading"
+                  @click="refreshPlugins"
+                >
+                  <RefreshCw :size="16" aria-hidden="true" />{{ t('重新扫描插件') }}
+                </UiButton>
+              </div>
+            </template>
+          </UiCollapsible>
         </div>
       </div>
     </div>
@@ -892,7 +940,7 @@ async function refreshPlugins() {
       <div class="plugin-confirm-actions">
         <UiButton @click="answerConfirmation(false, request)">{{ t('取消') }}</UiButton
         ><UiButton
-          variant="primary"
+          :variant="request.confirmVariant ?? 'primary'"
           data-plugin-confirm
           @click="answerConfirmation(true, request)"
           >{{ request.title() }}</UiButton
@@ -901,3 +949,37 @@ async function refreshPlugins() {
     </AppModal>
   </component>
 </template>
+
+<style scoped>
+.plugin-tech-trigger {
+  font-size: var(--font-size-meta);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ui-text-muted);
+  min-height: 0;
+  padding: 0.25rem 0;
+  gap: 0.375rem;
+}
+.plugin-tech-body {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.plugin-mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+.plugin-tech-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.plugin-tech-info--empty {
+  margin-top: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+</style>

@@ -21,6 +21,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   SlidersHorizontal,
 } from '@lucide/vue'
 import {
@@ -123,7 +124,13 @@ function detectMobileSheet() {
     : window.innerWidth <= 720
 }
 const isMobileSheet = shallowRef(detectMobileSheet())
-const mobileMoreOpen = shallowRef((props.note?.type ?? props.initial?.type ?? 'basic') === 'plugin')
+const initialNoteType = props.note?.type ?? props.initial?.type ?? 'basic'
+const initialFormat = props.note?.format ?? props.initial?.format ?? 'markdown'
+const initialPriority = props.note?.studyPriority ?? props.initial?.studyPriority
+const mobileMoreOpen = shallowRef(initialNoteType === 'plugin')
+const desktopMoreOpen = shallowRef(
+  initialNoteType !== 'basic' || initialFormat !== 'markdown' || initialPriority !== undefined,
+)
 const keyboardInset = shallowRef(0)
 let mobileMediaQuery: MediaQueryList | undefined
 function updateMobileSheet() {
@@ -242,6 +249,15 @@ const selectedPluginId = ref(props.note?.plugin?.id ?? pluginChoices.value[0]?.i
 const selectedPlugin = computed(() =>
   pluginChoices.value.find((plugin) => plugin.id === selectedPluginId.value),
 )
+const desktopMoreSummary = computed(() => {
+  const parts = [t(noteTypes[form.type])]
+  if (form.type !== 'plugin') {
+    parts.push(t(form.format === 'markdown' ? 'Markdown / 数学公式' : '纯文本'))
+  } else if (selectedPlugin.value) {
+    parts.push(t(selectedPlugin.value.label))
+  }
+  return parts.join(' · ')
+})
 const tagsText = ref(form.tags.join(', ')),
   uploads = ref<MediaUpload[]>(props.initialUploads ?? []),
   error = ref<DisplayMessage>(''),
@@ -278,7 +294,10 @@ const hasUnsavedChanges = computed(() => isDirty.value || hasPendingDraftEdits.v
 watch(
   () => form.type,
   (type) => {
-    if (type === 'plugin') mobileMoreOpen.value = true
+    if (type === 'plugin') {
+      mobileMoreOpen.value = true
+      desktopMoreOpen.value = true
+    }
   },
 )
 watch(
@@ -564,6 +583,16 @@ function selectQuestionPlugin(id: string) {
   selectedPluginId.value = id
 }
 const inputCommands = useOptionalInputCommands()
+const isMacPlatform =
+  typeof navigator !== 'undefined' &&
+  /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
+const modKeyLabel = isMacPlatform ? '⌘' : 'Ctrl'
+const saveShortcutLabel = computed(() => {
+  const bound = inputCommands?.bindings('editor.save')
+  if (bound?.length) return bound[0]!.replace(/\bMod\b/g, modKeyLabel)
+  return `${modKeyLabel}+Enter`
+})
+const saveAndCloseShortcutLabel = computed(() => `${modKeyLabel}+Shift+Enter`)
 function shortcut(event: KeyboardEvent) {
   // Enter/Shift+C while an IME composition is open belongs to the IME, not to the form.
   if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
@@ -581,6 +610,15 @@ function shortcut(event: KeyboardEvent) {
   if (matchesInputShortcut(inputCommands, 'editor.cloze', event) && isFront) {
     event.preventDefault()
     void addCloze()
+  } else if (
+    continuousMode.value &&
+    (event.ctrlKey || event.metaKey) &&
+    event.shiftKey &&
+    !event.altKey &&
+    event.key === 'Enter'
+  ) {
+    event.preventDefault()
+    void save(false)
   } else if (matchesInputShortcut(inputCommands, 'editor.save', event)) {
     event.preventDefault()
     void save(continuousMode.value)
@@ -763,7 +801,7 @@ async function keepDraft() {
   >
     <fieldset class="editor-fields note-fields" :disabled="isLocked">
       <div
-        v-if="continuousMode && sessionNoteIds.length"
+        v-if="continuousMode"
         class="editor-session-bar"
         role="navigation"
         :aria-label="t('连续添加卡片导航')"
@@ -785,14 +823,14 @@ async function keepDraft() {
                   current: sessionIndex + 1,
                   total: sessionNoteIds.length,
                 })
-              : t('新建卡片 · 已添加 {total} 张', { total: sessionNoteIds.length })
+              : t('新建卡片 · 本次已添加 {count} 张', { count: sessionNoteIds.length })
           }}
         </span>
         <UiButton
           variant="ghost"
           type="button"
           class="editor-session-nav"
-          :disabled="busy || sessionIndex >= sessionNoteIds.length"
+          :disabled="isLocked || sessionIndex >= sessionNoteIds.length"
           :title="
             sessionIndex === sessionNoteIds.length - 1 ? t('下一张 · 返回新建卡片') : t('下一张')
           "
@@ -816,21 +854,7 @@ async function keepDraft() {
           </template></UiCollapsible
         >
         <section class="note-meta-panel" :class="{ 'mobile-more-open': mobileMoreOpen }">
-          <div class="note-metadata">
-            <div v-if="!isMobileSheet" class="form-field note-field-type">
-              <label for="note-type">{{ t('笔记类型') }}</label>
-              <UiSelect
-                :items="[
-                  ...Object.entries(noteTypes).map(([key, label]) => ({
-                    label: t(label),
-                    value: key,
-                    disabled: !!(key === 'plugin' && (draft || !pluginChoices.length)),
-                  })),
-                ]"
-                id="note-type"
-                v-model="form.type"
-              ></UiSelect>
-            </div>
+          <div v-if="!isMobileSheet" class="note-meta-desktop">
             <div class="form-field note-field-deck">
               <label for="card-deck">{{ t('所属卡组') }}</label>
               <UiSelect
@@ -841,87 +865,201 @@ async function keepDraft() {
                 required
               ></UiSelect>
             </div>
-            <div v-if="form.type !== 'plugin'" class="form-field note-field-format">
-              <label for="note-format">{{ t('内容格式') }}</label>
-              <UiSelect
-                :items="[
-                  { label: t('Markdown / 数学公式'), value: 'markdown' },
-                  { label: t('纯文本'), value: 'plain' },
-                ]"
-                id="note-format"
-                v-model="form.format"
-              ></UiSelect>
-            </div>
-            <div v-else class="form-field note-field-plugin">
-              <label for="question-plugin">{{ t('题目插件') }}</label>
-              <UiSelect
-                :items="[
-                  ...(!selectedPlugin
-                    ? [{ label: selectedPluginId ?? '', value: selectedPluginId ?? '' }]
-                    : []),
-                  ...pluginChoices.map((plugin) => ({ label: t(plugin.label), value: plugin.id })),
-                ]"
-                id="question-plugin"
-                v-model="selectedPluginId"
-                @change="form.plugin = undefined"
-              ></UiSelect>
-            </div>
-            <StudyPriorityField
-              id="note-study-priority"
-              compact
-              v-model="form.studyPriority"
-              :inherited-value="inheritedPriority.value"
-              :inherited-from="inheritedPriority.from"
-              :disabled="busy"
-            />
+            <UiCollapsible
+              v-model:open="desktopMoreOpen"
+              :unmount-on-hide="false"
+              class="note-desktop-more"
+            >
+              <template #default="{ open }">
+                <UiButton
+                  variant="ghost"
+                  type="button"
+                  class="note-desktop-more-trigger"
+                  :aria-expanded="open"
+                >
+                  <SlidersHorizontal :size="14" aria-hidden="true" />
+                  <span>{{ t('更多选项') }}</span>
+                  <span class="note-desktop-more-summary">{{ desktopMoreSummary }}</span>
+                  <ChevronUp v-if="open" :size="14" aria-hidden="true" />
+                  <ChevronDown v-else :size="14" aria-hidden="true" />
+                </UiButton>
+              </template>
+              <template #content>
+                <div class="note-desktop-more-body">
+                  <div class="note-metadata note-metadata-secondary">
+                    <div class="form-field note-field-type">
+                      <label for="note-type">{{ t('笔记类型') }}</label>
+                      <UiSelect
+                        :items="[
+                          ...Object.entries(noteTypes).map(([key, label]) => ({
+                            label: t(label),
+                            value: key,
+                            disabled: !!(key === 'plugin' && (draft || !pluginChoices.length)),
+                          })),
+                        ]"
+                        id="note-type"
+                        v-model="form.type"
+                      ></UiSelect>
+                    </div>
+                    <div v-if="form.type !== 'plugin'" class="form-field note-field-format">
+                      <label for="note-format">{{ t('内容格式') }}</label>
+                      <UiSelect
+                        :items="[
+                          { label: t('Markdown / 数学公式'), value: 'markdown' },
+                          { label: t('纯文本'), value: 'plain' },
+                        ]"
+                        id="note-format"
+                        v-model="form.format"
+                      ></UiSelect>
+                    </div>
+                    <div v-else class="form-field note-field-plugin">
+                      <label for="question-plugin">{{ t('题目插件') }}</label>
+                      <UiSelect
+                        :items="[
+                          ...(!selectedPlugin
+                            ? [{ label: selectedPluginId ?? '', value: selectedPluginId ?? '' }]
+                            : []),
+                          ...pluginChoices.map((plugin) => ({
+                            label: t(plugin.label),
+                            value: plugin.id,
+                          })),
+                        ]"
+                        id="question-plugin"
+                        v-model="selectedPluginId"
+                        @change="form.plugin = undefined"
+                      ></UiSelect>
+                    </div>
+                    <StudyPriorityField
+                      id="note-study-priority"
+                      compact
+                      v-model="form.studyPriority"
+                      :inherited-value="inheritedPriority.value"
+                      :inherited-from="inheritedPriority.from"
+                      :disabled="busy"
+                    />
+                  </div>
+                  <div v-if="form.type !== 'plugin'" class="editor-hints">
+                    <p class="form-note">
+                      {{
+                        form.format === 'markdown'
+                          ? t('支持 Markdown 和数学公式，图片可直接粘贴到输入框。')
+                          : t('图片可直接粘贴到输入框。')
+                      }}
+                    </p>
+                    <UiButton
+                      variant="ghost"
+                      v-for="plugin in !draft
+                        ? pluginChoices.filter((entry) => entry.createLabel)
+                        : []"
+                      :key="plugin.id"
+                      type="button"
+                      class="plugin-shortcut"
+                      @click="selectQuestionPlugin(plugin.id)"
+                    >
+                      {{ t(plugin.createLabel!) }}
+                    </UiButton>
+                  </div>
+                </div>
+              </template>
+            </UiCollapsible>
           </div>
-          <div v-if="isMobileSheet" class="note-mobile-row2">
-            <div class="note-type-segmented" role="group" :aria-label="t('笔记类型')">
+          <template v-else>
+            <div class="note-metadata">
+              <div class="form-field note-field-deck">
+                <label for="card-deck">{{ t('所属卡组') }}</label>
+                <UiSelect
+                  :items="[...library.decks.map((deck) => ({ label: deck.name, value: deck.id }))]"
+                  id="card-deck"
+                  name="deckId"
+                  v-model="form.deckId"
+                  required
+                ></UiSelect>
+              </div>
+              <div v-if="form.type !== 'plugin'" class="form-field note-field-format">
+                <label for="note-format">{{ t('内容格式') }}</label>
+                <UiSelect
+                  :items="[
+                    { label: t('Markdown / 数学公式'), value: 'markdown' },
+                    { label: t('纯文本'), value: 'plain' },
+                  ]"
+                  id="note-format"
+                  v-model="form.format"
+                ></UiSelect>
+              </div>
+              <div v-else class="form-field note-field-plugin">
+                <label for="question-plugin">{{ t('题目插件') }}</label>
+                <UiSelect
+                  :items="[
+                    ...(!selectedPlugin
+                      ? [{ label: selectedPluginId ?? '', value: selectedPluginId ?? '' }]
+                      : []),
+                    ...pluginChoices.map((plugin) => ({
+                      label: t(plugin.label),
+                      value: plugin.id,
+                    })),
+                  ]"
+                  id="question-plugin"
+                  v-model="selectedPluginId"
+                  @change="form.plugin = undefined"
+                ></UiSelect>
+              </div>
+              <StudyPriorityField
+                id="note-study-priority"
+                compact
+                v-model="form.studyPriority"
+                :inherited-value="inheritedPriority.value"
+                :inherited-from="inheritedPriority.from"
+                :disabled="busy"
+              />
+            </div>
+            <div class="note-mobile-row2">
+              <div class="note-type-segmented" role="group" :aria-label="t('笔记类型')">
+                <UiButton
+                  v-for="item in mobileNoteTypes"
+                  :key="item.value"
+                  variant="ghost"
+                  type="button"
+                  class="note-type-seg-btn"
+                  :aria-pressed="form.type === item.value"
+                  :disabled="busy"
+                  @click="form.type = item.value"
+                >
+                  {{ t(item.label) }}
+                </UiButton>
+              </div>
               <UiButton
-                v-for="item in mobileNoteTypes"
-                :key="item.value"
                 variant="ghost"
                 type="button"
-                class="note-type-seg-btn"
-                :aria-pressed="form.type === item.value"
+                class="note-more-toggle"
+                :aria-expanded="mobileMoreOpen"
                 :disabled="busy"
-                @click="form.type = item.value"
+                @click="mobileMoreOpen = !mobileMoreOpen"
               >
-                {{ t(item.label) }}
+                <SlidersHorizontal :size="14" aria-hidden="true" />
+                <span>{{ t('显示更多') }}</span>
+                <ChevronDown :size="14" aria-hidden="true" />
               </UiButton>
             </div>
-            <UiButton
-              variant="ghost"
-              type="button"
-              class="note-more-toggle"
-              :aria-expanded="mobileMoreOpen"
-              :disabled="busy"
-              @click="mobileMoreOpen = !mobileMoreOpen"
-            >
-              <SlidersHorizontal :size="14" aria-hidden="true" />
-              <span>{{ t('显示更多') }}</span>
-              <ChevronDown :size="14" aria-hidden="true" />
-            </UiButton>
-          </div>
-          <div v-if="form.type !== 'plugin'" class="editor-hints">
-            <p class="form-note">
-              {{
-                form.format === 'markdown'
-                  ? t('支持 Markdown 和数学公式，图片可直接粘贴到输入框。')
-                  : t('图片可直接粘贴到输入框。')
-              }}
-            </p>
-            <UiButton
-              variant="ghost"
-              v-for="plugin in !draft ? pluginChoices.filter((entry) => entry.createLabel) : []"
-              :key="plugin.id"
-              type="button"
-              class="plugin-shortcut"
-              @click="selectQuestionPlugin(plugin.id)"
-            >
-              {{ t(plugin.createLabel!) }}
-            </UiButton>
-          </div>
+            <div v-if="form.type !== 'plugin'" class="editor-hints">
+              <p class="form-note">
+                {{
+                  form.format === 'markdown'
+                    ? t('支持 Markdown 和数学公式，图片可直接粘贴到输入框。')
+                    : t('图片可直接粘贴到输入框。')
+                }}
+              </p>
+              <UiButton
+                variant="ghost"
+                v-for="plugin in !draft ? pluginChoices.filter((entry) => entry.createLabel) : []"
+                :key="plugin.id"
+                type="button"
+                class="plugin-shortcut"
+                @click="selectQuestionPlugin(plugin.id)"
+              >
+                {{ t(plugin.createLabel!) }}
+              </UiButton>
+            </div>
+          </template>
         </section>
         <component
           v-if="form.type === 'plugin' && selectedPlugin?.editor"
@@ -1198,41 +1336,136 @@ async function keepDraft() {
       </div>
       <div class="form-actions editor-actions">
         <UiButton
-          variant="secondary"
-          v-if="saveDraft"
+          variant="ghost"
           type="button"
+          class="editor-cancel"
+          :class="{ 'editor-actions-push': !saveDraft }"
+          :disabled="isLocked"
+          @click="requestClose('cancel')"
+        >
+          {{ t('取消') }}
+        </UiButton>
+        <UiButton
+          v-if="saveDraft"
+          variant="secondary"
+          type="button"
+          class="editor-save-draft editor-actions-push"
           :disabled="isLocked"
           @click="keepDraft"
         >
           {{ t('保存草稿') }}
         </UiButton>
         <UiButton
-          variant="secondary"
           v-if="!note && !initial?.excerpt"
+          variant="secondary"
           type="button"
           class="save-continue"
+          :aria-keyshortcuts="continuousMode ? 'Control+Enter Meta+Enter' : undefined"
           :disabled="isLocked"
           @click="save(true)"
         >
-          {{ t(isReviewingSessionNote ? '保存并返回新建' : '保存并继续') }}
+          <span>{{ t(isReviewingSessionNote ? '保存并返回新建' : '保存并继续') }}</span>
+          <kbd v-if="continuousMode" class="editor-btn-kbd" aria-hidden="true">{{
+            saveShortcutLabel
+          }}</kbd>
         </UiButton>
         <UiButton
-          variant="secondary"
-          type="button"
-          class="editor-cancel"
+          variant="primary"
+          type="submit"
+          class="editor-submit"
+          :aria-keyshortcuts="
+            continuousMode ? 'Control+Shift+Enter Meta+Shift+Enter' : 'Control+Enter Meta+Enter'
+          "
           :disabled="isLocked"
-          @click="requestClose('cancel')"
         >
-          {{ t('取消') }}
-        </UiButton>
-        <UiButton variant="primary" type="submit" :disabled="isLocked">
-          {{
+          <span>{{
             isLocked
               ? t('保存中…')
               : t(draft ? '确认并保存卡片' : isReviewingSessionNote ? '保存修改' : '保存卡片')
-          }}
+          }}</span>
+          <kbd v-if="!isLocked" class="editor-btn-kbd editor-btn-kbd--primary" aria-hidden="true">{{
+            continuousMode ? saveAndCloseShortcutLabel : saveShortcutLabel
+          }}</kbd>
         </UiButton>
       </div>
     </fieldset>
   </form>
 </template>
+
+<style scoped>
+.note-meta-desktop {
+  display: grid;
+  gap: 0.75rem;
+}
+.note-desktop-more {
+  display: grid;
+  gap: 0.75rem;
+}
+.note-desktop-more-trigger {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 0.5rem;
+  padding-inline: 0.5rem;
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-meta);
+}
+.note-desktop-more-trigger:hover {
+  color: var(--ui-text);
+}
+.note-desktop-more-summary {
+  margin-left: auto;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-dimmed);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-desktop-more-body {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ui-border-muted);
+}
+.note-metadata-secondary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.editor-actions .save-continue {
+  margin-right: 0;
+}
+.editor-actions .editor-actions-push {
+  margin-right: auto;
+}
+.editor-btn-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.0625rem 0.375rem;
+  margin-left: 0.25rem;
+  border-radius: var(--radius-xs);
+  background: var(--app-fill-subtle);
+  color: var(--ui-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.3;
+}
+.editor-btn-kbd--primary {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+}
+@media (pointer: coarse) {
+  .editor-btn-kbd {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  :global(body:has(.app-layout.desktop-window)) .note-metadata-secondary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :global(body:has(.app-layout.desktop-window)) .editor-actions .editor-actions-push {
+    margin-right: 0;
+  }
+  :global(body:not(:has(.app-layout.desktop-window))) .editor-actions .editor-actions-push {
+    margin-right: 0;
+  }
+}
+</style>

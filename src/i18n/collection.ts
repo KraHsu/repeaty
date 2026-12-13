@@ -182,4 +182,13 @@ export const collectionMessages = {
   预览材料: 'Preview materials',
   保存到收件箱: 'Save to inbox',
   保存到阅读材料: 'Save to reading materials',
+  '选择左侧卡片查看正面、答案与复习安排。':
+    'Select a card on the left to view its front, answer, and review schedule.',
+  复习安排详情: 'Review schedule details',
+  '回忆概率降至 90% 前预计可保持的天数': 'Estimated days before recall probability drops to 90%',
+  '1–10 分，数值越高表示越容易遗忘': 'Scale of 1–10; higher values are harder to recall',
+  '搜索卡片、标签或卡组': 'Search cards, tags, or decks',
+  '移动 / 标签…': 'Move / Tags…',
+  更多: 'More',
+  '删除 {notes} 条内容（共 {cards} 张卡片）': 'Delete {notes} items ({cards} cards total)',
 } as const

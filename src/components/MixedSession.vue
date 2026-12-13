@@ -353,7 +353,7 @@ defineExpose({
       <h2>{{ t('本轮混合学习结束') }}</h2>
       <p>{{ t('本轮材料已处理完，当前没有可复习卡片。') }}</p>
       <UiButton variant="primary" type="button" :disabled="locked" @click="close">
-        {{ t('返回学习概览') }}
+        {{ t('回到学习概览') }}
       </UiButton>
     </div>
   </section>

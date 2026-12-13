@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { UiInput, UiSelect, UiButton, UiIconButton, UiCheckbox, UiCollapsible } from './ui'
 import { t, locale } from '../i18n'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import {
   CheckSquare,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
+  Ellipsis,
   History,
   Layers,
   PanelRight,
@@ -218,6 +222,18 @@ const selectedNotes = computed(() => [
     cards.value.filter((card) => selected.value.includes(card.id)).map((card) => card.noteId),
   ),
 ])
+const selectedCards = computed(() => cards.value.filter((card) => selected.value.includes(card.id)))
+const allSelectedSuspended = computed(
+  () => selectedCards.value.length > 0 && selectedCards.value.every((card) => card.suspended),
+)
+const hasMixedSuspended = computed(
+  () => !allSelectedSuspended.value && selectedCards.value.some((card) => card.suspended),
+)
+const selectedNoteIdSet = computed(() => new Set(selectedNotes.value))
+const affectedCardCount = computed(
+  () => cards.value.filter((card) => selectedNoteIdSet.value.has(card.noteId)).length,
+)
+const batchEditOpen = shallowRef(false)
 const allSelected = computed(
   () => visible.value.length > 0 && visible.value.every((card) => selected.value.includes(card.id)),
 )
@@ -239,6 +255,110 @@ const canBalanceSelected = computed(
       return !card || card.schedule.state !== 0 || card.schedule.reps !== 0 || card.suspended
     }),
 )
+const batchMoreItems = computed<DropdownMenuItem[]>(() => [
+  ...(hasMixedSuspended.value
+    ? [
+        {
+          label: t('恢复所选'),
+          icon: 'i-lucide-play',
+          disabled: props.busy,
+          onSelect: () => {
+            void change('resume')
+          },
+        },
+      ]
+    : []),
+  {
+    label: t('今天暂缓'),
+    icon: 'i-lucide-clock',
+    disabled: props.busy,
+    onSelect: () => {
+      void change('bury')
+    },
+  },
+  {
+    label: t('取消暂缓'),
+    icon: 'i-lucide-clock-arrow-up',
+    disabled: props.busy,
+    onSelect: () => {
+      void change('unbury')
+    },
+  },
+  {
+    label: t('清除顽固标记'),
+    icon: 'i-lucide-eraser',
+    disabled: props.busy,
+    onSelect: () => {
+      void change('clearLeech')
+    },
+  },
+  {
+    label: t('恢复为新卡'),
+    icon: 'i-lucide-rotate-ccw',
+    disabled: !canResetSelected.value,
+    onSelect: () => {
+      emit('reset', [...selected.value])
+    },
+  },
+  {
+    label: t('均衡安排新卡'),
+    icon: 'i-lucide-calendar-range',
+    disabled: !canBalanceSelected.value,
+    onSelect: () => {
+      emit('balance', [...selected.value])
+    },
+  },
+])
+watch(
+  () => selected.value.length === 0,
+  (empty) => {
+    if (empty) batchEditOpen.value = false
+  },
+)
+function inspectCard(card: CardView) {
+  inspectedId.value = card.id
+  if (!isMobile.value && !showInspector.value) inspectorOverride.value = true
+}
+function rowMenuItems(card: CardView): DropdownMenuItem[] {
+  const items: DropdownMenuItem[] = [
+    {
+      label: t('编辑'),
+      icon: 'i-lucide-pencil',
+      onSelect: () => emit('edit', card),
+    },
+  ]
+  if (historyCardIds.value.has(card.id)) {
+    items.push({
+      label: t('查看练习历史'),
+      icon: 'i-lucide-history',
+      onSelect: () => emit('history', card),
+    })
+  }
+  items.push({
+    label: card.suspended ? t('恢复') : t('暂停'),
+    icon: card.suspended ? 'i-lucide-play' : 'i-lucide-pause',
+    disabled: props.busy,
+    onSelect: () => {
+      void change(card.suspended ? 'resume' : 'suspend', [card.id])
+    },
+  })
+  if (canResetCard(card, props.now, currentStudySettings.value)) {
+    items.push({
+      label: t('恢复为新卡'),
+      icon: 'i-lucide-rotate-ccw',
+      disabled: props.busy,
+      onSelect: () => emit('reset', [card.id]),
+    })
+  }
+  items.push({
+    label: t('删除'),
+    icon: 'i-lucide-trash-2',
+    color: 'error',
+    disabled: props.busy,
+    onSelect: () => emit('delete', [card.noteId]),
+  })
+  return items
+}
 watch([query, state, deckId], () => {
   selected.value = []
   page.value = 1
@@ -281,6 +401,7 @@ async function editSelected() {
     targetDeck.value = ''
     addTags.value = ''
     removeTags.value = ''
+    batchEditOpen.value = false
   }
 }
 const mobileActiveFilterCount = computed(() => {
@@ -592,7 +713,8 @@ function clearMobileFilters() {
                 'is-inspected': showInspector && inspectedCard?.id === card.id,
                 'is-selected': selected.includes(card.id),
               }"
-              @click="inspectedId = card.id"
+              @click="inspectCard(card)"
+              @dblclick="emit('edit', card)"
             >
               <td @click.stop>
                 <UiCheckbox
@@ -615,7 +737,8 @@ function clearMobileFilters() {
                     variant="ghost"
                     type="button"
                     class="card-row-title line-clamp-2 w-full whitespace-normal px-0 text-left"
-                    @click.stop="emit('edit', card)"
+                    @click.stop="inspectCard(card)"
+                    @dblclick.stop="emit('edit', card)"
                   >
                     {{
                       card.front.trim()
@@ -688,42 +811,11 @@ function clearMobileFilters() {
               </td>
               <td @click.stop>
                 <div class="row-actions">
-                  <UiIconButton
-                    v-if="historyCardIds.has(card.id)"
-                    :label="t('查看 {title} 的练习历史', { title: card.front })"
-                    @click="emit('history', card)"
-                  >
-                    <History :size="16" />
-                  </UiIconButton>
-                  <UiIconButton
-                    :label="t('编辑卡片 {p0}', { p0: card.front })"
-                    @click="emit('edit', card)"
-                  >
-                    <Pencil :size="16" />
-                  </UiIconButton>
-                  <UiIconButton
-                    :label="card.suspended ? t('恢复') : t('暂停')"
-                    :disabled="busy"
-                    @click="change(card.suspended ? 'resume' : 'suspend', [card.id])"
-                  >
-                    <Play v-if="card.suspended" :size="16" />
-                    <Pause v-else :size="16" />
-                  </UiIconButton>
-                  <UiIconButton
-                    v-if="canResetCard(card, now, currentStudySettings)"
-                    :label="t('恢复为新卡')"
-                    :disabled="busy"
-                    @click="emit('reset', [card.id])"
-                  >
-                    <RotateCcw :size="16" />
-                  </UiIconButton>
-                  <UiIconButton
-                    class="danger-text"
-                    :label="t('删除卡片 {p0}', { p0: card.front })"
-                    @click="emit('delete', [card.noteId])"
-                  >
-                    <Trash2 :size="16" />
-                  </UiIconButton>
+                  <UDropdownMenu :items="rowMenuItems(card)" :content="{ align: 'end' }">
+                    <UiIconButton class="row-menu-trigger" :label="t('更多操作')" :disabled="busy">
+                      <Ellipsis :size="16" aria-hidden="true" />
+                    </UiIconButton>
+                  </UDropdownMenu>
                 </div>
               </td>
             </tr>
@@ -781,91 +873,77 @@ function clearMobileFilters() {
         </div>
         <div class="batch-actions">
           <UiButton
-            variant="ghost"
+            variant="secondary"
             type="button"
-            :disabled="!canBalanceSelected"
-            @click="emit('balance', [...selected])"
-            >{{ t('均衡安排新卡') }}</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            type="button"
-            v-for="(label, action) in {
-              suspend: '暂停所选',
-              resume: '恢复所选',
-              bury: '今天暂缓',
-              unbury: '取消暂缓',
-              clearLeech: '清除顽固标记',
-            }"
-            :key="action"
             :disabled="busy"
-            @click="change(action)"
+            @click="change(allSelectedSuspended ? 'resume' : 'suspend')"
           >
-            {{ t(label) }}</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            type="button"
-            :disabled="!canResetSelected"
-            @click="emit('reset', [...selected])"
-          >
-            {{ t('恢复为新卡') }}
+            <Play v-if="allSelectedSuspended" :size="14" aria-hidden="true" />
+            <Pause v-else :size="14" aria-hidden="true" />
+            {{ allSelectedSuspended ? t('恢复所选') : t('暂停所选') }}
           </UiButton>
+          <UiButton
+            variant="secondary"
+            type="button"
+            :aria-expanded="batchEditOpen"
+            :disabled="busy"
+            @click="batchEditOpen = !batchEditOpen"
+          >
+            <SlidersHorizontal :size="14" aria-hidden="true" />{{ t('移动 / 标签…') }}
+          </UiButton>
+          <UDropdownMenu :items="batchMoreItems" :content="{ align: 'start' }">
+            <UiButton variant="ghost" type="button" :disabled="busy">
+              {{ t('更多') }}<ChevronDown :size="14" aria-hidden="true" />
+            </UiButton>
+          </UDropdownMenu>
           <UiButton
             variant="danger"
             type="button"
+            class="batch-delete-action"
             :disabled="busy"
             @click="emit('delete', selectedNotes)"
           >
-            {{ t('删除所选笔记') }}
+            {{
+              t('删除 {notes} 条内容（共 {cards} 张卡片）', {
+                notes: selectedNotes.length,
+                cards: affectedCardCount,
+              })
+            }}
           </UiButton>
         </div>
-        <UiCollapsible :unmount-on-hide="false" class="batch-edit-drawer">
-          <template #default="{ open }"
-            ><UiButton type="button" variant="ghost" :aria-expanded="open"
-              ><SlidersHorizontal :size="14" aria-hidden="true" />{{
-                t('批量修改笔记的卡组与标签')
-              }}</UiButton
-            ></template
-          ><template #content>
-            <div class="batch-edit-body">
-              <p class="form-note">
-                {{
-                  t('同一笔记的所有关联卡片都会更新，复习进度保留。暂停和暂缓仅影响勾选的卡片。')
-                }}
-              </p>
-              <div class="batch-fields">
-                <label
-                  >{{ t('移动到卡组')
-                  }}<UiSelect
-                    :items="[
-                      { label: t('保持原卡组'), value: '' },
-                      ...library.decks.map((deck) => ({ label: deck.name, value: deck.id })),
-                    ]"
-                    v-model="targetDeck"
-                  ></UiSelect></label
-                ><label
-                  >{{ t('添加标签')
-                  }}<UiInput
-                    v-model="addTags"
-                    maxlength="820"
-                    :placeholder="t('逗号分隔')" /></label
-                ><label
-                  >{{ t('移除标签')
-                  }}<UiInput v-model="removeTags" maxlength="820" :placeholder="t('逗号分隔')"
-                /></label>
-              </div>
-              <UiButton
-                variant="primary"
-                type="button"
-                :disabled="busy || (!targetDeck && !addTags.trim() && !removeTags.trim())"
-                @click="editSelected"
-              >
-                {{ t('应用笔记修改') }}
-              </UiButton>
+        <div v-if="batchEditOpen" class="batch-edit-drawer">
+          <div class="batch-edit-body">
+            <p class="form-note">
+              {{ t('同一笔记的所有关联卡片都会更新，复习进度保留。暂停和暂缓仅影响勾选的卡片。') }}
+            </p>
+            <div class="batch-fields">
+              <label
+                >{{ t('移动到卡组')
+                }}<UiSelect
+                  :items="[
+                    { label: t('保持原卡组'), value: '' },
+                    ...library.decks.map((deck) => ({ label: deck.name, value: deck.id })),
+                  ]"
+                  v-model="targetDeck"
+                ></UiSelect></label
+              ><label
+                >{{ t('添加标签')
+                }}<UiInput v-model="addTags" maxlength="820" :placeholder="t('逗号分隔')" /></label
+              ><label
+                >{{ t('移除标签')
+                }}<UiInput v-model="removeTags" maxlength="820" :placeholder="t('逗号分隔')"
+              /></label>
             </div>
-          </template></UiCollapsible
-        >
+            <UiButton
+              variant="primary"
+              type="button"
+              :disabled="busy || (!targetDeck && !addTags.trim() && !removeTags.trim())"
+              @click="editSelected"
+            >
+              {{ t('应用笔记修改') }}
+            </UiButton>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -984,20 +1062,6 @@ function clearMobileFilters() {
           <dd>{{ cardTypeLabel(inspectedCard) }}</dd>
         </div>
         <div class="mobile-grouped-fact">
-          <dt>{{ t('记忆稳定性') }}</dt>
-          <dd class="mobile-fact-mono">{{ cardStabilityLabel(inspectedCard) }}</dd>
-        </div>
-        <div class="mobile-grouped-fact">
-          <dt>{{ t('记忆难度') }}</dt>
-          <dd class="mobile-fact-mono">
-            {{
-              inspectedCard.schedule.state === 0 || inspectedCard.schedule.difficulty <= 0
-                ? '—'
-                : inspectedCard.schedule.difficulty.toFixed(1)
-            }}
-          </dd>
-        </div>
-        <div class="mobile-grouped-fact">
           <dt>{{ t('复习与遗忘') }}</dt>
           <dd class="mobile-fact-mono">
             {{
@@ -1013,6 +1077,45 @@ function clearMobileFilters() {
           <dd class="mobile-fact-mono">{{ cardDueLabel(inspectedCard) }}</dd>
         </div>
       </dl>
+
+      <UiCollapsible :unmount-on-hide="false" class="mobile-schedule-details">
+        <template #default="{ open }">
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="mobile-schedule-details-trigger"
+            :aria-expanded="open"
+          >
+            <span>{{ t('复习安排详情') }}</span>
+            <ChevronUp v-if="open" :size="15" aria-hidden="true" />
+            <ChevronDown v-else :size="15" aria-hidden="true" />
+          </UiButton>
+        </template>
+        <template #content>
+          <dl class="mobile-grouped-facts">
+            <div class="mobile-grouped-fact mobile-grouped-fact-explained">
+              <div class="mobile-grouped-fact-row">
+                <dt>{{ t('记忆稳定性') }}</dt>
+                <dd class="mobile-fact-mono">{{ cardStabilityLabel(inspectedCard) }}</dd>
+              </div>
+              <p class="mobile-fact-note">{{ t('回忆概率降至 90% 前预计可保持的天数') }}</p>
+            </div>
+            <div class="mobile-grouped-fact mobile-grouped-fact-explained">
+              <div class="mobile-grouped-fact-row">
+                <dt>{{ t('记忆难度') }}</dt>
+                <dd class="mobile-fact-mono">
+                  {{
+                    inspectedCard.schedule.state === 0 || inspectedCard.schedule.difficulty <= 0
+                      ? '—'
+                      : inspectedCard.schedule.difficulty.toFixed(1)
+                  }}
+                </dd>
+              </div>
+              <p class="mobile-fact-note">{{ t('1–10 分，数值越高表示越容易遗忘') }}</p>
+            </div>
+          </dl>
+        </template>
+      </UiCollapsible>
 
       <div v-if="inspectedCard.tags.length" class="mobile-card-tags">
         <span v-for="tag in inspectedCard.tags" :key="tag" class="tag">{{ tag }}</span>
@@ -1103,3 +1206,48 @@ function clearMobileFilters() {
     </div>
   </AppModal>
 </template>
+
+<style scoped>
+.expanded-table th:last-child {
+  width: 3.5rem;
+}
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.batch-delete-action {
+  margin-left: auto;
+}
+.mobile-schedule-details {
+  display: grid;
+  gap: 0.375rem;
+}
+.mobile-schedule-details-trigger {
+  justify-content: space-between;
+  width: 100%;
+  font-size: var(--font-size-meta);
+  color: var(--ui-text-muted);
+}
+.mobile-grouped-fact-explained {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+.mobile-grouped-fact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.mobile-fact-note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-dimmed);
+}
+</style>

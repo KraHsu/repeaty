@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { History, Layers, Pause, Pencil, Play, RotateCcw, Trash2, X } from '@lucide/vue'
-import { UiButton, UiIconButton } from './ui'
+import {
+  ChevronDown,
+  ChevronUp,
+  History,
+  Layers,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
+  Trash2,
+  X,
+} from '@lucide/vue'
+import { UiButton, UiCollapsible, UiIconButton } from './ui'
 import MaterialStateIcon from './MaterialStateIcon.vue'
 import { appearance } from '../appearance'
 import { t, locale } from '../i18n'
@@ -208,14 +219,6 @@ const linkedSourceTitle = computed(() => {
           </dd>
         </div>
         <div class="card-inspector-fact">
-          <dt>{{ t('记忆稳定性') }}</dt>
-          <dd class="card-inspector-mono">{{ stabilityLabel }}</dd>
-        </div>
-        <div class="card-inspector-fact">
-          <dt>{{ t('记忆难度') }}</dt>
-          <dd class="card-inspector-mono">{{ difficultyLabel }}</dd>
-        </div>
-        <div class="card-inspector-fact">
           <dt>{{ t('复习与遗忘') }}</dt>
           <dd class="card-inspector-mono">
             {{
@@ -231,6 +234,43 @@ const linkedSourceTitle = computed(() => {
           <dd class="card-inspector-mono">{{ dueLabel }}</dd>
         </div>
       </dl>
+
+      <UiCollapsible :unmount-on-hide="false" class="card-inspector-details">
+        <template #default="{ open }">
+          <UiButton
+            variant="ghost"
+            type="button"
+            class="card-inspector-details-trigger"
+            :aria-expanded="open"
+          >
+            <span>{{ t('复习安排详情') }}</span>
+            <ChevronUp v-if="open" :size="14" aria-hidden="true" />
+            <ChevronDown v-else :size="14" aria-hidden="true" />
+          </UiButton>
+        </template>
+        <template #content>
+          <dl class="card-inspector-facts card-inspector-metrics">
+            <div class="card-inspector-fact card-inspector-fact-explained">
+              <div class="card-inspector-fact-row">
+                <dt>{{ t('记忆稳定性') }}</dt>
+                <dd class="card-inspector-mono">{{ stabilityLabel }}</dd>
+              </div>
+              <p class="card-inspector-fact-note">
+                {{ t('回忆概率降至 90% 前预计可保持的天数') }}
+              </p>
+            </div>
+            <div class="card-inspector-fact card-inspector-fact-explained">
+              <div class="card-inspector-fact-row">
+                <dt>{{ t('记忆难度') }}</dt>
+                <dd class="card-inspector-mono">{{ difficultyLabel }}</dd>
+              </div>
+              <p class="card-inspector-fact-note">
+                {{ t('1–10 分，数值越高表示越容易遗忘') }}
+              </p>
+            </div>
+          </dl>
+        </template>
+      </UiCollapsible>
 
       <section v-if="card.tags.length" class="card-inspector-section">
         <span class="card-inspector-label">{{ t('标签') }}</span>
@@ -260,7 +300,7 @@ const linkedSourceTitle = computed(() => {
 
     <div v-else class="card-inspector-empty">
       <Layers :size="24" aria-hidden="true" />
-      <p>{{ t('选择左侧卡片查看正面、答案与 FSRS 调度详情。') }}</p>
+      <p>{{ t('选择左侧卡片查看正面、答案与复习安排。') }}</p>
     </div>
   </aside>
 </template>
@@ -393,6 +433,38 @@ const linkedSourceTitle = computed(() => {
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+}
+.card-inspector-details {
+  display: grid;
+  gap: 0.45rem;
+}
+.card-inspector-details-trigger {
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.35rem 0.625rem;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text-muted);
+}
+.card-inspector-details-trigger:hover {
+  color: var(--ui-text);
+}
+.card-inspector-fact-explained {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+.card-inspector-fact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.card-inspector-fact-note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  line-height: 1.45;
+  color: var(--ui-text-dimmed);
 }
 .card-inspector-section {
   display: grid;
