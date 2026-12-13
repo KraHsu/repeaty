@@ -450,3 +450,79 @@ it('does not expose or modify material collections with a partial source grant',
     sourceIds,
   })
 })
+it('gates checkpoint.update and checkpoint.delete behind bulk-modify write authorization and replays idempotently', async () => {
+  const t = await setup()
+  const cp1 = (await t.service.commands.createCheckpoint({ label: 'Initial' })).checkpoint
+  await t.grant({ kind: 'all' }, true)
+  const createdSource = await t.apply({
+    kind: 'source.create',
+    input: { title: 'Temp source', body: 'Body' },
+  })
+  const sourceId = createdSource.resultIds.sources[0]!
+  const cp2 = (await t.service.commands.createCheckpoint({ label: 'Second' })).checkpoint
+  const makeRequest = (...commands: Record<string, unknown>[]) =>
+    t.request(...(commands as unknown as AutomationCommand[]))
+
+  // Read-only grant must deny checkpoint.update & checkpoint.delete
+  await t.grant({ kind: 'all' }, false)
+  await expect(
+    t.api.preview(
+      makeRequest({ kind: 'checkpoint.update', checkpointId: cp1.id, label: 'Denied' }),
+    ),
+  ).rejects.toThrow('permission-denied')
+  await expect(
+    t.api.preview(makeRequest({ kind: 'checkpoint.delete', checkpointIds: [cp2.id] })),
+  ).rejects.toThrow('permission-denied')
+
+  // Partial scope write grant must deny checkpoint.update & checkpoint.delete
+  await t.grant({ kind: 'sources', sourceIds: [sourceId] }, true)
+  await expect(
+    t.api.preview(makeRequest({ kind: 'checkpoint.update', checkpointId: cp1.id, pinned: true })),
+  ).rejects.toThrow('permission-denied')
+  await expect(
+    t.api.preview(makeRequest({ kind: 'checkpoint.delete', checkpointIds: [cp2.id] })),
+  ).rejects.toThrow('permission-denied')
+
+  // Full library write grant succeeds, skips creating extra checkpoint, and replays idempotently
+  await t.grant({ kind: 'all' }, true)
+  const beforeCount = (await t.service.commands.listCheckpoints()).checkpoints.length
+  const updateReq = makeRequest({
+    kind: 'checkpoint.update',
+    checkpointId: cp1.id,
+    label: 'MCP Pinned',
+    note: 'Before refactor',
+    pinned: true,
+  })
+  const updatePlan = await t.api.preview(updateReq)
+  expect(updatePlan.fingerprint).toBeTruthy()
+  const updateInput = {
+    planId: updatePlan.planId,
+    request: updatePlan.request,
+    fingerprint: updatePlan.fingerprint,
+  }
+  const updateResult = await t.api.apply(updateInput)
+  expect(updateResult.replayed).toBe(false)
+  const afterUpdate = await t.service.commands.listCheckpoints()
+  expect(afterUpdate.checkpoints).toHaveLength(beforeCount)
+  expect(afterUpdate.checkpoints.find((c) => c.id === cp1.id)).toMatchObject({
+    label: 'MCP Pinned',
+    note: 'Before refactor',
+    pinned: true,
+  })
+  expect(await t.api.apply(updateInput)).toEqual({ ...updateResult, replayed: true })
+
+  // checkpoint.delete removes targeted checkpoint without adding a spurious snapshot
+  const deleteReq = makeRequest({ kind: 'checkpoint.delete', checkpointIds: [cp2.id] })
+  const deletePlan = await t.api.preview(deleteReq)
+  const deleteInput = {
+    planId: deletePlan.planId,
+    request: deletePlan.request,
+    fingerprint: deletePlan.fingerprint,
+  }
+  const deleteResult = await t.api.apply(deleteInput)
+  expect(deleteResult.replayed).toBe(false)
+  const afterDelete = await t.service.commands.listCheckpoints()
+  expect(afterDelete.checkpoints.some((c) => c.id === cp2.id)).toBe(false)
+  expect(afterDelete.checkpoints).toHaveLength(beforeCount - 1)
+  expect(await t.api.apply(deleteInput)).toEqual({ ...deleteResult, replayed: true })
+})

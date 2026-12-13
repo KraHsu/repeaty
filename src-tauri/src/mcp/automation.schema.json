@@ -579,6 +579,32 @@
               },
               "required": ["kind", "checkpointId"],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "checkpoint.update" },
+                "checkpointId": { "type": "string", "minLength": 1, "maxLength": 150 },
+                "label": { "anyOf": [{ "type": "string", "maxLength": 120 }, { "type": "null" }] },
+                "note": { "anyOf": [{ "type": "string", "maxLength": 1000 }, { "type": "null" }] },
+                "pinned": { "type": "boolean" }
+              },
+              "required": ["kind", "checkpointId"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "checkpoint.delete" },
+                "checkpointIds": {
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1, "maxLength": 150 }
+                }
+              },
+              "required": ["kind", "checkpointIds"],
+              "additionalProperties": false
             }
           ]
         }
@@ -1018,6 +1044,36 @@
                     "checkpointId": { "type": "string", "minLength": 1, "maxLength": 150 }
                   },
                   "required": ["kind", "checkpointId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": { "type": "string", "const": "checkpoint.update" },
+                    "checkpointId": { "type": "string", "minLength": 1, "maxLength": 150 },
+                    "label": {
+                      "anyOf": [{ "type": "string", "maxLength": 120 }, { "type": "null" }]
+                    },
+                    "note": {
+                      "anyOf": [{ "type": "string", "maxLength": 1000 }, { "type": "null" }]
+                    },
+                    "pinned": { "type": "boolean" }
+                  },
+                  "required": ["kind", "checkpointId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": { "type": "string", "const": "checkpoint.delete" },
+                    "checkpointIds": {
+                      "minItems": 1,
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1, "maxLength": 150 }
+                    }
+                  },
+                  "required": ["kind", "checkpointIds"],
                   "additionalProperties": false
                 }
               ]

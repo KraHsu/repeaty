@@ -21,7 +21,36 @@ import {
 import { cardDraftSchema, type CardDraft } from '../core/card-draft-data'
 import { sourceDraftSchema, type SourceDraft } from '../core/source-workbench'
 import { parseSourceProperties } from '../core/source-properties'
-import { recordStores, type Snapshot, type BackupSummary, type CardPage } from '../core/storage'
+import {
+  recordStores,
+  type Snapshot,
+  type BackupSummary,
+  type CardPage,
+  type CheckpointCreateInput,
+  type CheckpointCreateResult,
+  type CheckpointDeleteResult,
+  type CheckpointDiffResult,
+  type CheckpointExportPayload,
+  type CheckpointListResult,
+  type CheckpointPolicy,
+  type CheckpointPruneResult,
+  type CheckpointPruneRules,
+  type CheckpointUpdateInput,
+  type RetiredPurgeResult,
+  type StorageBreakdown,
+} from '../core/storage'
+import {
+  backupSummarySchema,
+  checkpointCreateResultSchema,
+  checkpointDeleteResultSchema,
+  checkpointDiffResultSchema,
+  checkpointListSchema,
+  checkpointPolicySchema,
+  checkpointPruneResultSchema,
+  checkpointPruneRulesSchema,
+  retiredPurgeResultSchema,
+  storageBreakdownSchema,
+} from '../core/checkpoints'
 import { compileSearch } from '../core/search'
 import { available } from '../core/scheduler'
 import { studySettings } from '../core/study-settings'
@@ -136,6 +165,7 @@ export function createNativeRepository(active: ActiveWorkspace, api: NativeApi =
         operationHistory?: OperationHistory
         retired?: RetiredNote[]
         sync?: import('../sync/commit').SyncCommit
+        skipCheckpoint?: boolean
       } = {},
     ): Promise<Snapshot> {
       if (!cached) await repository.load()
@@ -381,6 +411,7 @@ export function createNativeRepository(active: ActiveWorkspace, api: NativeApi =
           operationHistory: options.operationHistory,
           retired: options.retired,
           sync: options.sync,
+          ...(options.skipCheckpoint ? { skipCheckpoint: true } : {}),
         },
       })
       if (result.revision !== expectedRevision + 1) throw changed()
@@ -529,7 +560,81 @@ export function createNativeRepository(active: ActiveWorkspace, api: NativeApi =
     async backupNow(force = false, _now?: Date) {
       await write({ type: 'backup', force })
     },
-    listBackups: () => read<BackupSummary[]>({ type: 'backups' }),
+    async createCheckpoint(input: CheckpointCreateInput = {}): Promise<CheckpointCreateResult> {
+      return checkpointCreateResultSchema.parse(
+        await write({
+          type: 'checkpoint-create',
+          ...(input.label !== undefined ? { label: input.label } : {}),
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+        }),
+      )
+    },
+    async listBackups(): Promise<BackupSummary[]> {
+      return z.array(backupSummarySchema).parse(await read({ type: 'backups' }))
+    },
+    async listCheckpoints(): Promise<CheckpointListResult> {
+      return checkpointListSchema.parse(await read({ type: 'checkpoint-list' }))
+    },
+    async updateCheckpoint(input: CheckpointUpdateInput): Promise<BackupSummary> {
+      return backupSummarySchema.parse(
+        await write({
+          type: 'checkpoint-update',
+          id: input.id,
+          ...(input.label !== undefined ? { label: input.label } : {}),
+          ...(input.note !== undefined ? { note: input.note } : {}),
+          ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+        }),
+      )
+    },
+    async deleteCheckpoints(ids: string[]): Promise<CheckpointDeleteResult> {
+      return checkpointDeleteResultSchema.parse(await write({ type: 'checkpoint-delete', ids }))
+    },
+    async pruneCheckpoints(
+      rules: CheckpointPruneRules,
+      dryRun = false,
+    ): Promise<CheckpointPruneResult> {
+      return checkpointPruneResultSchema.parse(
+        await write({
+          type: 'checkpoint-prune',
+          rules: checkpointPruneRulesSchema.parse(rules),
+          dryRun,
+        }),
+      )
+    },
+    async diffCheckpoint(id: string, offset = 0, limit = 50): Promise<CheckpointDiffResult> {
+      return checkpointDiffResultSchema.parse(
+        await read({ type: 'checkpoint-diff', id, offset, limit }),
+      )
+    },
+    async exportCheckpoint(id: string): Promise<CheckpointExportPayload> {
+      const raw = await read<{ checkpoint: unknown; library: unknown; retired: unknown }>({
+        type: 'checkpoint-export',
+        id,
+      })
+      return {
+        checkpoint: backupSummarySchema.parse(raw.checkpoint),
+        library: librarySchema.parse(raw.library),
+        retired: z.array(retiredNoteSchema).parse(raw.retired),
+      }
+    },
+    async getCheckpointPolicy(): Promise<CheckpointPolicy> {
+      return checkpointPolicySchema.parse(await read({ type: 'checkpoint-policy-get' }))
+    },
+    async setCheckpointPolicy(policy: CheckpointPolicy): Promise<CheckpointPolicy> {
+      return checkpointPolicySchema.parse(
+        await write({
+          type: 'checkpoint-policy-set',
+          policy: checkpointPolicySchema.parse(policy),
+        }),
+      )
+    },
+    async getStorageBreakdown(): Promise<StorageBreakdown> {
+      return storageBreakdownSchema.parse(await read({ type: 'storage-breakdown' }))
+    },
+    async purgeRetiredNotes(ids: string[]): Promise<RetiredPurgeResult> {
+      return retiredPurgeResultSchema.parse(await write({ type: 'retired-purge', ids }))
+    },
     async getBackup(id: string) {
       return librarySchema.parse(await read({ type: 'backup', id }))
     },

@@ -6,6 +6,8 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, rename, cp } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createNativeRepository, type AcceptedDocument } from '../../src/desktop/repository'
+import { createAttachmentClient } from '../../src/desktop/attachments'
+import { createWorkspaceBackups } from '../../src/desktop/workspace-backups'
 import { statusSchema, type NativeApi } from '../../src/desktop/workspaces'
 import { fixture, input, now } from '../../src/core/test-fixtures'
 import { initializeWorkspace } from '../../src/core/onboarding'
@@ -1394,5 +1396,212 @@ describe('bounded retirement work', () => {
     expect(await readFile(join(env.path, doc.path), 'utf8')).toBe(doc.raw)
     expect((await read('', 0)).total).toBe(64)
     expect(saved.library.cards).toEqual([library.cards[64]])
+  })
+  it('supports full in-library snapshot lifecycle, attachment deadlock breaking and complete backup management', async () => {
+    const env = await workspace()
+    await env.repo.load()
+
+    // 1. Source-only library can create checkpoints (0 notes/cards, 1 source)
+    const prepared = prepareSource({
+      title: '纯材料快照',
+      url: '',
+      format: 'markdown',
+      content: '纯材料内容用于测试快照。',
+    })
+    const baseEmpty = { ...fixture(), notes: [], cards: [] }
+    let saved = await env.repo.save(addSource(baseEmpty, prepared.source, prepared.asset), 0, {
+      assets: [prepared.asset],
+    })
+    const sourceCp = await env.repo.createCheckpoint({
+      label: '纯材料基准',
+      note: '不含卡片也能创建',
+      pinned: true,
+    })
+    expect(sourceCp.created).toBe(true)
+    expect(sourceCp.checkpoint).toMatchObject({
+      kind: 'manual',
+      label: '纯材料基准',
+      note: '不含卡片也能创建',
+      pinned: true,
+      notes: 0,
+      cards: 0,
+      sources: 1,
+    })
+    const duplicate = await env.repo.createCheckpoint({ label: '重复版本' })
+    expect(duplicate.created).toBe(false)
+    expect(duplicate.checkpoint.id).toBe(sourceCp.checkpoint.id)
+
+    // 2. Add a note referencing a managed attachment, create a checkpoint, then delete the note
+    const imageBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4])
+    const image = {
+      id: crypto.randomUUID(),
+      name: 'diagram.png',
+      type: 'image/png' as const,
+      size: imageBytes.length,
+      createdAt: now.toISOString(),
+    }
+    const deckId = saved.library.decks[0]!.id
+    saved = await env.repo.save(
+      saveNote(
+        { ...saved.library, media: [...saved.library.media, image] },
+        {
+          ...input,
+          deckId,
+          front: '带附件的问题',
+          back: '带附件的答案',
+          frontMedia: [image.id],
+          backMedia: [],
+        },
+      ),
+      saved.revision,
+      {
+        assets: [{ meta: image, blob: new Blob([imageBytes], { type: 'image/png' }) }],
+      },
+    )
+    const noteId = saved.library.notes[0]!.id
+    const withAttachmentCp = await env.repo.createCheckpoint({ label: '含附件快照' })
+    expect(withAttachmentCp.created).toBe(true)
+
+    // Remove the note & its media metadata from active library (it becomes retired + referenced by snapshot history)
+    saved = await env.repo.save(
+      {
+        ...removeNotes(saved.library, new Set([noteId])),
+        media: saved.library.media.filter((entry) => entry.id !== image.id),
+      },
+      saved.revision,
+    )
+
+    // Inspect diff & portable export of withAttachmentCp without mutating active library
+    const diff = await env.repo.diffCheckpoint(withAttachmentCp.checkpoint.id)
+    expect(diff.snapshotCounts.notes).toBe(1)
+    expect(diff.currentCounts.notes).toBe(0)
+    expect(diff.removedNotes).toHaveLength(1)
+    const exported = await env.repo.exportCheckpoint(withAttachmentCp.checkpoint.id)
+    expect(exported.library.notes).toHaveLength(1)
+    expect((await env.repo.load()).library.notes).toHaveLength(0)
+
+    // Policy round-trip & storage breakdown
+    const updatedPolicy = await env.repo.setCheckpointPolicy({
+      scheduledIntervalMinutes: 15,
+      keepOperationCount: 25,
+      keepOperationDays: 14,
+      keepScheduledHourlyHours: 24,
+      keepScheduledDailyDays: 7,
+    })
+    expect(updatedPolicy.scheduledIntervalMinutes).toBe(15)
+    expect(await env.repo.getCheckpointPolicy()).toEqual(updatedPolicy)
+    const breakdown = await env.repo.getStorageBreakdown()
+    expect(breakdown.dbBytes).toBeGreaterThan(0)
+    expect(breakdown.attachmentsBytes).toBeGreaterThan(0)
+
+    // 3. Attachment reference linkage reports concrete blocking checkpoint IDs & retiredNoteIds
+    const attachments = createAttachmentClient(env.runtime.api, () => env.active.token)
+    const blockedInventory = await attachments.load()
+    const blockedEntry = blockedInventory.entries.find((entry) => entry.id === image.id)!
+    expect(blockedEntry.state).toBe('referenced')
+    expect(blockedEntry.retiredNoteIds).toContain(noteId)
+    expect(blockedEntry.checkpointIds).toContain(withAttachmentCp.checkpoint.id)
+
+    // Unpin + delete checkpoints and purge retired note to break cleanup deadlock
+    await env.repo.updateCheckpoint({ id: sourceCp.checkpoint.id, pinned: false })
+    const listed = await env.repo.listCheckpoints()
+    const deletedCps = await env.repo.deleteCheckpoints(listed.checkpoints.map((cp) => cp.id))
+    expect(deletedCps.deleted).toBe(listed.checkpoints.length)
+    expect(deletedCps.freedBytes).toBeGreaterThan(0)
+    const purged = await env.repo.purgeRetiredNotes([noteId])
+    expect(purged.purged).toBe(1)
+
+    const unblockedInventory = await attachments.load()
+    const unblockedEntry = unblockedInventory.entries.find((entry) => entry.id === image.id)!
+    expect(unblockedEntry.state).toBe('unused')
+    expect(unblockedEntry.checkpointIds ?? []).toEqual([])
+    expect(unblockedEntry.retiredNoteIds ?? []).toEqual([])
+    const trashed = await attachments.mutate(unblockedInventory, 'trash', [image.id])
+    expect(trashed.entries.find((entry) => entry.id === image.id)?.state).toBe('trash')
+    const afterPurge = await attachments.mutate(trashed, 'purge', [image.id])
+    expect(afterPurge.entries.find((entry) => entry.id === image.id)).toBeUndefined()
+
+    // 4. Complete backups lifecycle: target, run, enriched list, label, pin, reveal, prune (respecting pin), delete
+    const backupDir = join(env.root, 'complete-backups')
+    await mkdir(backupDir)
+    await env.runtime.api('workspace_backups', {
+      token: env.active.token,
+      request: { type: 'target', slot: 0, clear: false, path: backupDir },
+    })
+    const backups = createWorkspaceBackups(env.active.token, env.runtime.api)
+    const run1 = await backups.run('job-1', false)
+    expect(run1).toHaveLength(1)
+    expect(run1[0]!.backup).not.toBeNull()
+
+    // Label & pin the first backup so same-hour auto-retention preserves it
+    const firstList = await backups.list()
+    expect(firstList.entries).toHaveLength(1)
+    const firstEntry = firstList.entries[0]!
+    expect(firstEntry.targetIndex).toBe(0)
+    expect(firstEntry.counts).toMatchObject({ notes: 0, cards: 0, sources: 1, reviews: 0 })
+    expect(await backups.label(firstEntry.key, '保留基线')).toMatchObject({
+      id: firstEntry.summary.id,
+      label: '保留基线',
+      pinned: false,
+    })
+    expect(await backups.pin(firstEntry.key, true)).toMatchObject({
+      id: firstEntry.summary.id,
+      label: '保留基线',
+      pinned: true,
+    })
+    const revealed = await backups.reveal(firstEntry.key)
+    expect(revealed.revealed).toBe(true)
+    expect(revealed.directory).toContain('complete-backups')
+
+    // Second backup in the same hour keeps pinned firstEntry; pin secondEntry temporarily too
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    saved = await env.repo.save(
+      saveNote(saved.library, { ...input, deckId, front: '第二份备份笔记', back: '答案' }),
+      saved.revision,
+    )
+    const run2 = await backups.run('job-2', false)
+    expect(run2[0]!.backup).not.toBeNull()
+    const secondList = await backups.list()
+    expect(secondList.entries).toHaveLength(2)
+    const secondEntry = secondList.entries.find((e) => e.summary.id !== firstEntry.summary.id)!
+    expect(secondEntry.counts).toMatchObject({ notes: 1, cards: 1, sources: 1, reviews: 0 })
+    await backups.pin(secondEntry.key, true)
+
+    // Third backup keeps both pinned backups, then unpin secondEntry so manual prune can clean it
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    saved = await env.repo.save(
+      saveNote(saved.library, { ...input, deckId, front: '第三份备份笔记', back: '答案' }),
+      saved.revision,
+    )
+    const run3 = await backups.run('job-3', false)
+    expect(run3[0]!.backup).not.toBeNull()
+    const beforeUnpin = await backups.list()
+    expect(beforeUnpin.entries).toHaveLength(3)
+    const middleToUnpin = beforeUnpin.entries.find((e) => e.summary.id === secondEntry.summary.id)!
+    await backups.pin(middleToUnpin.key, false)
+
+    const dryPrune = await backups.prune({ targetIndex: 0, dryRun: true })
+    expect(dryPrune.dryRun).toBe(true)
+    expect(dryPrune.deleted).toBe(1)
+    expect(dryPrune.keys).toEqual([middleToUnpin.key])
+    expect(dryPrune.freedBytes).toBeGreaterThan(0)
+    expect((await backups.list()).entries).toHaveLength(3)
+
+    const realPrune = await backups.prune({ targetIndex: 0, dryRun: false })
+    expect(realPrune.dryRun).toBe(false)
+    expect(realPrune.deleted).toBe(1)
+    expect(realPrune.keys).toEqual([middleToUnpin.key])
+    expect(realPrune.freedBytes).toBeGreaterThan(0)
+
+    const afterPrune = await backups.list()
+    expect(afterPrune.entries).toHaveLength(2)
+    const pinnedAfter = afterPrune.entries.find((e) => e.summary.id === firstEntry.summary.id)!
+    expect(pinnedAfter).toMatchObject({ pinned: true, label: '保留基线' })
+
+    // Explicit delete removes even a pinned backup cleanly
+    const deletedBackup = await backups.delete(pinnedAfter.key)
+    expect(deletedBackup.deleted).toBe(true)
+    expect(deletedBackup.freedBytes).toBeGreaterThan(0)
+    expect((await backups.list()).entries).toHaveLength(1)
   })
 })

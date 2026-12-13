@@ -3,9 +3,9 @@ use crate::{
     workspaces::{self, Workspaces},
 };
 use repeaty_workspace::{
-    backup::Summary,
+    backup::{Progress, Summary},
     error::{Error, Result as StoreResult},
-    recovery_catalog::{Catalog, Policy, TargetResult},
+    recovery_catalog::{BackupCounts, Catalog, Policy, TargetResult},
     sessions::Sessions,
 };
 use serde::Deserialize;
@@ -18,7 +18,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tauri::State;
+use tauri::{Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_PREVIEW_KEYS: usize = 4000;
@@ -43,6 +43,20 @@ impl PreviewCache {
             return Err("stale-workspace-session");
         }
         Ok(entry.summary.clone())
+    }
+    fn remove_by_path(&mut self, scope: &str, archive_path: &str) -> Vec<String> {
+        let keys: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| {
+                entry.scope == scope && entry.summary.archive_path == archive_path
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &keys {
+            self.entries.remove(key);
+        }
+        keys
     }
     fn insert(&mut self, scope: String, summary: Summary) -> String {
         self.insert_with_limit(scope, summary, MAX_PREVIEW_KEYS)
@@ -168,10 +182,63 @@ pub enum Request {
         paths: Option<Vec<String>>,
         job: String,
     },
+    Delete {
+        key: String,
+    },
+    Prune {
+        #[serde(default, rename = "targetIndex")]
+        target_index: Option<usize>,
+        #[serde(default, rename = "dryRun")]
+        dry_run: bool,
+        #[serde(default)]
+        job: Option<String>,
+    },
+    Reveal {
+        key: String,
+    },
+    Label {
+        key: String,
+        label: Option<String>,
+    },
+    Pin {
+        key: String,
+        pinned: bool,
+    },
     Maintenance {
         vacuum: bool,
     },
 }
+
+struct InspectedBackup {
+    summary: Summary,
+    target_index: Option<usize>,
+    label: Option<String>,
+    pinned: bool,
+}
+
+fn emit_progress(
+    window: &tauri::WebviewWindow,
+    job: &str,
+    operation: &str,
+    progress: &Progress,
+    target_index: Option<usize>,
+    target_count: Option<usize>,
+) {
+    let _ = window.emit(
+        "repeaty-backup-progress",
+        json!({
+            "job": job,
+            "operation": operation,
+            "stage": progress.stage,
+            "completedBytes": progress.completed_bytes,
+            "totalBytes": progress.total_bytes,
+            "percent": progress.percent,
+            "targetIndex": target_index,
+            "targetCount": target_count,
+        }),
+    );
+}
+
 fn active(
     sessions: &mut Sessions,
     token: &str,
@@ -225,6 +292,14 @@ pub async fn workspace_backups(
         | Request::Restore { job, .. }
         | Request::Inspect { job, .. }
         | Request::Search { job, .. } => {
+            let (guard, cancel) = state.begin(job)?;
+            (Some(guard), cancel)
+        }
+        Request::Prune {
+            job: Some(job),
+            dry_run: false,
+            ..
+        } => {
             let (guard, cancel) = state.begin(job)?;
             (Some(guard), cancel)
         }
@@ -293,7 +368,7 @@ pub async fn workspace_backups(
     };
     // Hold the workspace write mutex only for the snapshot write itself; keep backup catalog
     // checks, full SHA-256 verification, and retention pruning off-lock so normal learning never stalls.
-    if let Request::Run { automatic, .. } = request {
+    if let Request::Run { automatic, job } = request {
         let dir_plan = directory.clone();
         let id_plan = active_id.clone();
         let (policy, targets, now) =
@@ -304,8 +379,9 @@ pub async fn workspace_backups(
             .await
             .map_err(|_| "storage-error")?
             .map_err(|e| e.0.to_owned())?;
-        let mut results = Vec::with_capacity(targets.len());
-        for target in targets {
+        let target_count = targets.len();
+        let mut results = Vec::with_capacity(target_count);
+        for (target_index, target) in targets.into_iter().enumerate() {
             if cancel.load(Ordering::Acquire) {
                 return Err("backup-cancelled".into());
             }
@@ -343,6 +419,8 @@ pub async fn workspace_backups(
             let id_snap = active_id.clone();
             let output_snap = prepared.output.clone();
             let cancel_snap = cancel.clone();
+            let window_snap = window.clone();
+            let job_snap = job.clone();
             let created = workspaces::run(&workspaces, move |sessions| {
                 if cancel_snap.load(Ordering::Acquire) {
                     return Err(Error("backup-cancelled"));
@@ -351,7 +429,27 @@ pub async fn workspace_backups(
                 if current_id != id_snap {
                     return Err(Error("stale-workspace-session"));
                 }
-                sessions.backup_with_cancel(&token_snap, &output_snap, &cancel_snap)
+                sessions.backup_with_progress(
+                    &token_snap,
+                    &output_snap,
+                    &cancel_snap,
+                    &mut |progress| {
+                        let scaled = Progress {
+                            stage: progress.stage,
+                            completed_bytes: progress.completed_bytes,
+                            total_bytes: progress.total_bytes,
+                            percent: ((u16::from(progress.percent) * 85) / 100) as u8,
+                        };
+                        emit_progress(
+                            &window_snap,
+                            &job_snap,
+                            "run",
+                            &scaled,
+                            Some(target_index),
+                            Some(target_count),
+                        );
+                    },
+                )
             })
             .await;
             let created = match created {
@@ -369,9 +467,23 @@ pub async fn workspace_backups(
                     continue;
                 }
             };
+            emit_progress(
+                &window,
+                &job,
+                "run",
+                &Progress {
+                    stage: "verifying".into(),
+                    completed_bytes: created.total_bytes,
+                    total_bytes: created.total_bytes,
+                    percent: 90,
+                },
+                Some(target_index),
+                Some(target_count),
+            );
             let dir_fin = directory.clone();
             let id_fin = active_id.clone();
             let cancel_fin = cancel.clone();
+            let total_bytes = created.total_bytes;
             let target_result = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
                 let catalog = Catalog::open(&dir_fin)?;
                 Ok(catalog.finalize_target(&id_fin, &prepared, &created, &cancel_fin))
@@ -379,9 +491,150 @@ pub async fn workspace_backups(
             .await
             .map_err(|_| "storage-error")?
             .map_err(|e| e.0.to_owned())?;
+            emit_progress(
+                &window,
+                &job,
+                "run",
+                &Progress {
+                    stage: "finalizing".into(),
+                    completed_bytes: total_bytes,
+                    total_bytes,
+                    percent: 100,
+                },
+                Some(target_index),
+                Some(target_count),
+            );
             results.push(target_result);
         }
         return serde_json::to_value(results).map_err(|_| "storage-error".into());
+    }
+    if let Request::Delete { key } = request {
+        let summary = {
+            let saved = previews.lock().map_err(|_| "storage-error")?;
+            saved.get(&key, &active_scope).map_err(str::to_owned)?
+        };
+        let dir_del = directory.clone();
+        let id_del = active_id.clone();
+        let summary_del = summary.clone();
+        let freed_bytes = tauri::async_runtime::spawn_blocking(move || -> StoreResult<u64> {
+            let catalog = Catalog::open(&dir_del)?;
+            catalog.delete_backup(&id_del, &summary_del)
+        })
+        .await
+        .map_err(|_| "storage-error")?
+        .map_err(|e| e.0.to_owned())?;
+        let mut saved = previews.lock().map_err(|_| "storage-error")?;
+        saved.remove_by_path(&active_scope, &summary.archive_path);
+        return Ok(json!({ "deleted": true, "freedBytes": freed_bytes }));
+    }
+    if let Request::Reveal { key } = request {
+        let summary = {
+            let saved = previews.lock().map_err(|_| "storage-error")?;
+            saved.get(&key, &active_scope).map_err(str::to_owned)?
+        };
+        let dir_rev = directory.clone();
+        let id_rev = active_id.clone();
+        let archive_path = PathBuf::from(&summary.archive_path);
+        let managed_dir = tauri::async_runtime::spawn_blocking(move || -> StoreResult<PathBuf> {
+            let catalog = Catalog::open(&dir_rev)?;
+            let (_, managed_dir, _) = catalog.resolve_managed_backup(&id_rev, &archive_path)?;
+            open::that_detached(&managed_dir).map_err(|_| Error::internal())?;
+            Ok(managed_dir)
+        })
+        .await
+        .map_err(|_| "storage-error")?
+        .map_err(|e| e.0.to_owned())?;
+        return Ok(json!({
+            "revealed": true,
+            "directory": managed_dir.to_string_lossy(),
+        }));
+    }
+    if let Request::Label { key, label } = request {
+        let summary = {
+            let saved = previews.lock().map_err(|_| "storage-error")?;
+            saved.get(&key, &active_scope).map_err(str::to_owned)?
+        };
+        let dir_lbl = directory.clone();
+        let id_lbl = active_id.clone();
+        let summary_lbl = summary.clone();
+        let (saved_label, pinned) = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+            let catalog = Catalog::open(&dir_lbl)?;
+            catalog.set_label(&id_lbl, &summary_lbl, label)
+        })
+        .await
+        .map_err(|_| "storage-error")?
+        .map_err(|e| e.0.to_owned())?;
+        return Ok(json!({
+            "id": summary.id,
+            "label": saved_label,
+            "pinned": pinned,
+        }));
+    }
+    if let Request::Pin { key, pinned } = request {
+        let summary = {
+            let saved = previews.lock().map_err(|_| "storage-error")?;
+            saved.get(&key, &active_scope).map_err(str::to_owned)?
+        };
+        let dir_pin = directory.clone();
+        let id_pin = active_id.clone();
+        let summary_pin = summary.clone();
+        let (label, saved_pinned) = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+            let catalog = Catalog::open(&dir_pin)?;
+            catalog.set_pinned(&id_pin, &summary_pin, pinned)
+        })
+        .await
+        .map_err(|_| "storage-error")?
+        .map_err(|e| e.0.to_owned())?;
+        return Ok(json!({
+            "id": summary.id,
+            "label": label,
+            "pinned": saved_pinned,
+        }));
+    }
+    if let Request::Prune {
+        target_index,
+        dry_run,
+        ..
+    } = request
+    {
+        let dir_prune = directory.clone();
+        let id_prune = active_id.clone();
+        let cancel_prune = cancel.clone();
+        let outcome = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+            let catalog = Catalog::open(&dir_prune)?;
+            catalog.prune(&id_prune, target_index, dry_run, &cancel_prune)
+        })
+        .await
+        .map_err(|_| "storage-error")?
+        .map_err(|e| e.0.to_owned())?;
+        let expected = token.clone();
+        let expected_epoch = epoch.clone();
+        workspaces::run(&workspaces, move |s| {
+            active(s, &expected, expected_epoch.as_deref())
+        })
+        .await?;
+        let mut saved = previews.lock().map_err(|_| "storage-error")?;
+        let mut keys = Vec::with_capacity(outcome.entries.len());
+        if outcome.dry_run {
+            for entry in &outcome.entries {
+                keys.push(saved.insert(active_scope.clone(), entry.clone()));
+            }
+        } else {
+            for entry in &outcome.entries {
+                let removed = saved.remove_by_path(&active_scope, &entry.archive_path);
+                if let Some(first) = removed.into_iter().next() {
+                    keys.push(first);
+                } else {
+                    keys.push(entry.id.clone());
+                }
+            }
+        }
+        return Ok(json!({
+            "keys": keys,
+            "deleted": outcome.entries.len(),
+            "freedBytes": outcome.freed_bytes,
+            "dryRun": outcome.dry_run,
+        }));
     }
     // Full read-only validation can take minutes. Keep it off the workspace write mutex.
     if matches!(request, Request::Inspect { .. } | Request::Search { .. }) {
@@ -393,19 +646,47 @@ pub async fn workspace_backups(
             _ => None,
         };
         let cancelled = cancel.clone();
+        let window_read = window.clone();
+        let dir_read = directory.clone();
+        let id_read = active_id.clone();
         let read = tauri::async_runtime::spawn_blocking(
-            move || -> StoreResult<(Value, Option<Summary>)> {
+            move || -> StoreResult<(Value, Option<InspectedBackup>)> {
                 if cancelled.load(Ordering::Acquire) {
                     return Err(Error("backup-cancelled"));
                 }
                 match request {
-                    Request::Inspect { .. } => {
+                    Request::Inspect { job, .. } => {
                         let path = summary
                             .map(|s| PathBuf::from(s.archive_path))
                             .or(selected)
                             .ok_or(Error::invalid())?;
-                        let verified = Sessions::inspect_backup_with_cancel(&path, &cancelled)?;
-                        Ok((Value::Null, Some(verified)))
+                        let verified = Sessions::inspect_backup_with_progress(
+                            &path,
+                            &cancelled,
+                            &mut |progress| {
+                                emit_progress(&window_read, &job, "inspect", &progress, None, None);
+                            },
+                        )?;
+                        let (target_index, label, pinned) = if !id_read.is_empty() {
+                            let catalog = Catalog::open(&dir_read)?;
+                            let target_index = catalog
+                                .resolve_managed_backup(&id_read, Path::new(&verified.archive_path))
+                                .ok()
+                                .map(|(index, _, _)| index);
+                            let (label, pinned) = catalog.metadata(&id_read, &verified.id)?;
+                            (target_index, label, pinned)
+                        } else {
+                            (None, None, false)
+                        };
+                        Ok((
+                            Value::Null,
+                            Some(InspectedBackup {
+                                summary: verified,
+                                target_index,
+                                label,
+                                pinned,
+                            }),
+                        ))
                     }
                     Request::Search { query, .. } => {
                         if query.chars().count() > 200 {
@@ -442,10 +723,18 @@ pub async fn workspace_backups(
         if cancel.load(Ordering::Acquire) {
             return Err("backup-cancelled".into());
         }
-        if let Some(summary) = read.1 {
+        if let Some(inspected) = read.1 {
             let mut saved = previews.lock().map_err(|_| "storage-error")?;
-            let key = saved.insert(active_scope, summary.clone());
-            return Ok(json!({"key":key,"summary":summary}));
+            let counts = BackupCounts::from_map(&inspected.summary.counts);
+            let key = saved.insert(active_scope, inspected.summary.clone());
+            return Ok(json!({
+                "key": key,
+                "summary": inspected.summary,
+                "targetIndex": inspected.target_index,
+                "pinned": inspected.pinned,
+                "label": inspected.label,
+                "counts": counts,
+            }));
         }
         return Ok(read.0);
     }
@@ -454,7 +743,7 @@ pub async fn workspace_backups(
     if let Request::Restore {
         key,
         paths: Some(paths),
-        ..
+        job,
     } = request
     {
         if cancel.load(Ordering::Acquire) {
@@ -472,6 +761,7 @@ pub async fn workspace_backups(
         }
         let parent = selected.ok_or("invalid-data")?;
         let cancelled = cancel.clone();
+        let window_restore = window.clone();
         let (target, result) =
             tauri::async_runtime::spawn_blocking(move || -> StoreResult<(PathBuf, _)> {
                 if cancelled.load(Ordering::Acquire) {
@@ -483,12 +773,15 @@ pub async fn workspace_backups(
                     return Err(Error("backup-target-in-workspace"));
                 }
                 let target = parent.join(format!("Repeaty-restored-{}", uuid::Uuid::new_v4()));
-                let result = Sessions::restore_backup_items_with_cancel(
+                let result = Sessions::restore_backup_items_with_progress(
                     Path::new(&summary.archive_path),
                     &target,
                     &summary.sha256,
                     &paths,
                     &cancelled,
+                    &mut |progress| {
+                        emit_progress(&window_restore, &job, "restore", &progress, None, None);
+                    },
                 )?;
                 Ok((target, result))
             })
@@ -507,6 +800,7 @@ pub async fn workspace_backups(
         return Ok(json!({"path":target.to_string_lossy(),"result":result}));
     }
     let _ = scope;
+    let window_sync = window.clone();
     workspaces::run(&workspaces, move |sessions| {
         if cancel.load(Ordering::Acquire) {
             return Err(Error("backup-cancelled"));
@@ -524,7 +818,15 @@ pub async fn workspace_backups(
             previews.get(key, &expected_scope).map_err(Error)
         };
         match request {
-            Request::Configuration => Ok(serde_json::to_value(catalog.configuration(&id)?)?),
+            Request::Configuration => {
+                let config = catalog.configuration(&id)?;
+                let runs = catalog.runs(&id)?;
+                Ok(json!({
+                    "policy": config.policy,
+                    "targets": config.targets,
+                    "runs": runs,
+                }))
+            }
             Request::Target { slot, clear } => Ok(serde_json::to_value(catalog.target(
                 &id,
                 &root,
@@ -535,22 +837,39 @@ pub async fn workspace_backups(
                 Ok(serde_json::to_value(catalog.set_policy(&id, policy)?)?)
             }
             Request::List => {
-                let (items, errors) = catalog.list(&id)?;
+                let (items, errors) = catalog.list_enriched(&id)?;
                 let mut saved = previews.lock().map_err(|_| Error::internal())?;
                 let entries = items
                     .into_iter()
-                    .map(|summary| {
-                        let key = saved.insert(token.clone(), summary.clone());
-                        json!({"key":key,"summary":summary})
+                    .map(|item| {
+                        let key = saved.insert(token.clone(), item.summary.clone());
+                        json!({
+                            "key": key,
+                            "summary": item.summary,
+                            "targetIndex": item.target_index,
+                            "target": item.target,
+                            "pinned": item.pinned,
+                            "label": item.label,
+                            "counts": item.counts,
+                        })
                     })
                     .collect::<Vec<_>>();
                 Ok(json!({"entries":entries,"errors":errors}))
             }
-            Request::Run { .. } | Request::Inspect { .. } | Request::Search { .. } => {
+            Request::Run { .. }
+            | Request::Inspect { .. }
+            | Request::Search { .. }
+            | Request::Delete { .. }
+            | Request::Prune { .. }
+            | Request::Reveal { .. }
+            | Request::Label { .. }
+            | Request::Pin { .. } => {
                 unreachable!()
             }
             Request::Restore {
-                key, paths: None, ..
+                key,
+                paths: None,
+                job,
             } => {
                 let summary = preview(&key)?;
                 if !summary.verified {
@@ -563,12 +882,15 @@ pub async fn workspace_backups(
                     return Err(Error("backup-target-in-workspace"));
                 }
                 let target = parent.join(format!("Repeaty-restored-{}", uuid::Uuid::new_v4()));
-                let result = sessions.restore_backup_with_cancel(
+                let result = sessions.restore_backup_with_progress(
                     &epoch,
                     Path::new(&summary.archive_path),
                     &target,
                     &summary.sha256,
                     &cancel,
+                    &mut |progress| {
+                        emit_progress(&window_sync, &job, "restore", &progress, None, None);
+                    },
                 )?;
                 Ok(json!({"path":target.to_string_lossy(),"result":result}))
             }
@@ -641,5 +963,46 @@ mod tests {
         assert_eq!(cache.get(&unverified_old, "s").unwrap_err(), "not-found");
         assert!(cache.get(&unverified_new, "s").is_ok());
         assert!(cache.get(&added, "s").is_ok());
+    }
+    #[test]
+    fn request_deserializes_new_complete_backup_management_variants() {
+        let del: Request =
+            serde_json::from_value(json!({"type": "delete", "key": "k1"})).unwrap();
+        assert!(matches!(del, Request::Delete { key } if key == "k1"));
+        let prune: Request = serde_json::from_value(
+            json!({"type": "prune", "targetIndex": 1, "dryRun": true}),
+        )
+        .unwrap();
+        assert!(matches!(
+            prune,
+            Request::Prune {
+                target_index: Some(1),
+                dry_run: true,
+                job: None
+            }
+        ));
+        let reveal: Request =
+            serde_json::from_value(json!({"type": "reveal", "key": "k2"})).unwrap();
+        assert!(matches!(reveal, Request::Reveal { key } if key == "k2"));
+        let label: Request = serde_json::from_value(
+            json!({"type": "label", "key": "k3", "label": "Before exam"}),
+        )
+        .unwrap();
+        assert!(matches!(
+            label,
+            Request::Label {
+                key,
+                label: Some(ref text)
+            } if key == "k3" && text == "Before exam"
+        ));
+        let pin: Request =
+            serde_json::from_value(json!({"type": "pin", "key": "k4", "pinned": true})).unwrap();
+        assert!(matches!(
+            pin,
+            Request::Pin {
+                key,
+                pinned: true
+            } if key == "k4"
+        ));
     }
 }

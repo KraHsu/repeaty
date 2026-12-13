@@ -23,6 +23,9 @@ use std::{
 };
 
 pub use crate::files::{MAX_DOCUMENT, MAX_MEDIA, media_limit};
+pub use checkpoint::{
+    CheckpointCreate, CheckpointPolicy, CheckpointPruneRules, CheckpointUpdate,
+};
 
 pub const STORES: [&str; 19] = [
     "decks",
@@ -202,7 +205,7 @@ impl Database {
     fn load_history(&mut self, summary: bool) -> Result<Value> {
         let tx = self.connection.transaction()?;
         let current = revision(&tx)?;
-        Self::checkpoint(&tx, "自动备份", false)?;
+        Self::checkpoint(&tx, "定时快照", false)?;
         let library = Self::library_history(&tx, summary)?;
         let history = tx
             .query_row("SELECT data FROM operation_history WHERE id=1", [], |r| {

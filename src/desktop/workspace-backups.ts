@@ -12,10 +12,23 @@ export const backupPolicySchema = z.object({
   monthly: z.number().int().min(0).max(1000),
 })
 export type BackupPolicy = z.infer<typeof backupPolicySchema>
+export const backupTargetRunSchema = z.object({
+  attemptedAt: z.number().int(),
+  succeededAt: z.number().int().nullable(),
+})
+export type BackupTargetRun = z.infer<typeof backupTargetRunSchema>
 export const backupConfigurationSchema = z.object({
   policy: backupPolicySchema,
   targets: z.array(z.string()).max(2),
+  runs: z.record(z.string(), backupTargetRunSchema).optional(),
 })
+export const backupCountsSchema = z.object({
+  notes: z.number().int().nonnegative(),
+  cards: z.number().int().nonnegative(),
+  sources: z.number().int().nonnegative(),
+  reviews: z.number().int().nonnegative(),
+})
+export type BackupCounts = z.infer<typeof backupCountsSchema>
 export const fullBackupSchema = z
   .object({
     id: z.uuid(),
@@ -33,7 +46,15 @@ export const fullBackupSchema = z
   .refine((value) => (value.verified ? value.sha256.length === 64 : value.sha256 === ''), {
     message: 'Invalid backup verification state',
   })
-export const backupEntrySchema = z.object({ key: z.uuid(), summary: fullBackupSchema })
+export const backupEntrySchema = z.object({
+  key: z.uuid(),
+  summary: fullBackupSchema,
+  targetIndex: z.number().int().nonnegative().nullable().optional(),
+  target: z.string().optional(),
+  pinned: z.boolean().optional(),
+  label: z.string().nullable().optional(),
+  counts: backupCountsSchema.optional(),
+})
 export type BackupEntry = z.infer<typeof backupEntrySchema>
 const reportSchema = z.object({
   target: z.string(),
@@ -55,6 +76,40 @@ export const backupSearchSchema = z.array(
   }),
 )
 export type BackupHit = z.infer<typeof backupSearchSchema>[number]
+export const backupDeleteResultSchema = z.object({
+  deleted: z.boolean(),
+  freedBytes: z.number().int().nonnegative(),
+})
+export type BackupDeleteResult = z.infer<typeof backupDeleteResultSchema>
+export const backupPruneResultSchema = z.object({
+  keys: z.array(z.string()),
+  deleted: z.number().int().nonnegative(),
+  freedBytes: z.number().int().nonnegative(),
+  dryRun: z.boolean().default(false),
+})
+export type BackupPruneResult = z.infer<typeof backupPruneResultSchema>
+export const backupRevealResultSchema = z.object({
+  revealed: z.boolean(),
+  directory: z.string(),
+})
+export type BackupRevealResult = z.infer<typeof backupRevealResultSchema>
+export const backupMetadataResultSchema = z.object({
+  id: z.string(),
+  label: z.string().nullable(),
+  pinned: z.boolean(),
+})
+export type BackupMetadataResult = z.infer<typeof backupMetadataResultSchema>
+export const backupProgressSchema = z.object({
+  job: z.string(),
+  operation: z.enum(['run', 'inspect', 'restore']),
+  stage: z.string(),
+  completedBytes: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  percent: z.number().int().min(0).max(100),
+  targetIndex: z.number().int().nonnegative().nullable().optional(),
+  targetCount: z.number().int().nonnegative().nullable().optional(),
+})
+export type BackupProgress = z.infer<typeof backupProgressSchema>
 export const maintenanceSchema = z.object({
   integrity: z.string(),
   pages: z.number(),
@@ -69,6 +124,31 @@ export const automaticBackupReport = shallowRef<{
   reports: BackupReport[]
   error?: Error
 }>()
+export const activeBackupJob = shallowRef<{
+  token: string
+  job: string
+  automatic: boolean
+  progress?: BackupProgress
+}>()
+
+export async function listenBackupProgress(
+  onProgress: (event: BackupProgress) => void,
+): Promise<() => void> {
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const unlisten = await getCurrentWindow().listen<unknown>(
+      'repeaty-backup-progress',
+      (event) => {
+        const parsed = backupProgressSchema.safeParse(event.payload)
+        if (parsed.success) onProgress(parsed.data)
+      },
+    )
+    return unlisten
+  } catch {
+    return () => {}
+  }
+}
+
 export function createWorkspaceBackups(token: string, api: NativeApi = workspaceApi) {
   const epoch = workspaceStatus.value?.epoch
   const request = <T>(body: unknown) =>
@@ -105,6 +185,23 @@ export function createWorkspaceBackups(token: string, api: NativeApi = workspace
         ? null
         : z.object({ path: z.string(), result: z.unknown() }).parse(value)
     },
+    delete: async (key: string) =>
+      backupDeleteResultSchema.parse(await request({ type: 'delete', key })),
+    prune: async (options: { targetIndex?: number; dryRun?: boolean; job?: string } = {}) =>
+      backupPruneResultSchema.parse(
+        await request({
+          type: 'prune',
+          ...(options.targetIndex !== undefined ? { targetIndex: options.targetIndex } : {}),
+          dryRun: Boolean(options.dryRun),
+          ...(options.job !== undefined ? { job: options.job } : {}),
+        }),
+      ),
+    reveal: async (key: string) =>
+      backupRevealResultSchema.parse(await request({ type: 'reveal', key })),
+    label: async (key: string, label: string | null) =>
+      backupMetadataResultSchema.parse(await request({ type: 'label', key, label })),
+    pin: async (key: string, pinned: boolean) =>
+      backupMetadataResultSchema.parse(await request({ type: 'pin', key, pinned })),
     maintenance: async (vacuum = false) =>
       maintenanceSchema.parse(await request({ type: 'maintenance', vacuum })),
     cancel: (job: string) => api('workspace_backup_cancel', { job }),
@@ -120,6 +217,7 @@ export async function connectAutomaticBackups(reader: ReturnType<typeof useLibra
   const tick = async () => {
     if (!alive || job || !reader.ready.value || reader.busy.value) return
     job = crypto.randomUUID()
+    activeBackupJob.value = { token: active.token, job, automatic: true }
     try {
       const reports = await client.run(job, true)
       if (alive && reports.length) automaticBackupReport.value = { token: active.token, reports }
@@ -131,6 +229,7 @@ export async function connectAutomaticBackups(reader: ReturnType<typeof useLibra
           error: error instanceof Error ? error : new Error(String(error)),
         }
     } finally {
+      if (activeBackupJob.value?.job === job) activeBackupJob.value = undefined
       job = undefined
     }
   }
@@ -141,6 +240,9 @@ export async function connectAutomaticBackups(reader: ReturnType<typeof useLibra
   return () => {
     alive = false
     clearInterval(timer)
-    if (job) void client.cancel(job).catch(() => {})
+    if (job) {
+      if (activeBackupJob.value?.job === job) activeBackupJob.value = undefined
+      void client.cancel(job).catch(() => {})
+    }
   }
 }

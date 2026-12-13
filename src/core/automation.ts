@@ -224,6 +224,27 @@ export const AutomationCommandSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('history.redo') }),
   z.strictObject({ kind: z.literal('retired.restore'), noteId: id }),
   z.strictObject({ kind: z.literal('checkpoint.restore'), checkpointId: id }),
+  z
+    .strictObject({
+      kind: z.literal('checkpoint.update'),
+      checkpointId: id,
+      label: z.string().max(120).nullable().optional(),
+      note: z.string().max(1000).nullable().optional(),
+      pinned: z.boolean().optional(),
+    })
+    .refine(
+      (value) =>
+        value.label !== undefined || value.note !== undefined || value.pinned !== undefined,
+      { message: 'At least one checkpoint metadata field is required.' },
+    ),
+  z.strictObject({
+    kind: z.literal('checkpoint.delete'),
+    checkpointIds: z
+      .array(id)
+      .min(1)
+      .max(500)
+      .refine((value) => new Set(value).size === value.length),
+  }),
 ])
 export type AutomationCommand = z.infer<typeof AutomationCommandSchema>
 export const AutomationRequestSchema = z
@@ -259,7 +280,9 @@ export function isAutomationHostCommand(command: AutomationCommand) {
     command.kind === 'history.undo' ||
     command.kind === 'history.redo' ||
     command.kind === 'retired.restore' ||
-    command.kind === 'checkpoint.restore'
+    command.kind === 'checkpoint.restore' ||
+    command.kind === 'checkpoint.update' ||
+    command.kind === 'checkpoint.delete'
   )
 }
 export function parseAutomationRequest(input: unknown): AutomationRequest {

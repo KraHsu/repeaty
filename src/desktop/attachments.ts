@@ -12,6 +12,10 @@ export const attachmentEntrySchema = z.object({
   state: z.enum(['referenced', 'unused', 'trash', 'external']),
   source: z.enum(['managed', 'external']),
   refs: z.record(z.string(), count),
+  reasons: z.array(z.string()).optional(),
+  checkpointIds: z.array(z.string()).optional(),
+  checkpointRevisions: z.array(z.number().int()).optional(),
+  retiredNoteIds: z.array(z.string()).optional(),
   trashedAt: z.string().nullable(),
   available: z.boolean(),
 })

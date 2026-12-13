@@ -189,16 +189,26 @@ impl Database {
         begin: impl FnOnce(&Transaction<'_>) -> Result<()>,
         finish: impl FnOnce(&Transaction<'_>) -> Result<()>,
     ) -> Result<i64> {
+        self.commit_callbacks_with_options(commit, false, begin, finish)
+    }
+
+    pub(crate) fn commit_callbacks_with_options(
+        &mut self,
+        commit: Commit,
+        skip_checkpoint: bool,
+        begin: impl FnOnce(&Transaction<'_>) -> Result<()>,
+        finish: impl FnOnce(&Transaction<'_>) -> Result<()>,
+    ) -> Result<i64> {
         validate::validate_commit_patches(&commit, &self.validators)?;
         let tx = self.connection.transaction()?;
         let current = revision(&tx)?;
         if current != commit.expected_revision {
             return Err(Error::conflict());
         }
-        if current > 0 {
+        if current > 0 && !skip_checkpoint {
             Self::checkpoint(
                 &tx,
-                commit.reason.as_deref().unwrap_or("自动备份"),
+                commit.reason.as_deref().unwrap_or("定时快照"),
                 commit.reason.is_some(),
             )?;
         }

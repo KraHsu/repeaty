@@ -101,6 +101,14 @@ export type AutomationCommand =
   | { kind: 'history.undo' | 'history.redo' }
   | { kind: 'retired.restore'; noteId: string }
   | { kind: 'checkpoint.restore'; checkpointId: string }
+  | {
+      kind: 'checkpoint.update'
+      checkpointId: string
+      label?: string | null
+      note?: string | null
+      pinned?: boolean
+    }
+  | { kind: 'checkpoint.delete'; checkpointIds: string[] }
 
 export interface AutomationRequest {
   protocolVersion: 1
