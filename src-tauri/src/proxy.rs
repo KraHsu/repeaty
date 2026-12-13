@@ -143,7 +143,7 @@ pub struct ProxyManager {
 pub enum PreparedProxy {
     System,
     Direct,
-    Custom(Proxy),
+    Custom(Box<Proxy>),
 }
 
 impl PreparedProxy {
@@ -151,7 +151,7 @@ impl PreparedProxy {
         match self {
             Self::System => builder,
             Self::Direct => builder.no_proxy(),
-            Self::Custom(proxy) => builder.proxy(proxy),
+            Self::Custom(proxy) => builder.proxy(*proxy),
         }
     }
 }
@@ -253,7 +253,9 @@ impl ProxyManager {
         match config.mode {
             ProxyMode::System => Ok(PreparedProxy::System),
             ProxyMode::Direct => Ok(PreparedProxy::Direct),
-            ProxyMode::Custom => Ok(PreparedProxy::Custom(build_reqwest_proxy(&config)?)),
+            ProxyMode::Custom => Ok(PreparedProxy::Custom(Box::new(build_reqwest_proxy(
+                &config,
+            )?))),
         }
     }
 

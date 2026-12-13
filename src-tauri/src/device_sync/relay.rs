@@ -151,7 +151,7 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
 
 pub(super) fn validate_access_token(token: &str) -> Result<String> {
     let trimmed = token.trim();
-    if trimmed.len() > MAX_TOKEN_LEN || trimmed.bytes().any(|b| b < 0x21 || b >= 0x7f) {
+    if trimmed.len() > MAX_TOKEN_LEN || trimmed.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
         return Err("sync-invalid-token".into());
     }
     Ok(trimmed.to_owned())
