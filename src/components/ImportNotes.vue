@@ -157,7 +157,7 @@ async function fileChanged(event: Event) {
           }}</label
         >
       </div>
-      <div class="form-actions app-section-footer">
+      <div class="form-actions app-section-footer app-modal-actions">
         <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('close')">
           {{ t('取消') }}</UiButton
         ><UiButton variant="primary" v-if="!preview.length" type="submit" :disabled="busy">
@@ -178,28 +178,6 @@ async function fileChanged(event: Event) {
 
 <style scoped>
 .import-notes {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 20px 28px;
-}
-.import-notes :deep(.form-actions) {
-  position: sticky;
-  bottom: -20px;
-  background: var(--ui-bg);
-  padding: 16px 28px;
-  margin-inline: -28px;
-  border-top: 1px solid var(--ui-border);
-  box-shadow: none;
-}
-@media (max-width: 720px) {
-  .import-notes {
-    padding: 18px;
-  }
-  .import-notes :deep(.form-actions) {
-    bottom: -18px;
-    padding: 14px 18px;
-    margin-inline: -18px;
-  }
+  min-width: 0;
 }
 </style>

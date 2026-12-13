@@ -166,7 +166,7 @@ test('the focused deck controls browsing, review and daily limits without changi
 
   await page.getByRole('button', { name: '编辑卡组 专注卡组', exact: true }).click()
   await openDeckRules(page.getByRole('dialog'))
-  await page.getByLabel('每日新卡上限', { exact: true }).fill('0')
+  await page.getByLabel('每日上限 新卡片', { exact: true }).fill('0')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await expect(page.locator('.b-focus-counts dd')).toHaveText(['0', '0'])
   await expect(page.locator('.b-focus-state')).toContainText('已达到今日上限')

@@ -144,6 +144,7 @@ function closeDeck() {
               <UiInput
                 id="deck-name"
                 v-model.trim="deckForm.name"
+                :aria-label="t('卡组名称')"
                 autofocus
                 required
                 maxlength="80"
@@ -221,11 +222,14 @@ function closeDeck() {
               <h3 :id="`${formId}-limits`" class="sheet-group-title">{{ t('每日上限') }}</h3>
               <div class="sheet-group">
                 <div class="sheet-row">
-                  <label class="sheet-row-label" for="new-limit">{{ t('新卡片') }}</label>
+                  <label :id="`${formId}-new`" class="sheet-row-label" for="new-limit">
+                    {{ t('新卡片') }}
+                  </label>
                   <div class="sheet-row-control">
                     <UInputNumber
                       id="new-limit"
                       v-model="deckForm.newLimit"
+                      :aria-labelledby="`${formId}-limits ${formId}-new`"
                       class="sheet-number"
                       orientation="vertical"
                       :min="0"
@@ -239,11 +243,14 @@ function closeDeck() {
                   </div>
                 </div>
                 <div class="sheet-row">
-                  <label class="sheet-row-label" for="review-limit">{{ t('复习') }}</label>
+                  <label :id="`${formId}-review`" class="sheet-row-label" for="review-limit">
+                    {{ t('复习') }}
+                  </label>
                   <div class="sheet-row-control">
                     <UInputNumber
                       id="review-limit"
                       v-model="deckForm.reviewLimit"
+                      :aria-labelledby="`${formId}-limits ${formId}-review`"
                       class="sheet-number"
                       orientation="vertical"
                       :min="0"
@@ -284,9 +291,10 @@ function closeDeck() {
                   </div>
                 </div>
                 <div class="sheet-row">
-                  <label class="sheet-row-label" for="deck-study-priority">
-                    {{ t('学习优先级') }}
+                  <div class="sheet-row-label">
+                    <label for="deck-study-priority">{{ t('学习优先级') }}</label>
                     <span
+                      :id="`${formId}-priority-info`"
                       class="sheet-row-info"
                       role="img"
                       :aria-label="priorityDescription"
@@ -294,7 +302,7 @@ function closeDeck() {
                     >
                       <Info :size="13" aria-hidden="true" />
                     </span>
-                  </label>
+                  </div>
                   <div class="sheet-row-control">
                     <UiSelect
                       id="deck-study-priority"
@@ -302,7 +310,7 @@ function closeDeck() {
                       class="deck-priority-select"
                       :items="priorityOptions"
                       :disabled="busy"
-                      :aria-description="priorityDescription"
+                      :aria-describedby="`${formId}-priority-info`"
                     />
                   </div>
                 </div>
@@ -319,9 +327,10 @@ function closeDeck() {
                   </div>
                 </div>
                 <div class="sheet-row">
-                  <label class="sheet-row-label" for="leech-threshold">
-                    {{ t('顽固卡遗忘阈值') }}
+                  <div class="sheet-row-label">
+                    <label for="leech-threshold">{{ t('顽固卡遗忘阈值') }}</label>
                     <span
+                      :id="`${formId}-leech-info`"
                       class="sheet-row-info"
                       role="img"
                       :aria-label="t('复习时遗忘达到指定次数，会标记为顽固卡；设为 0 关闭。')"
@@ -329,11 +338,12 @@ function closeDeck() {
                     >
                       <Info :size="13" aria-hidden="true" />
                     </span>
-                  </label>
+                  </div>
                   <div class="sheet-row-control">
                     <UInputNumber
                       id="leech-threshold"
                       v-model="deckForm.leechThreshold"
+                      :aria-describedby="`${formId}-leech-info`"
                       class="sheet-number"
                       orientation="vertical"
                       :min="0"
@@ -412,6 +422,7 @@ function closeDeck() {
         type="submit"
         class="deck-save-action"
         :form="formId"
+        :aria-label="busy ? undefined : t('保存卡组')"
         :disabled="busy"
         aria-keyshortcuts="Control+Enter Meta+Enter"
       >
@@ -573,10 +584,15 @@ function closeDeck() {
 .deck-retention {
   flex: 0 1 15rem;
   gap: 12px;
+  min-width: 0;
 }
 .deck-retention-slider {
   flex: 1 1 auto;
   min-width: 7rem;
+  padding-inline: 8px;
+}
+.deck-retention .sheet-value {
+  flex: 0 0 3.5ch;
 }
 .deck-priority-select {
   width: 11rem;

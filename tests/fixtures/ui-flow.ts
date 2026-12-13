@@ -22,7 +22,7 @@ export async function openNoteEditorMore(scope: Page | Locator) {
   }
 }
 
-/** Expand the Deck editor study rules collapsible ("学习规则（可稍后修改）") when collapsed. */
+/** Expand the Deck editor study rules collapsible ("学习规则") when collapsed. */
 export async function openDeckRules(scope: Page | Locator) {
   const trigger = scope.locator('.deck-rules-trigger').first()
   if ((await trigger.isVisible()) && (await trigger.getAttribute('aria-expanded')) !== 'true') {

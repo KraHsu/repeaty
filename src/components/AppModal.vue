@@ -391,9 +391,29 @@ body:has(.desktop-window) .app-modal-layer .app-modal-panel {
   border: 0;
 }
 .app-modal-body {
+  --app-modal-pad-x: 20px;
+  --app-modal-pad-bottom: 20px;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 20px 20px;
+  padding: 4px var(--app-modal-pad-x) var(--app-modal-pad-bottom);
+}
+/* Host-owned pinned action row for forms rendered by child components that
+   cannot hoist their buttons into #footer. Business components only add the
+   class; the host keeps its geometry in sync with the body padding. */
+.app-modal-body .app-modal-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--app-modal-pad-bottom));
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 20px calc(-1 * var(--app-modal-pad-x)) calc(-1 * var(--app-modal-pad-bottom));
+  padding: 12px var(--app-modal-pad-x);
+  border-top: 1px solid var(--app-soft-line);
+  background: var(--app-modal-surface);
+  box-shadow: none;
 }
 .app-modal-body-flush,
 .app-modal-body:has(> .note-editor) {
@@ -539,8 +559,10 @@ body:has(.desktop-window) .app-modal-layer .app-modal-panel {
     min-height: 44px;
   }
   body:not(:has(.app-layout.desktop-window)) .app-modal-body {
+    --app-modal-pad-x: 16px;
+    --app-modal-pad-bottom: calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
     overscroll-behavior: contain;
-    padding: 14px 16px calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+    padding: 14px var(--app-modal-pad-x) var(--app-modal-pad-bottom);
   }
   body:not(:has(.app-layout.desktop-window)) .app-modal-body-flush,
   body:not(:has(.app-layout.desktop-window)) .app-modal-body:has(> .note-editor) {
