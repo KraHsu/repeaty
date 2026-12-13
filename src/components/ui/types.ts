@@ -43,3 +43,6 @@ export interface SettingFieldProps {
   commit?: 'input' | 'change'
   layout?: 'row' | 'stack'
 }
+
+export type UiButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'rating'
+export type UiButtonTone = 'again' | 'hard' | 'good' | 'easy'

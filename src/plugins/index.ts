@@ -9,12 +9,7 @@ export {
 } from './preferences'
 import { desktopEdition } from '../edition'
 import type { CardView } from '../core/model'
-import {
-  isQuestionPlugin,
-  type PluginInstallation,
-  type QuestionPlugin,
-  type ReviewPanelPlugin,
-} from './types'
+import { isQuestionPlugin, type QuestionPlugin, type ReviewPanelPlugin } from './types'
 
 const flashcard: QuestionPlugin = {
   id: 'flashcard',
@@ -23,18 +18,6 @@ const flashcard: QuestionPlugin = {
   version: 1,
   showQuestion: defineAsyncComponent(() => import('../components/flashcard/Question.vue')),
   showAnswer: defineAsyncComponent(() => import('../components/flashcard/Answer.vue')),
-}
-// Installation is a deployment decision. Backups contain data, never plugin code.
-export function validateInstallations(entries: readonly PluginInstallation[]) {
-  const ids = new Set(['flashcard', 'unavailable'])
-  for (const { plugin } of entries) {
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(plugin.id) || ids.has(plugin.id))
-      throw new Error(`Invalid or duplicate plugin id: ${plugin.id}`)
-    if (!Number.isSafeInteger(plugin.version) || plugin.version < 1)
-      throw new Error(`Invalid plugin version: ${plugin.id}`)
-    ids.add(plugin.id)
-  }
-  return entries
 }
 export function createPluginRegistry(manager: PluginManager) {
   const installedPlugins = manager.pluginRuntime.installations

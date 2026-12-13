@@ -2,7 +2,6 @@ import type {
   Component,
   DeepReadonly,
   DefineComponent,
-  Directive,
   Ref,
   InputHTMLAttributes,
   TextareaHTMLAttributes,
@@ -158,8 +157,6 @@ export interface QuestionPlugin {
   showAnswer: Component
   editor?: Component
   description?: string
-  /** @deprecated Register contributions through registerSettings instead. */
-  settings?: Component
   history?: Component
   createLabel?: string
   dispose?: () => void | Promise<void>
@@ -171,8 +168,6 @@ export interface ReviewPanelPlugin {
   version: number
   description?: string
   reviewPanel: Component
-  /** @deprecated Register contributions through registerSettings instead. */
-  settings?: Component
   dispose?: () => void | Promise<void>
 }
 /** A plugin that provides pages or widgets without creating a question type or review panel. */
@@ -436,25 +431,8 @@ export declare const UiCollapsible: DefineComponent<
     'onUpdate:open'?: (value: boolean) => void
   }
 >
-export interface UiControlOptions {
-  monospace?: boolean
-  reading?: boolean
-  swatch?: boolean
-}
 export type UiButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'rating'
 export type UiButtonTone = 'again' | 'hard' | 'good' | 'easy'
-export interface UiButtonOptions {
-  variant?: UiButtonVariant
-  tone?: UiButtonTone
-  icon?: boolean
-}
-/** @deprecated Use host-rendered UiInput, UiTextarea, UiSelect or SettingField. */
-export declare const vUiControl: Directive<HTMLElement, UiControlOptions | undefined>
-/** @deprecated Use host-rendered UiButton or UiCollapsible. */
-export declare const vUiButton: Directive<
-  HTMLElement,
-  UiButtonVariant | UiButtonOptions | undefined
->
 export declare const pluginData: {
   get(id: string, scope: string): Promise<unknown>
   set(id: string, value: unknown | undefined, scope: string): Promise<void>

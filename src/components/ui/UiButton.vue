@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import UButton from '@nuxt/ui/components/Button.vue'
-import type { UiButtonVariant, UiButtonTone } from './directives'
+import type { UiButtonVariant, UiButtonTone } from './types'
 const props = withDefaults(
   defineProps<{
     variant?: UiButtonVariant
