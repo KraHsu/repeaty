@@ -3,11 +3,7 @@ import { rekeyBackup, type BackupData } from './backups'
 import { validateRetiredBackup } from './retired-backup'
 import { readWorkspaceMarkdown } from '../workspace/markdown'
 import { referencedSource } from './source-data'
-
-const hash = async (bytes: Uint8Array) =>
-  [...new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes).buffer))]
-    .map((value) => value.toString(16).padStart(2, '0'))
-    .join('')
+import { sha256Hex } from './hash'
 
 /** Only replace known identity scalars; unrelated YAML, comments and body bytes stay verbatim. */
 function rewriteDocument(raw: string, ids: ReadonlyMap<string, string>): string {
@@ -63,10 +59,10 @@ export async function prepareBackupRestore(data: BackupData): Promise<BackupData
   for (const entry of next.retired ?? []) {
     if (entry.document) {
       const document = { ...entry.document }
-      if ((await hash(new TextEncoder().encode(document.raw))) !== document.hash)
+      if ((await sha256Hex(new TextEncoder().encode(document.raw))) !== document.hash)
         throw new Error('退役笔记原文的校验和不一致。')
       const raw = rewriteDocument(document.raw, ids)
-      entry.document = { ...document, raw, hash: await hash(new TextEncoder().encode(raw)) }
+      entry.document = { ...document, raw, hash: await sha256Hex(new TextEncoder().encode(raw)) }
     }
     const excerpt = entry.note?.excerpt
     if (excerpt) {
@@ -84,7 +80,7 @@ export async function prepareBackupRestore(data: BackupData): Promise<BackupData
     }
     for (const reference of entry.note?.inlineMedia ?? []) {
       const blob = assets.get(reference.mediaId)
-      if (!blob || (await hash(new Uint8Array(await blob.arrayBuffer()))) !== reference.hash)
+      if (!blob || (await sha256Hex(new Uint8Array(await blob.arrayBuffer()))) !== reference.hash)
         throw new Error('退役卡片的内嵌附件缺失或已损坏。')
     }
   }

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import initSqlJs from 'sql.js'
 import { parseAnkiPackage } from './package'
 import { compareAnkiImport, ankiSelectionSummary } from './changes'
-import { applyAnkiImportPlan, prepareAnkiImport } from './import'
+import { applyAnkiImportPlan } from './import'
 import { ankiNoteId, type AnkiPackage } from './types'
 import { fixture, now } from '../test-fixtures'
 import { librarySchema, type Library } from '../model'
@@ -38,15 +38,24 @@ function incoming(): AnkiPackage {
     })),
   }
 }
-function setup() {
-  const { library, assets } = prepareAnkiImport(fixture(), original, 'deck', now)
+async function setup() {
+  const base = fixture()
+  const plan = await compareAnkiImport(base, original, async () => undefined)
+  const ids = plan.changes.map((change) => change.incoming.id)
+  const { library, assets } = applyAnkiImportPlan(
+    base,
+    plan,
+    { ids, confirmCardChanges: false },
+    'deck',
+    now,
+  )
   const blobs = new Map(assets.map((asset) => [asset.meta.id, asset.blob]))
   return { library, getMedia: async (id: string) => blobs.get(id) }
 }
 const id = (guid: string) => ankiNoteId(`rpt-${guid}`)
 
 it('matches content across random media IDs and tag order without writing a duplicate', async () => {
-  const { library, getMedia } = setup()
+  const { library, getMedia } = await setup()
   const data = incoming()
   data.notes.forEach((note) => note.input.tags.reverse())
   const plan = await compareAnkiImport(library, data, getMedia)
@@ -62,7 +71,7 @@ it('matches content across random media IDs and tag order without writing a dupl
 })
 
 it('updates only selected notes, retains their original deck, card IDs, FSRS and history', async () => {
-  const source = setup()
+  const source = await setup()
   let library = reviewCard(
     source.library,
     source.library.cards.find((card) => card.noteId === id('basic'))!.id,
@@ -107,7 +116,7 @@ it('updates only selected notes, retains their original deck, card IDs, FSRS and
 })
 
 it('detects changed bytes under the same filename and keeps shared original media', async () => {
-  const { library, getMedia } = setup()
+  const { library, getMedia } = await setup()
   const data = incoming()
   const audio = data.assets.find((asset) => asset.meta.name === 'voice.wav')!
   const bytes = new Uint8Array(await audio.blob.arrayBuffer())
@@ -132,7 +141,7 @@ it('detects changed bytes under the same filename and keeps shared original medi
 })
 
 it('requires confirmation for new and removed variants and removes only their history', async () => {
-  const source = setup()
+  const source = await setup()
   const reverse = source.library.cards.find(
     (card) => card.noteId === id('reverse') && card.variant === 'reverse',
   )!
@@ -192,7 +201,7 @@ it('requires confirmation for new and removed variants and removes only their hi
 })
 
 it('requires confirmation when converting a basic note to reversed even without removing a card', async () => {
-  const { library, getMedia } = setup()
+  const { library, getMedia } = await setup()
   const data = incoming()
   data.notes.find((note) => note.id === id('basic'))!.input.type = 'reversed'
   const plan = await compareAnkiImport(library, data, getMedia)
@@ -210,7 +219,7 @@ it('requires confirmation when converting a basic note to reversed even without 
 })
 
 it('disables unreadable comparisons, allows independent notes and cancels during media reads', async () => {
-  const { library } = setup()
+  const { library } = await setup()
   const data = incoming()
   const plan = await compareAnkiImport(library, data, async () => undefined)
   expect(plan.changes.find((entry) => entry.incoming.id === id('basic'))!.status).toBe(
@@ -235,7 +244,7 @@ it('disables unreadable comparisons, allows independent notes and cancels during
 })
 
 it('rejects stale previews, unknown selections and duplicate identities without mutating the library', async () => {
-  const { library, getMedia } = setup()
+  const { library, getMedia } = await setup()
   const data = incoming()
   const plan = await compareAnkiImport(library, data, getMedia)
   expect(() =>
@@ -249,7 +258,7 @@ it('rejects stale previews, unknown selections and duplicate identities without 
 })
 
 it('commits a mixed batch atomically and restores original attachment bytes from the pre-import snapshot', async () => {
-  const { library } = setup()
+  const { library } = await setup()
   const repo = createRepository(`anki-updates-${crypto.randomUUID()}`)
   await repo.load()
   const first = await repo.save(library, 0, { assets: original.assets })

@@ -9,6 +9,7 @@ import {
   type AttemptRecord,
 } from './practice-data'
 import type { Library, CardView } from './model'
+import { sha256Hex } from './hash'
 
 export async function practiceContentRevision(card: Pick<CardView, 'front' | 'back' | 'plugin'>) {
   const snapshot = JSON.stringify([card.front, card.back, card.plugin], (_key, value) =>
@@ -16,8 +17,7 @@ export async function practiceContentRevision(card: Pick<CardView, 'front' | 'ba
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : value,
   )
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return sha256Hex(new TextEncoder().encode(snapshot))
 }
 
 const fail = () => new LocalizedError(msg('练习记录已变化，请重新打开题目后重试。'))

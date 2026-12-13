@@ -77,12 +77,12 @@ export function createCollectionsCommands(context: LibraryContext) {
       draftId?: string,
     ) {
       if (!expectedScope || expectedScope !== context.scope.value)
-        throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+        throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
       if (draftId) context.draftRepository(expectedScope)
       return context.withExclusive(
         async ({ commit, getSource }) => {
           if (expectedScope !== context.scope.value)
-            throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+            throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
           const text = await getSource(excerpt.sourceId, undefined, excerpt.mediaId)
           if (
             text.slice(excerpt.start, excerpt.end) !== excerpt.quote ||
@@ -102,7 +102,7 @@ export function createCollectionsCommands(context: LibraryContext) {
         },
         {
           queue: true,
-          staleError: () => new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')),
+          staleError: () => new LocalizedError(msg('学习库内容已变化，请重新载入。')),
         },
       )
     },

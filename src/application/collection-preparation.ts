@@ -1,28 +1,14 @@
 import type { MaterialImportCandidate } from '@repeaty/plugin-api'
-import { candidateSchema, validateTree } from './library-materials'
+import { candidateSchema, canonical, digest, originalType, validateTree } from './library-materials'
 import { prepareSource } from '../core/sources'
 import { mediaSchema, MAX_MEDIA_BYTES, type MediaUpload } from '../core/model'
 import type { Source } from '../core/source-data'
 
-export function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (value && typeof value === 'object')
-    return `{${Object.entries(value)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
-      .join(',')}}`
-  return JSON.stringify(value)
-}
-export async function digest(value: string | Blob): Promise<string> {
-  const bytes =
-    typeof value === 'string' ? new TextEncoder().encode(value) : await value.arrayBuffer()
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-    .map((v) => v.toString(16).padStart(2, '0'))
-    .join('')
-}
+export { canonical, digest }
+
 export function mediaUpload(blob: Blob, name: string): MediaUpload {
-  const owned = blob.type ? blob : new Blob([blob], { type: 'application/octet-stream' })
+  const type = originalType({ name, type: blob.type })
+  const owned = blob.type === type ? blob : new Blob([blob], { type })
   return {
     blob: owned,
     meta: mediaSchema.parse({

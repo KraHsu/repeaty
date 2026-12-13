@@ -38,6 +38,7 @@ import {
   type Library,
   type MediaUpload,
 } from '../core/model'
+import { sha256Hex } from '../core/hash'
 
 const MAX_FILES = 20
 const MAX_ORIGINAL_BYTES = MAX_DOCUMENT_BYTES
@@ -112,7 +113,7 @@ const editContentSchema = mutationSchema.extend({
   versionId: z.string().min(1),
   content: z.string().min(1).max(250_000),
 })
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value && typeof value === 'object')
     return `{${Object.entries(value)
@@ -122,12 +123,12 @@ function canonical(value: unknown): string {
       .join(',')}}`
   return JSON.stringify(value)
 }
-async function digest(value: string | Blob): Promise<string> {
+export async function digest(value: string | Blob): Promise<string> {
   const bytes =
-    typeof value === 'string' ? new TextEncoder().encode(value) : await value.arrayBuffer()
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-    .map((v) => v.toString(16).padStart(2, '0'))
-    .join('')
+    typeof value === 'string'
+      ? new TextEncoder().encode(value)
+      : new Uint8Array(await value.arrayBuffer())
+  return sha256Hex(bytes)
 }
 function record(source: Source, sources: readonly Source[]): MaterialRecord {
   return structuredClone({
@@ -171,7 +172,7 @@ export function validateTree(candidates: readonly MaterialImportCandidate[]) {
     }
   }
 }
-function originalType(file: File): string {
+export function originalType(file: Pick<File, 'name' | 'type'>): string {
   const extension = file.name.toLowerCase().split('.').at(-1) ?? ''
   const inferred = (
     {

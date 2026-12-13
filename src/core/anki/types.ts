@@ -1,4 +1,4 @@
-import type { Library, MediaUpload, NoteInput } from '../model'
+import type { MediaUpload, NoteInput } from '../model'
 
 export const MAX_APKG_BYTES = 256 * 1024 * 1024
 export const MAX_ANKI_NOTES = 5000
@@ -38,10 +38,4 @@ export function ankiNoteId(guid: string): string {
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replace(/=+$/, '')}`
-}
-
-export function ankiImportCounts(library: Library, data: AnkiPackage) {
-  const existing = new Set(library.notes.map((note) => note.id))
-  const notes = data.notes.filter((note) => !existing.has(note.id))
-  return { notes, duplicates: data.notes.length - notes.length }
 }

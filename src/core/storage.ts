@@ -60,7 +60,8 @@ import {
   type SyncEvent,
   type SyncSnapshot,
 } from '../sync/protocol'
-import { CHUNK_SIZE, decodeBase64, encodeBase64, sha256Hex } from '../browser/sync-crypto'
+import { CHUNK_SIZE, decodeBase64, encodeBase64 } from '../browser/sync-crypto'
+import { sha256Hex } from './hash'
 import {
   buildLocalEvent,
   chunkCountForSize,

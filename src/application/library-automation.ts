@@ -27,6 +27,7 @@ import { sourceAtVersion } from '../core/source-data'
 import { noteLifecycle, type RetiredNote } from '../core/retirement'
 import type { Library } from '../core/model'
 import { hasAttemptBody } from '../core/practice-data'
+import { sha256Hex } from '../core/hash'
 
 const list = z.array(z.string().min(1).max(150)).min(1).max(1000)
 const grantSchema = z.strictObject({
@@ -217,9 +218,7 @@ export function createAutomationCommands(context: LibraryContext) {
         const bytes = new TextEncoder().encode(
           canonicalAutomationValue([owner.scope, owner.actorId, digest]),
         )
-        return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-          .map((v) => v.toString(16).padStart(2, '0'))
-          .join('')
+        return sha256Hex(bytes)
       }
       const receipt = (
         requestId: string,
