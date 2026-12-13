@@ -86,7 +86,7 @@ export function buildReaderActions(options: {
       ? [
           {
             id: 'material.share',
-            title: t('通过 MCP 制卡'),
+            title: t('发送给 AI 助手制卡'),
             disabled: busy || !excerpt || !hasDecks,
             run: () => {
               if (excerpt) options.onShare(excerpt)

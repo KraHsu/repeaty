@@ -133,6 +133,16 @@ const {
   { readerPane, contextSidebar, collectionImport },
 )
 
+function handleUnifiedImported(ids: readonly string[]) {
+  importer.closeImport()
+  handleImported(ids)
+}
+
+function triggerEmptyImport() {
+  if (props.collection) void openCollection()
+  else void importer.openImport()
+}
+
 defineExpose({
   studying,
   leaveSession: rounds.leaveSession,
@@ -153,18 +163,6 @@ defineExpose({
     :description="t('保存原文，选取摘录制作卡片。')"
   >
     <template #actions>
-      <MaterialImport
-        v-if="!session && !collection"
-        :scope="scope"
-        :busy="
-          busy ||
-          rounds.moving.value ||
-          rounds.inRound.value ||
-          editingContent ||
-          Boolean(contextSidebar?.isAnnotationsDirty())
-        "
-        @imported="handleImported"
-      />
       <UiButton
         v-if="canUndoReading && !session"
         variant="secondary"
@@ -188,7 +186,7 @@ defineExpose({
         "
         @click="rounds.beginRound()"
       >
-        {{ t('开始一轮阅读') }}
+        {{ t('开始今日阅读') }}
       </UiButton>
       <UiButton
         v-if="collection && !session"
@@ -196,7 +194,7 @@ defineExpose({
         :disabled="rounds.moving.value || rounds.inRound.value"
         @click="openCollection"
       >
-        <Plus :size="18" />{{ t('收集材料') }}
+        <Plus :size="18" aria-hidden="true" />{{ t('收集材料') }}
       </UiButton>
       <UiButton
         v-else
@@ -205,7 +203,7 @@ defineExpose({
         :disabled="busy || rounds.moving.value || rounds.inRound.value"
         @click="importer.openImport"
       >
-        <Plus :size="18" />{{ t('导入材料') }}
+        <Plus :size="18" aria-hidden="true" />{{ t('导入材料') }}
       </UiButton>
     </template>
     <MaterialSections
@@ -233,9 +231,22 @@ defineExpose({
       v-else-if="!library.sources.length && !workbench && !rounds.inRound.value"
       class="empty-state"
     >
-      <FileText :size="36" />
+      <FileText :size="36" aria-hidden="true" />
       <h2>{{ t('还没有学习材料') }}</h2>
       <p>{{ t('导入文本或 Markdown，也可以直接粘贴。原文会保存在当前学习库中。') }}</p>
+      <UiButton
+        v-if="!session"
+        variant="primary"
+        type="button"
+        :disabled="
+          collection
+            ? rounds.moving.value || rounds.inRound.value
+            : busy || rounds.moving.value || rounds.inRound.value
+        "
+        @click="triggerEmptyImport"
+      >
+        <Plus :size="16" aria-hidden="true" />{{ t('导入材料') }}
+      </UiButton>
     </div>
     <template v-else>
       <SourceRoundBanner
@@ -402,14 +413,11 @@ defineExpose({
           @open-versions="readerState.versionsOpen.value = true"
           @download="readerState.download"
           @open-delete="records.openDelete"
-          @change-study-priority="rounds.changeStudyPriority"
-          @change-priority="rounds.changePriority"
           @open-read-schedule="rounds.openReadSchedule"
           @open-defer="rounds.openDefer"
           @open-interval-reset="rounds.openIntervalReset"
           @arrange="rounds.arrange"
           @reload="readerState.load"
-          @remember="remember"
           @select="readerState.select"
           @position="onReaderPosition"
           @wiki="openWiki"
@@ -433,8 +441,10 @@ defineExpose({
           :has-sources="library.sources.length > 0"
           :has-filters="queue.hasFilters.value"
           :view="queue.view.value"
+          :can-import="!session"
           :busy="busy"
           :moving="rounds.moving.value"
+          @import="triggerEmptyImport"
         />
         <div
           v-if="source && !rounds.roundEnded.value"
@@ -459,6 +469,7 @@ defineExpose({
           v-show="contextOpen"
           ref="contextSidebar"
           :source="source"
+          :library="library"
           :scope="scope"
           :knowledge="knowledge"
           :wiki-target="wikiTarget"
@@ -470,6 +481,7 @@ defineExpose({
           :text="readerState.loading.value || readerState.error.value ? '' : readerState.text.value"
           :selection="readerState.excerpt.value"
           :can-locate="canLocateExcerpt"
+          :can-set-study-priority="!!workbench?.setPriority"
           :linked="readerState.linked.value"
           :saved-excerpts="readerState.savedExcerpts.value"
           :workbench="workbench"
@@ -481,9 +493,32 @@ defineExpose({
           @edit-note="emit('edit', $event)"
           @locate-excerpt="records.locateExcerpt"
           @open-excerpt-source="records.openExcerptSource"
+          @change-study-priority="rounds.changeStudyPriority"
+          @change-priority="rounds.changePriority"
         />
       </div>
     </template>
+    <MaterialImport
+      v-if="!session"
+      :open="importer.importing.value"
+      :scope="scope"
+      :busy="
+        busy ||
+        rounds.moving.value ||
+        rounds.inRound.value ||
+        editingContent ||
+        Boolean(contextSidebar?.isAnnotationsDirty())
+      "
+      :reading-file="importer.readingFile.value"
+      :import-error="importer.importError.value"
+      :action-error="actionError"
+      :import-form="importer.form"
+      @close="importer.closeImport"
+      @file-selected="importer.handleFileSelected"
+      @update:import-field="updateImportField"
+      @submit="importer.submitImport"
+      @imported="handleUnifiedImported"
+    />
     <CollectionImport
       v-if="collection && !session"
       ref="collectionImport"
@@ -545,10 +580,6 @@ defineExpose({
       :excerpt-draft="records.excerptDraft.value"
       :excerpt-title="records.excerptTitle.value"
       :saving-excerpt="records.savingExcerpt.value"
-      :importing="importer.importing.value"
-      :reading-file="importer.readingFile.value"
-      :import-error="importer.importError.value"
-      :import-form="importer.form"
       :deleting="records.deleting.value"
       :linked-count="readerState.linked.value.length"
       :has-child-excerpts="hasChildExcerpts"
@@ -567,10 +598,6 @@ defineExpose({
       @close-excerpt="records.excerptDraft.value = undefined"
       @update:excerpt-title="records.excerptTitle.value = $event"
       @save-excerpt="records.saveExcerpt"
-      @close-import="importer.closeImport"
-      @file-selected="importer.handleFileSelected"
-      @update:import-field="updateImportField"
-      @submit-import="importer.submitImport"
       @close-delete="records.deleting.value = false"
       @confirm-delete="records.remove"
     />

@@ -120,7 +120,7 @@ function runAction(action: () => void) {
       :disabled="!canMove"
       @click="emit('openReadSchedule')"
     >
-      {{ t('读过，安排下次') }}
+      {{ t('读完 · 安排下次') }}
     </UiButton>
     <UiButton
       v-else
@@ -217,7 +217,7 @@ function runAction(action: () => void) {
           :disabled="!canMove"
           @click="runAction(() => emit('openReadSchedule'))"
         >
-          {{ t('读过，安排下次') }}
+          {{ t('读完 · 安排下次') }}
         </UiButton>
         <UiButton
           v-if="queueState !== 'ready'"
@@ -266,15 +266,6 @@ function runAction(action: () => void) {
           type="button"
           class="source-mobile-action-row"
           :disabled="busy || !readerReady"
-          @click="runAction(() => emit('remember'))"
-        >
-          {{ t('保存阅读位置') }}
-        </UiButton>
-        <UiButton
-          variant="ghost"
-          type="button"
-          class="source-mobile-action-row"
-          :disabled="busy || !readerReady"
           @click="runAction(() => emit('restartReader'))"
         >
           {{ t('从头阅读') }}
@@ -301,9 +292,9 @@ function runAction(action: () => void) {
       </div>
       <div class="source-mobile-actions-group">
         <UiButton
-          variant="ghost"
+          variant="danger"
           type="button"
-          class="source-mobile-action-row source-danger-action"
+          class="source-mobile-action-row"
           :disabled="(busy && !savingReading) || exporting || moving"
           @click="runAction(() => emit('openDelete'))"
         >

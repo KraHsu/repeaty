@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileText } from '@lucide/vue'
+import { FileText, Plus } from '@lucide/vue'
 import { UiButton } from '../ui'
 import { t } from '../../i18n'
 import type { SourceQueueView } from '../../core/source-queue'
@@ -12,6 +12,7 @@ defineProps<{
   roundFilterLabel?: string
   hasRoundFilter?: boolean
   canRestartRound?: boolean
+  canImport?: boolean
   busy: boolean
   moving: boolean
 }>()
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   restartRound: []
   stopRound: []
   review: []
+  import: []
 }>()
 </script>
 
@@ -61,7 +63,7 @@ const emit = defineEmits<{
     </div>
   </section>
   <section v-else class="empty-state source-queue-empty">
-    <FileText :size="32" />
+    <FileText :size="36" aria-hidden="true" />
     <h2>
       {{
         t(
@@ -88,6 +90,15 @@ const emit = defineEmits<{
         )
       }}
     </p>
+    <UiButton
+      v-if="!hasSources && canImport"
+      variant="primary"
+      type="button"
+      :disabled="busy || moving"
+      @click="emit('import')"
+    >
+      <Plus :size="16" aria-hidden="true" />{{ t('导入材料') }}
+    </UiButton>
   </section>
 </template>
 

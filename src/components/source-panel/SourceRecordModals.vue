@@ -1,16 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Upload } from '@lucide/vue'
 import AppModal from '../AppModal.vue'
-import { UiButton, UiInput, UiSelect, UiTextarea } from '../ui'
-import { locale, t, type DisplayMessage } from '../../i18n'
-import {
-  MAX_SOURCE_CHARACTERS,
-  type SaveSourceExcerptInput,
-  type Source,
-  type SourceDetailsUpdate,
-  type SourceInput,
-} from '../../core/source-data'
+import { UiButton, UiInput, UiTextarea } from '../ui'
+import { locale, t } from '../../i18n'
+import type { SaveSourceExcerptInput, Source, SourceDetailsUpdate } from '../../core/source-data'
 
 defineProps<{
   source?: Source
@@ -20,10 +12,6 @@ defineProps<{
   excerptDraft?: { input: SaveSourceExcerptInput; token?: number }
   excerptTitle: string
   savingExcerpt: boolean
-  importing: boolean
-  readingFile: boolean
-  importError: DisplayMessage
-  importForm: SourceInput
   deleting: boolean
   linkedCount: number
   hasChildExcerpts: boolean
@@ -41,27 +29,9 @@ const emit = defineEmits<{
   closeExcerpt: []
   'update:excerptTitle': [value: string]
   saveExcerpt: []
-  closeImport: []
-  fileSelected: [file: File | undefined]
-  'update:importField': [field: keyof SourceInput, value: string]
-  submitImport: []
   closeDelete: []
   confirmDelete: []
 }>()
-
-const fileInput = ref<HTMLInputElement>()
-
-const formatItems = computed(() => [
-  { label: 'Markdown', value: 'markdown' },
-  { label: t('纯文本'), value: 'plain' },
-])
-
-function onFileChange(event: Event) {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
-  target.value = ''
-  emit('fileSelected', file)
-}
 </script>
 
 <template>
@@ -167,80 +137,6 @@ function onFileChange(event: Event) {
     </form>
   </AppModal>
   <AppModal
-    v-if="importing"
-    wide
-    :title="t('导入材料')"
-    :busy="busy || readingFile"
-    :error="actionError"
-    @close="emit('closeImport')"
-  >
-    <form class="editor-form source-import-form" @submit.prevent="emit('submitImport')">
-      <p class="form-note">
-        {{ t('支持 UTF-8 文本和 Markdown，文件最大 1 MB，正文最多 250000 个字符。') }}
-      </p>
-      <input
-        id="source-file"
-        ref="fileInput"
-        class="sr-only"
-        type="file"
-        accept=".txt,.md,.markdown,text/plain,text/markdown"
-        :disabled="busy || readingFile"
-        :aria-label="t('选择材料文件')"
-        @change="onFileChange"
-      /><UiButton
-        variant="secondary"
-        type="button"
-        class="attachment-button"
-        :disabled="busy || readingFile"
-        @click="fileInput?.click()"
-      >
-        <Upload :size="18" />{{ t('选择材料文件') }}</UiButton
-      ><label for="source-title">{{ t('材料标题') }}</label
-      ><UiInput
-        id="source-title"
-        :model-value="importForm.title"
-        required
-        maxlength="160"
-        :disabled="busy || readingFile"
-        @update:model-value="emit('update:importField', 'title', String($event ?? ''))"
-      /><label for="source-url">{{ t('来源链接（可选）') }}</label
-      ><UiInput
-        id="source-url"
-        :model-value="importForm.url"
-        type="url"
-        maxlength="2048"
-        placeholder="https://"
-        :disabled="busy || readingFile"
-        @update:model-value="emit('update:importField', 'url', String($event ?? ''))"
-      /><label for="source-format">{{ t('内容格式') }}</label
-      ><UiSelect
-        id="source-format"
-        :items="formatItems"
-        :model-value="importForm.format"
-        :disabled="busy || readingFile"
-        @update:model-value="emit('update:importField', 'format', String($event ?? 'markdown'))"
-      /><label for="source-content">{{ t('粘贴正文') }}</label
-      ><UiTextarea
-        id="source-content"
-        :model-value="importForm.content"
-        required
-        rows="10"
-        :maxlength="MAX_SOURCE_CHARACTERS"
-        :disabled="busy || readingFile"
-        @update:model-value="emit('update:importField', 'content', String($event ?? ''))"
-      />
-      <p v-if="readingFile" role="status">{{ t('正在读取原文…') }}</p>
-      <p v-if="importError" class="import-warning" role="alert">{{ t(importError) }}</p>
-      <div class="form-actions">
-        <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('closeImport')">
-          {{ t('取消') }}</UiButton
-        ><UiButton variant="primary" type="submit" :disabled="busy || readingFile">
-          {{ t('保存材料') }}
-        </UiButton>
-      </div>
-    </form>
-  </AppModal>
-  <AppModal
     v-if="deleting && source"
     :title="t('删除材料？')"
     :busy="busy"
@@ -283,45 +179,15 @@ function onFileChange(event: Event) {
   white-space: pre-wrap;
   line-height: var(--line-height-ui);
 }
-.source-import-form {
-  overflow: auto;
-  padding: 1.25rem 1.75rem;
-}
-.source-import-form .form-actions {
-  position: sticky;
-  bottom: -1.25rem;
-  margin-inline: -1.75rem;
-  margin-block-end: -1.25rem;
-  padding-inline: 1.75rem;
-  padding-block-end: 1rem;
-  background: var(--ui-bg);
-  border-top: 1px solid var(--ui-border);
-  box-shadow: none;
-}
-.source-import-form .attachment-button {
-  justify-self: start;
-}
-.source-import-form input[type='file'] {
-  width: 1px;
-  min-height: 0;
-  height: 1px;
-}
 .source-delete {
   padding: 1.25rem 1.75rem;
   line-height: var(--line-height-ui);
 }
 @media (max-width: 720px) {
-  .source-import-form,
   .source-excerpt-form,
   .source-details-form,
   .source-delete {
     padding: 1rem;
-  }
-  .source-import-form .form-actions {
-    bottom: -1rem;
-    margin-inline: -1rem;
-    margin-block-end: -1rem;
-    padding-inline: 1rem;
   }
 }
 </style>

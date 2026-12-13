@@ -54,7 +54,7 @@ const feedbackItems = computed(() => [
 <template>
   <AppModal
     v-if="schedulingRead && source && selectedPlan"
-    :title="t('读过，安排下次')"
+    :title="t('读完 · 安排下次')"
     :busy="busy || arranging"
     :error="actionError"
     @close="emit('update:schedulingRead', false)"
@@ -101,7 +101,7 @@ const feedbackItems = computed(() => [
         {{ t('每次确认后依次使用 1、3、7、14、30 天，之后保持 30 天。') }}
       </p>
       <p v-else class="form-note">
-        {{ t('根据这次理解和距上次阅读的天数调整，间隔为 1–365 天。卡片仍由 FSRS 安排。') }}
+        {{ t('根据这次理解和距上次阅读的天数调整，间隔为 1–365 天。卡片仍按各自的复习计划安排。') }}
       </p>
       <p class="form-note">{{ t('按本机日期安排，到这一天会自动加入待阅读列表。') }}</p>
       <div class="form-actions">
