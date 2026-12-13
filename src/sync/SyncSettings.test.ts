@@ -976,6 +976,122 @@ describe('SyncConflictReview (record-grouped, editable, safe rendering, structur
     await click('合入 1 项更新', document.querySelector('[role="dialog"]')!)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
+
+  it('renders full un-truncated card preview for schedule conflicts and supports toggling diff/rendered preview for text conflicts', async () => {
+    const longAnswer = `完整答案开头：${'线性系统最小实现步骤说明。'.repeat(25)}完整答案结尾标记`
+    const { state } = await mount({
+      pending: 2,
+      preview: { changes: 2, events: 1 },
+      conflicts: [
+        {
+          id: 'c-sched-preview',
+          store: 'cards',
+          recordId: 'card-math-1',
+          label: 'LTI 系统的传递函数矩阵 $G(s)$ 公式是什么？…',
+          fields: ['schedule'],
+          kind: 'schedule',
+          resolvable: true,
+          base: { due: '2026-12-10T08:00:00.000Z', reps: 1, lapses: 0 },
+          local: { due: '2026-12-15T08:00:00.000Z', reps: 2, lapses: 0, scheduled_days: 5 },
+          remote: { due: '2026-12-20T08:00:00.000Z', reps: 3, lapses: 0, scheduled_days: 10 },
+          choice: null,
+          contextPreview: {
+            kind: 'card',
+            front: 'LTI 系统的传递函数矩阵 $G(s)$ 公式是什么？',
+            back: longAnswer,
+            format: 'markdown',
+            type: 'basic',
+            deckName: '线性系统理论',
+            tags: ['控制'],
+          },
+        },
+        {
+          id: 'c-front-toggle',
+          store: 'notes',
+          recordId: 'note-md-1',
+          label: '重点概念',
+          fields: ['front'],
+          kind: 'content',
+          resolvable: true,
+          format: 'markdown',
+          base: '原始内容',
+          local: '**本地加粗** 完整题目内容',
+          remote: '**远端加粗** 完整题目内容',
+          choice: null,
+          localPreview: {
+            kind: 'note',
+            front: '**本地加粗** 完整题目内容',
+            back: '本地背面答案',
+            format: 'markdown',
+            type: 'basic',
+          },
+          remotePreview: {
+            kind: 'note',
+            front: '**远端加粗** 完整题目内容',
+            back: '远端背面答案',
+            format: 'markdown',
+            type: 'basic',
+          },
+        },
+      ],
+      unresolvedConflictCount: 2,
+    })
+
+    await click('处理')
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog).not.toBeNull()
+
+    // Schedule conflict shows full rendered card preview (front + un-truncated back + deck name) open by default
+    expect(dialog.textContent).toContain('卡片预览')
+    expect(dialog.textContent).toContain('线性系统理论')
+    expect(dialog.textContent).toContain('完整答案结尾标记')
+    expect(dialog.querySelector('.sync-card-preview .katex')).not.toBeNull()
+
+    // Switch to text conflict record and toggle between diff and rendered Markdown preview
+    const noteNav = Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>('.sync-conflict-nav-item'),
+    ).find((btn) => btn.textContent?.includes('重点概念'))!
+    noteNav.click()
+    await flush()
+
+    expect(dialog.querySelectorAll('.sync-diff-add').length).toBeGreaterThan(0)
+    await click('渲染预览', dialog)
+    expect(dialog.querySelectorAll('.sync-conflict-markdown strong').length).toBeGreaterThanOrEqual(
+      2,
+    )
+    expect(dialog.textContent).toContain('本地加粗')
+    expect(dialog.textContent).toContain('远端加粗')
+
+    // Whole-record delete-edit preview must not truncate at 240 characters
+    state.value = {
+      ...state.value,
+      conflicts: [
+        {
+          id: 'c-delete-long',
+          store: 'notes',
+          recordId: 'note-del-1',
+          label: '删除冲突长卡',
+          fields: [],
+          kind: 'delete-edit',
+          resolvable: true,
+          base: { front: '旧题面', back: '旧答案' },
+          local: null,
+          remote: { front: '新题面', back: longAnswer, format: 'markdown', type: 'basic' },
+          remotePreview: {
+            kind: 'note',
+            front: '新题面',
+            back: longAnswer,
+            format: 'markdown',
+            type: 'basic',
+          },
+          choice: null,
+        },
+      ],
+      unresolvedConflictCount: 1,
+    }
+    await flush()
+    expect(dialog.textContent).toContain('完整答案结尾标记')
+  })
 })
 
 describe('English catalog coverage for Sync UI', () => {

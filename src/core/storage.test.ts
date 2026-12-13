@@ -872,3 +872,26 @@ it('bridges plugin syncValues via readSyncValue/writeSyncValue and enforces 8 Mi
   )
   await repo.close()
 })
+
+it('clears an untouched starter library on sync start when clearPristineStarter is requested', async () => {
+  const { createStarterDeck } = await import('./sample')
+  const name = `sync-clear-starter-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  const initial = await repo.load()
+  const starter = createStarterDeck('zh-CN', now)
+  const saved = await repo.save(starter.library, initial.revision, { assets: starter.assets })
+  expect(saved.library.decks).toHaveLength(1)
+
+  const groupId = '44444444-5555-4666-8777-888888888888'
+  const deviceId = 'f'.repeat(64)
+  await repo.syncRequest('start', { groupId, deviceId, clearPristineStarter: true })
+
+  const events = (await repo.syncRequest('journal/list', { clock: {} })) as SyncEvent[]
+  expect(events).toHaveLength(0)
+
+  const reloaded = await repo.load()
+  expect(reloaded.library.decks).toHaveLength(0)
+  expect(reloaded.library.notes).toHaveLength(0)
+  expect(reloaded.revision).toBe(saved.revision + 1)
+  await repo.close()
+})

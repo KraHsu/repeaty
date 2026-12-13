@@ -8,6 +8,7 @@ export interface OperationChange {
   store: Store
   id: string
   index: number
+  afterIndex?: number
   before?: RecordValue
   after?: RecordValue
   keys: string[]
@@ -85,19 +86,24 @@ export function operationFor(
       continue
     }
     const next = new Map(after[store].map((value) => [value.id, value]))
+    const nextIndex = new Map(after[store].map((value, index) => [value.id, index]))
     const old = new Set(before[store].map((value) => value.id))
     before[store].forEach((value, index) => {
       const replacement = next.get(value.id)
+      const movedTo = replacement ? nextIndex.get(value.id) : undefined
+      const moved =
+        store === 'decks' && replacement !== undefined && movedTo !== undefined && movedTo !== index
       const keys = [...new Set([...Object.keys(value), ...Object.keys(replacement ?? {})])].filter(
         (key) =>
           !(store === 'sources' && key === 'reading') &&
           !same(fields(value)?.[key], fields(replacement)?.[key]),
       )
-      if (!replacement || keys.length)
+      if (!replacement || keys.length || moved)
         operation.changes.push({
           store,
           id: value.id,
           index,
+          ...(moved ? { afterIndex: movedTo } : {}),
           before: value,
           after: replacement,
           keys,
@@ -163,7 +169,22 @@ export function revertOperation(library: Library, operation: Operation): Library
       .filter((change) => change.before && !change.after)
       .sort((a, b) => a.index - b.index))
       ordered.splice(Math.min(change.index, ordered.length), 0, rows.get(change.id)!)
-    ;(next[store] as RecordValue[]) = ordered
+    const moved = changes.filter(
+      (change) => change.before && change.after && change.afterIndex !== undefined,
+    )
+    if (moved.length) {
+      for (const change of moved) {
+        if (ordered[change.afterIndex!]?.id !== change.id) throw stale()
+      }
+      const movedIds = new Set(moved.map((change) => change.id))
+      const reordered = ordered.filter((value) => !movedIds.has(value.id))
+      for (const change of [...moved].sort((a, b) => a.index - b.index)) {
+        reordered.splice(Math.min(change.index, reordered.length), 0, rows.get(change.id)!)
+      }
+      ;(next[store] as RecordValue[]) = reordered
+    } else {
+      ;(next[store] as RecordValue[]) = ordered
+    }
   }
   return next
 }
@@ -174,6 +195,8 @@ export function replayOperation(library: Library, operation: Operation): Library
     ...operation,
     changes: operation.changes.map((change) => ({
       ...change,
+      index: change.afterIndex ?? change.index,
+      ...(change.afterIndex !== undefined ? { afterIndex: change.index } : {}),
       before: change.after,
       after: change.before,
     })),

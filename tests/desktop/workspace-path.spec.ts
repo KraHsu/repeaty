@@ -28,7 +28,7 @@ test('Windows extended workspace paths have friendly labels while reopening reta
       return {
         ...status,
         active: { ...status.active, path: original },
-        recent: [{ id: status.active.id, path: original }],
+        recent: [{ id: '11111111-1111-4111-8111-111111111111', path: original }],
       }
     }
   }, original)
@@ -37,7 +37,8 @@ test('Windows extended workspace paths have friendly labels while reopening reta
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   await expect(page.locator('.workspace-active .workspace-path')).toHaveText(display)
   const recent = page.locator('.workspace-recent-entry')
-  await expect(recent).toHaveText(display)
+  await expect(recent.locator('.workspace-recent-name')).toHaveText('repeaty-test')
+  await expect(recent.locator('.workspace-recent-path')).toHaveText(display)
   await page.locator('.workspace-recent').screenshot({ path: info.outputPath('recent-list.png') })
   await recent.click()
   await expect

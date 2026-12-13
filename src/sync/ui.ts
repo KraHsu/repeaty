@@ -1,4 +1,5 @@
 import type { InjectionKey, Ref } from 'vue'
+import type { InlineMedia } from '../core/inline-media'
 
 export interface SyncDiagnostics {
   protocol: number
@@ -47,6 +48,29 @@ export interface SyncAffectedRecord {
   reason: string
 }
 
+export interface SyncConflictCardPreview {
+  kind: 'card' | 'note'
+  front: string
+  back: string
+  format: 'plain' | 'markdown'
+  type: 'basic' | 'reversed' | 'cloze' | 'plugin'
+  variant?: string
+  deckName?: string
+  tags?: string[]
+  frontMedia?: string[]
+  backMedia?: string[]
+  inlineMedia?: InlineMedia
+}
+
+export interface SyncConflictSourcePreview {
+  kind: 'source'
+  title: string
+  content: string
+  format: 'plain' | 'markdown'
+}
+
+export type SyncConflictRecordPreview = SyncConflictCardPreview | SyncConflictSourcePreview
+
 export interface SyncConflictItem {
   id: string
   store: string
@@ -59,6 +83,10 @@ export interface SyncConflictItem {
   local: unknown
   remote: unknown
   choice?: 'local' | 'remote' | null
+  format?: 'plain' | 'markdown'
+  contextPreview?: SyncConflictRecordPreview
+  localPreview?: SyncConflictRecordPreview
+  remotePreview?: SyncConflictRecordPreview
   remoteDeviceId?: string
   localUpdatedAt?: string
   remoteUpdatedAt?: string
@@ -118,7 +146,7 @@ export type SyncAction =
       clearAccessToken?: boolean
     }
   | { type: 'check'; relayUrl?: string; accessToken?: string; clearAccessToken?: boolean }
-  | { type: 'join'; invite: string }
+  | { type: 'join'; invite: string; clearPristineStarter?: boolean }
   | { type: 'resolve'; id: string; choice: 'local' | 'remote' }
   | { type: 'setAutoApply'; enabled: boolean }
 

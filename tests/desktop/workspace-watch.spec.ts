@@ -98,9 +98,12 @@ test('automatically detects saves and renames, keeps a review stable, and refuse
   await expect(modal).toHaveCount(0)
   await expect(pending(page)).toHaveCount(0)
   expect(values<Note>((await storedLibrary(page)).notes)[0]!.front).toContain('外部第二次修改')
-  // Leaving and re-entering Library with 0 pending changes opens in "全部", not stale "待处理".
+  // Leaving and re-entering Library with 0 pending changes keeps the raw file list collapsed;
+  // expanding it opens in "全部", not stale "待处理".
   await page.getByRole('button', { name: '学习概览', exact: true }).click()
   await openFiles(page)
+  await expect(page.locator('.workspace-inspector')).toHaveCount(0)
+  await page.getByRole('button', { name: /浏览全部文件/ }).click()
   await expect(
     page.locator('.workspace-file-scope').getByRole('button', { name: /全部/ }),
   ).toHaveAttribute('aria-pressed', 'true')

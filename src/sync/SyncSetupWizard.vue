@@ -5,6 +5,7 @@ import {
   SettingField,
   SettingGroup,
   UiButton,
+  UiCheckbox,
   UiCollapsible,
   UiNotice,
   UiStatus,
@@ -19,8 +20,9 @@ interface Props {
   busy: boolean
   unavailable: boolean
   showStep3?: boolean
+  pristineStarter?: boolean
   runAction: (action: SyncAction) => Promise<boolean>
-  joinAndSync?: (invite: string) => Promise<boolean>
+  joinAndSync?: (invite: string, options?: { clearPristineStarter?: boolean }) => Promise<boolean>
 }
 
 interface Emits {
@@ -47,6 +49,7 @@ const clearAccessToken = shallowRef(false)
 
 const inviteText = shallowRef('')
 const inviteRevealed = shallowRef(false)
+const clearStarter = shallowRef(true)
 const pasteError = shallowRef('')
 const stepError = shallowRef('')
 const stepAction = shallowRef<'check' | 'start' | 'join' | null>(null)
@@ -84,6 +87,7 @@ watch(
     clearAccessToken.value = false
     inviteText.value = ''
     inviteRevealed.value = false
+    clearStarter.value = true
     pasteError.value = ''
     stepError.value = ''
     stepAction.value = null
@@ -138,6 +142,7 @@ function chooseJoin() {
   stepError.value = ''
   pasteError.value = ''
   inviteRevealed.value = false
+  clearStarter.value = true
 }
 
 function goBackToChoose() {
@@ -272,13 +277,17 @@ async function pasteInvite() {
 async function joinAndSync() {
   if (props.unavailable || alreadyGrouped.value || !invitePreview.value.valid) return
   const trimmed = inviteText.value.trim()
+  const shouldClearStarter = Boolean(props.pristineStarter && clearStarter.value)
   const current = generation
   stepError.value = ''
   pasteError.value = ''
   stepAction.value = 'join'
   try {
     if (props.joinAndSync) {
-      const ok = await props.joinAndSync(trimmed)
+      const ok = await props.joinAndSync(
+        trimmed,
+        shouldClearStarter ? { clearPristineStarter: true } : undefined,
+      )
       if (!alive || current !== generation) return
       if (!ok) {
         stepError.value = friendlySyncMessage(props.state.error || '同步操作未完成，请重试。')
@@ -288,7 +297,11 @@ async function joinAndSync() {
       inviteRevealed.value = false
       return
     }
-    const joined = await props.runAction({ type: 'join', invite: trimmed })
+    const joined = await props.runAction({
+      type: 'join',
+      invite: trimmed,
+      ...(shouldClearStarter ? { clearPristineStarter: true } : {}),
+    })
     if (!alive || current !== generation) return
     if (!joined) {
       stepError.value = friendlySyncMessage(props.state.error || '同步操作未完成，请重试。')
@@ -540,6 +553,20 @@ async function joinAndSync() {
         </UiStatus>
       </div>
 
+      <div v-if="pristineStarter" class="sync-starter-option">
+        <label class="sync-starter-checkbox">
+          <UiCheckbox v-model="clearStarter" :disabled="unavailable || alreadyGrouped" />
+          <span>{{ t('加入前清空本机未修改的默认入门卡组（推荐）') }}</span>
+        </label>
+        <p class="sync-starter-note">
+          {{
+            t(
+              '检测到当前学习库仅含未学习的默认入门卡组。清空后再加入，可避免与已有设备的入门卡组重复。',
+            )
+          }}
+        </p>
+      </div>
+
       <div class="sync-wizard-actions">
         <UiButton variant="ghost" :disabled="busy" @click="goBackToChoose">{{
           t('返回')
@@ -679,6 +706,29 @@ async function joinAndSync() {
 .sync-wizard-actions {
   justify-content: flex-end;
   padding-top: 0.25rem;
+}
+.sync-starter-option {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+}
+.sync-starter-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--font-size-control);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text);
+  cursor: pointer;
+}
+.sync-starter-note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
+  line-height: 1.5;
 }
 @media (max-width: 640px) {
   .sync-choice-grid {

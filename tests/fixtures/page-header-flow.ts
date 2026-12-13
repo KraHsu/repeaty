@@ -82,7 +82,7 @@ export async function pageHeaderFlow(
       await navigate(
         page,
         name,
-        name === '学习库' ? (edition === 'web' ? '在浏览器中打开工作目录' : '工作目录') : name,
+        name === '学习库' ? (edition === 'web' ? '在浏览器中打开工作目录' : '学习库') : name,
       )
       const header = page.locator('.app-page-header')
       await expect(header.locator('.app-page-header__description')).toBeVisible()

@@ -15,6 +15,7 @@ const changeSchema = z
     store: z.enum(Object.keys(recordSchemas) as [Store, ...Store[]]),
     id: z.string().min(1).max(200),
     index: z.number().int().nonnegative(),
+    afterIndex: z.number().int().nonnegative().optional(),
     before: z.unknown().optional(),
     after: z.unknown().optional(),
     keys: z.array(z.string().min(1).max(100)).max(100),

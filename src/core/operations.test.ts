@@ -5,6 +5,7 @@ import { reviewCard } from './scheduler'
 import { addSource, prepareSource, saveReadingPosition } from './sources'
 import { arrangeSource } from './source-queue'
 import { operationFor, revertOperation, replayOperation } from './operations'
+import { operationHistory, parseOperationHistory } from './operation-history'
 
 it('undoes create, edit, type changes and deletion with original IDs, ordering and reviews', () => {
   const first = fixture({ type: 'reversed' })
@@ -76,4 +77,28 @@ it('stores the bounded rating delta and replays the exact ID, time and schedule'
   expect(revertOperation(after, operation)).toEqual(before)
   expect(replayOperation(before, operation)).toEqual(after)
   expect(() => replayOperation(after, operation)).toThrow('已变化')
+})
+
+it('records, persists, undoes, and replays deck order changes safely', () => {
+  const base = fixture()
+  const deckA = base.decks[0]!
+  const deckB = { ...deckA, id: 'deck-b', name: 'B' }
+  const deckC = { ...deckA, id: 'deck-c', name: 'C' }
+  const before = { ...base, decks: [deckA, deckB, deckC] }
+  const after = { ...base, decks: [deckC, deckA, deckB] }
+
+  const entry = operationFor(before, after, 'local:test', '调整卡组顺序')!
+  expect(entry).toBeDefined()
+  const roundTripped = parseOperationHistory(operationHistory([entry], [])).undo[0]!
+  expect(revertOperation(after, roundTripped).decks.map((d) => d.id)).toEqual([
+    deckA.id,
+    'deck-b',
+    'deck-c',
+  ])
+  expect(replayOperation(before, roundTripped).decks.map((d) => d.id)).toEqual([
+    'deck-c',
+    deckA.id,
+    'deck-b',
+  ])
+  expect(() => revertOperation(before, roundTripped)).toThrow('已变化')
 })

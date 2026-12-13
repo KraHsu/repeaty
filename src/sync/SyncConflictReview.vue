@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, shallowRef, watch } from 'vue'
-import { AlertTriangle, Check, ChevronDown, Circle, Terminal } from '@lucide/vue'
+import { computed, nextTick, onUnmounted, reactive, shallowRef, watch } from 'vue'
+import { AlertTriangle, Check, ChevronDown, Circle, Eye, Terminal } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
+import CardContent from '../components/CardContent.vue'
 import { UiButton, UiCollapsible, UiNotice, UiStatus } from '../components/ui'
+import type { InlineMedia } from '../core/inline-media'
+import type { Media } from '../core/model'
 import { t } from '../i18n'
 import { useOptionalLogs } from '../logs'
+import SyncConflictCardPreview from './SyncConflictCardPreview.vue'
 import {
   computeWordDiff,
   diffTags,
@@ -19,7 +23,6 @@ import {
   isScheduleConflict,
   isStructuralConflict,
   isTextFieldConflict,
-  renderSafeMarkdown,
   shortDeviceId,
   storeLabel,
   summarizeRecordFields,
@@ -29,7 +32,7 @@ import {
   type ScheduleSummary,
   type TagDiffEntry,
 } from './conflict-display'
-import type { SyncAction, SyncConflictItem, SyncUiState } from './ui'
+import type { SyncAction, SyncConflictItem, SyncConflictRecordPreview, SyncUiState } from './ui'
 
 interface Props {
   open: boolean
@@ -37,6 +40,8 @@ interface Props {
   busy: boolean
   unavailable: boolean
   deckNames?: ReadonlyMap<string, string>
+  media?: readonly Media[]
+  getMedia?: (id: string) => Promise<Blob | undefined>
   runAction: (action: SyncAction) => Promise<boolean>
 }
 
@@ -52,7 +57,9 @@ interface SideViewModel {
   schedule: ScheduleSummary | null
   tags: TagDiffEntry[] | null
   diff: DiffSegment[] | null
-  markdownHtml: string | null
+  rawText: string | null
+  inlineMedia: InlineMedia | undefined
+  recordPreview: SyncConflictRecordPreview | null
   recordFields: RecordFieldSummary[] | null
   scalar: string | null
 }
@@ -64,6 +71,9 @@ interface FieldViewModel {
   isDeleteEdit: boolean
   deleteEditNote: string
   hasDiff: boolean
+  canRenderPreview: boolean
+  format: 'plain' | 'markdown'
+  mode: 'diff' | 'preview'
   sides: [SideViewModel, SideViewModel]
   technicalJson: string
 }
@@ -75,6 +85,8 @@ const logs = useOptionalLogs()
 const selectedKey = shallowRef<string | null>(null)
 const batchApplying = shallowRef(false)
 const loggedStructuralIds = new Set<string>()
+const fieldModes = reactive<Record<string, 'diff' | 'preview'>>({})
+const groupPreviewOpen = reactive<Record<string, boolean>>({})
 
 const groups = computed(() => groupConflicts(props.state.conflicts))
 const resolvableItems = computed(() =>
@@ -145,11 +157,73 @@ const activeStructureJson = computed(() =>
   activeGroup.value?.isStructure ? formatTechnicalJson(activeGroup.value.items) : '',
 )
 
+const activeGroupPreview = computed<{
+  shared: SyncConflictRecordPreview | null
+  local: SyncConflictRecordPreview | null
+  remote: SyncConflictRecordPreview | null
+  compareSides: boolean
+  defaultOpen: boolean
+  label: string
+} | null>(() => {
+  const group = activeGroup.value
+  if (!group || group.isStructure) return null
+  const shared = group.items.find((item) => item.contextPreview)?.contextPreview ?? null
+  const local = group.items.find((item) => item.localPreview)?.localPreview ?? null
+  const remote = group.items.find((item) => item.remotePreview)?.remotePreview ?? null
+  if (!shared && !local && !remote) return null
+
+  const hasDeleteEdit = group.items.some((item) => isDeleteEditConflict(item))
+  const hasTextConflict = group.items.some((item) => isTextFieldConflict(item))
+  const compareSides = Boolean(
+    local && remote && (hasTextConflict || JSON.stringify(local) !== JSON.stringify(remote)),
+  )
+  // Avoid redundant top preview when every item in the group is already a delete-edit whole-record preview.
+  if (
+    hasDeleteEdit &&
+    group.items.every(
+      (item) => isDeleteEditConflict(item) && (item.localPreview || item.remotePreview),
+    )
+  ) {
+    return null
+  }
+  const kind = (shared ?? local ?? remote)!.kind
+  const label = kind === 'source' ? t('材料预览') : t('卡片预览')
+  return {
+    shared: shared ?? local ?? remote,
+    local,
+    remote,
+    compareSides,
+    defaultOpen: !hasTextConflict && !hasDeleteEdit,
+    label,
+  }
+})
+
+const isActiveGroupPreviewOpen = computed({
+  get() {
+    const group = activeGroup.value
+    const preview = activeGroupPreview.value
+    if (!group || !preview) return false
+    return Object.hasOwn(groupPreviewOpen, group.key)
+      ? Boolean(groupPreviewOpen[group.key])
+      : preview.defaultOpen
+  },
+  set(value: boolean) {
+    const group = activeGroup.value
+    if (!group) return
+    groupPreviewOpen[group.key] = value
+  },
+})
+
+function setFieldMode(itemId: string, mode: 'diff' | 'preview') {
+  fieldModes[itemId] = mode
+}
+
 function buildSideView(
   item: SyncConflictItem,
   choice: 'local' | 'remote',
   value: unknown,
   updatedAt: string | undefined,
+  sidePreview: SyncConflictRecordPreview | undefined,
 ): SideViewModel {
   const shortId = shortDeviceId(item.remoteDeviceId)
   const title =
@@ -167,17 +241,19 @@ function buildSideView(
     isTextFieldConflict(item) && typeof item.base === 'string' && typeof value === 'string'
       ? computeWordDiff(item.base, value)
       : null
-  const markdownHtml =
-    !diff && isMarkdownFieldConflict(item) && typeof value === 'string'
-      ? renderSafeMarkdown(value)
-      : null
+  const rawText = isMarkdownFieldConflict(item) && typeof value === 'string' ? value : null
+  const previewSource = sidePreview ?? item.contextPreview
+  const inlineMedia =
+    previewSource && previewSource.kind !== 'source' ? previewSource.inlineMedia : undefined
+  const recordPreview =
+    !schedule && !tags && !diff && rawText === null && !missing && sidePreview ? sidePreview : null
   const recordFields =
-    !schedule && !tags && !diff && !markdownHtml
+    !schedule && !tags && !diff && rawText === null && !recordPreview
       ? summarizeRecordFields(value, props.deckNames)
       : null
 
   let scalar: string | null = null
-  if (!schedule && !tags && !diff && !markdownHtml && !recordFields) {
+  if (!schedule && !tags && !diff && rawText === null && !recordPreview && !recordFields) {
     if (value === undefined) scalar = t('此字段不存在')
     else if (value === null) scalar = t('此记录已删除')
     else if (item.fields.includes('deckId') && typeof value === 'string') {
@@ -199,7 +275,9 @@ function buildSideView(
     schedule,
     tags,
     diff,
-    markdownHtml,
+    rawText,
+    inlineMedia,
+    recordPreview,
     recordFields,
     scalar,
   }
@@ -219,15 +297,36 @@ const activeFieldViews = computed<FieldViewModel[]>(() => {
             '另一台设备删除了这条记录。选择保留将继续保留记录与历史；选择删除则会退役该记录，评分历史仍保留在退役记录中。',
           )
       : ''
-    const localSide = buildSideView(item, 'local', item.local, item.localUpdatedAt)
-    const remoteSide = buildSideView(item, 'remote', item.remote, item.remoteUpdatedAt)
+    const localSide = buildSideView(
+      item,
+      'local',
+      item.local,
+      item.localUpdatedAt,
+      item.localPreview,
+    )
+    const remoteSide = buildSideView(
+      item,
+      'remote',
+      item.remote,
+      item.remoteUpdatedAt,
+      item.remotePreview,
+    )
+    const hasDiff = Boolean(localSide.diff || remoteSide.diff)
+    const canRenderPreview = Boolean(
+      isMarkdownFieldConflict(item) && (localSide.rawText !== null || remoteSide.rawText !== null),
+    )
+    const defaultMode: 'diff' | 'preview' = hasDiff ? 'diff' : 'preview'
+    const mode = fieldModes[item.id] ?? defaultMode
     return {
       item,
       fieldTitle: item.fields.map(fieldLabel).join('、') || t('整个记录'),
       isSchedule: isScheduleConflict(item),
       isDeleteEdit,
       deleteEditNote,
-      hasDiff: Boolean(localSide.diff || remoteSide.diff),
+      hasDiff,
+      canRenderPreview,
+      format: item.format ?? 'markdown',
+      mode,
       sides: [localSide, remoteSide],
       technicalJson: formatTechnicalJson({
         base: item.base,
@@ -283,6 +382,8 @@ watch(
     selectedKey.value = null
     batchApplying.value = false
     loggedStructuralIds.clear()
+    for (const key of Object.keys(fieldModes)) delete fieldModes[key]
+    for (const key of Object.keys(groupPreviewOpen)) delete groupPreviewOpen[key]
   },
 )
 
@@ -489,6 +590,66 @@ async function applyUpdates() {
             {{ t('为每处不同选择保留哪一边，全部选完后即可合入。') }}
           </p>
 
+          <UiCollapsible
+            v-if="activeGroupPreview"
+            v-model:open="isActiveGroupPreviewOpen"
+            :unmount-on-hide="false"
+            class="sync-context-preview"
+          >
+            <template #default="{ open: previewOpen }">
+              <UiButton
+                variant="ghost"
+                type="button"
+                class="sync-context-preview-trigger"
+                :aria-expanded="previewOpen"
+              >
+                <Eye :size="15" aria-hidden="true" />
+                <span>{{ activeGroupPreview.label }}</span>
+                <ChevronDown
+                  :size="15"
+                  class="sync-context-preview-chevron"
+                  :class="{ 'sync-chevron-open': previewOpen }"
+                  aria-hidden="true"
+                />
+              </UiButton>
+            </template>
+            <template #content>
+              <div
+                v-if="
+                  activeGroupPreview.compareSides &&
+                  activeGroupPreview.local &&
+                  activeGroupPreview.remote
+                "
+                class="sync-preview-compare"
+              >
+                <div class="sync-preview-compare-col">
+                  <span class="sync-preview-compare-heading">{{ t('这台设备') }}</span>
+                  <SyncConflictCardPreview
+                    :preview="activeGroupPreview.local"
+                    :media="media"
+                    :get-media="getMedia"
+                    compact
+                  />
+                </div>
+                <div class="sync-preview-compare-col">
+                  <span class="sync-preview-compare-heading">{{ t('另一台设备') }}</span>
+                  <SyncConflictCardPreview
+                    :preview="activeGroupPreview.remote"
+                    :media="media"
+                    :get-media="getMedia"
+                    compact
+                  />
+                </div>
+              </div>
+              <SyncConflictCardPreview
+                v-else-if="activeGroupPreview.shared"
+                :preview="activeGroupPreview.shared"
+                :media="media"
+                :get-media="getMedia"
+              />
+            </template>
+          </UiCollapsible>
+
           <div class="sync-field-list">
             <article
               v-for="field in activeFieldViews"
@@ -497,9 +658,38 @@ async function applyUpdates() {
             >
               <div class="sync-field-header">
                 <h4 class="sync-field-title">{{ field.fieldTitle }}</h4>
-                <UiStatus v-if="field.item.choice" tone="success">
-                  {{ field.item.choice === 'local' ? t('已选：这台设备') : t('已选：另一台设备') }}
-                </UiStatus>
+                <div class="sync-field-header-tools">
+                  <div
+                    v-if="field.hasDiff && field.canRenderPreview"
+                    class="sync-view-toggle"
+                    role="group"
+                    :aria-label="t('预览方式')"
+                  >
+                    <button
+                      type="button"
+                      class="sync-view-toggle-btn"
+                      :class="{ 'is-active': field.mode === 'diff' }"
+                      :aria-pressed="field.mode === 'diff'"
+                      @click="setFieldMode(field.item.id, 'diff')"
+                    >
+                      {{ t('差异对比') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="sync-view-toggle-btn"
+                      :class="{ 'is-active': field.mode === 'preview' }"
+                      :aria-pressed="field.mode === 'preview'"
+                      @click="setFieldMode(field.item.id, 'preview')"
+                    >
+                      {{ t('渲染预览') }}
+                    </button>
+                  </div>
+                  <UiStatus v-if="field.item.choice" tone="success">
+                    {{
+                      field.item.choice === 'local' ? t('已选：这台设备') : t('已选：另一台设备')
+                    }}
+                  </UiStatus>
+                </div>
               </div>
 
               <UiNotice v-if="field.isSchedule" tone="info">
@@ -510,7 +700,7 @@ async function applyUpdates() {
                 {{ field.deleteEditNote }}
               </UiNotice>
 
-              <p v-if="field.hasDiff" class="sync-diff-legend">
+              <p v-if="field.hasDiff && field.mode === 'diff'" class="sync-diff-legend">
                 {{ t('相对原始版本：绿色为新增，红色为删除。') }}
               </p>
 
@@ -595,7 +785,7 @@ async function applyUpdates() {
                       <span v-if="!side.tags.length" class="sync-empty-val">{{ t('空值') }}</span>
                     </div>
 
-                    <div v-else-if="side.diff" class="sync-conflict-text">
+                    <div v-else-if="side.diff && field.mode === 'diff'" class="sync-conflict-text">
                       <template v-for="(seg, idx) in side.diff" :key="idx">
                         <ins v-if="seg.type === 'add'" class="sync-diff-add">{{ seg.text }}</ins>
                         <del v-else-if="seg.type === 'del'" class="sync-diff-del">{{
@@ -605,11 +795,23 @@ async function applyUpdates() {
                       </template>
                     </div>
 
-                    <!-- eslint-disable-next-line vue/no-v-html -->
-                    <div
-                      v-else-if="side.markdownHtml"
-                      class="sync-conflict-markdown"
-                      v-html="side.markdownHtml"
+                    <div v-else-if="side.rawText !== null" class="sync-conflict-markdown">
+                      <CardContent
+                        v-if="side.rawText.trim()"
+                        :text="side.rawText"
+                        :format="field.format"
+                        :inline-media="side.inlineMedia"
+                        :get-media="getMedia"
+                      />
+                      <span v-else class="sync-empty-val">{{ t('空值') }}</span>
+                    </div>
+
+                    <SyncConflictCardPreview
+                      v-else-if="side.recordPreview"
+                      :preview="side.recordPreview"
+                      :media="media"
+                      :get-media="getMedia"
+                      compact
                     />
 
                     <dl v-else-if="side.recordFields" class="sync-record-summary">
@@ -617,9 +819,19 @@ async function applyUpdates() {
                         v-for="row in side.recordFields"
                         :key="row.label"
                         class="sync-record-row"
+                        :class="{ 'sync-record-row--block': row.markdown }"
                       >
                         <dt class="sync-record-label">{{ row.label }}</dt>
-                        <dd class="sync-record-val">{{ row.value }}</dd>
+                        <dd class="sync-record-val">
+                          <div v-if="row.markdown" class="sync-conflict-markdown">
+                            <CardContent
+                              :text="row.value"
+                              format="markdown"
+                              :get-media="getMedia"
+                            />
+                          </div>
+                          <template v-else>{{ row.value }}</template>
+                        </dd>
                       </div>
                     </dl>
 
@@ -820,6 +1032,78 @@ async function applyUpdates() {
   justify-content: space-between;
   gap: 0.5rem;
 }
+.sync-field-header-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.sync-view-toggle {
+  display: inline-flex;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--app-panel-mid);
+}
+.sync-view-toggle-btn {
+  padding: 0.2rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.sync-view-toggle-btn:hover {
+  color: var(--ui-text);
+}
+.sync-view-toggle-btn.is-active {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  box-shadow: var(--shadow-card);
+}
+.sync-context-preview {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+}
+.sync-context-preview-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  padding: 0.15rem 0.25rem;
+  font-size: var(--font-size-meta);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text);
+}
+.sync-context-preview-chevron {
+  margin-left: auto;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.sync-preview-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.sync-preview-compare-col {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.sync-preview-compare-heading {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ui-text-muted);
+}
 .sync-field-title,
 .sync-conflict-subheading {
   margin: 0;
@@ -901,6 +1185,9 @@ async function applyUpdates() {
 }
 .sync-radio-body {
   min-width: 0;
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior: contain;
   font-size: var(--font-size-control);
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -966,6 +1253,11 @@ async function applyUpdates() {
 .sync-schedule-exact {
   color: var(--ui-text-muted);
   font-size: var(--font-size-caption);
+}
+.sync-record-row--block {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
 }
 .sync-record-val {
   margin: 0;
@@ -1105,7 +1397,8 @@ async function applyUpdates() {
     padding-right: 0;
     padding-bottom: 0.75rem;
   }
-  .sync-radio-grid {
+  .sync-radio-grid,
+  .sync-preview-compare {
     grid-template-columns: minmax(0, 1fr);
   }
 }

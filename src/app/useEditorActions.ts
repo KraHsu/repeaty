@@ -65,6 +65,9 @@ export function useEditorActions({
   const editingNote = computed(() =>
     library.value.notes.find((note) => note.id === editingId.value),
   )
+  const editingDeck = computed(() =>
+    library.value.decks.find((deck) => deck.id === editingId.value),
+  )
   const confirmation = ref<{
     title: string
     message: DisplayMessage
@@ -205,10 +208,18 @@ export function useEditorActions({
       ),
       action: async () => {
         await workspace.deleteDeck(deck.id)
-        selectedDeck.value = ''
+        if (selectedDeck.value === deck.id) selectedDeck.value = ''
       },
     }
     modal.value = 'confirm'
+  }
+  async function reorderDecks(ids: string[]) {
+    if (
+      ids.length === library.value.decks.length &&
+      ids.every((id, index) => id === library.value.decks[index]?.id)
+    )
+      return true
+    return run(() => workspace.reorderDecks(ids), '卡组顺序已更新')
   }
   function confirmDeleteNotes(ids: string[]) {
     notice.value = null
@@ -300,6 +311,7 @@ export function useEditorActions({
     deckForm,
     retentionPercent,
     editingNote,
+    editingDeck,
     confirmation,
     editDeck,
     editCard,
@@ -310,6 +322,7 @@ export function useEditorActions({
     createFromExcerpt,
     addReviewCard,
     confirmDeleteDeck,
+    reorderDecks,
     confirmDeleteNotes,
     confirmResetCards,
     confirmAction,

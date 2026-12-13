@@ -316,19 +316,185 @@ fn valid_change(change: &Value) -> bool {
             || !change["after"].is_null()
                 && change["position"].as_u64().is_some_and(|n| n <= 1_600_000))
 }
+fn is_pristine_starter_db(tx: &Transaction<'_>) -> Result<bool> {
+    let deck_count: i64 = tx.query_row("SELECT COUNT(*) FROM decks", [], |r| r.get(0))?;
+    if deck_count != 1 {
+        return Ok(false);
+    }
+    for table in [
+        "reviews",
+        "practices",
+        "attempts",
+        "sources",
+        "savedSearches",
+        "materialFolders",
+        "materialCollections",
+        "sourceConnections",
+        "sourceCandidates",
+        "materialReceipts",
+        "automationReceipts",
+        "fsrsModels",
+        "retired_notes",
+        "retired_cards",
+        "retired_records",
+        "retired_media",
+        "retired_documents",
+    ] {
+        if db_util::table_exists(tx, table)? {
+            let count: i64 =
+                tx.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
+            if count != 0 {
+                return Ok(false);
+            }
+        }
+    }
+    let (deck_id, deck_raw): (String, String) =
+        tx.query_row("SELECT id,data FROM decks LIMIT 1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    let deck: Value = serde_json::from_str(&deck_raw)?;
+    let name = deck["name"].as_str().unwrap_or("");
+    if !matches!(
+        name,
+        "从这里开始：FSRS 与 Repeaty" | "Start here: FSRS & Repeaty"
+    ) {
+        return Ok(false);
+    }
+    if deck["color"].as_str() != Some("sage")
+        || deck["newLimit"].as_i64() != Some(30)
+        || deck["reviewLimit"].as_i64() != Some(200)
+        || deck["burySiblings"].as_bool() != Some(true)
+        || deck["leechThreshold"].as_i64() != Some(8)
+        || deck.get("studyPriority").is_some_and(|v| !v.is_null())
+    {
+        return Ok(false);
+    }
+    let note_count: i64 = tx.query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))?;
+    if note_count != 24 {
+        return Ok(false);
+    }
+    let invalid_notes: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM notes WHERE json_extract(data,'$.deckId')!=?1 \
+         OR json_extract(data,'$.createdAt')!=json_extract(data,'$.updatedAt') \
+         OR json_extract(data,'$.tags[0]')!='starter' \
+         OR json_extract(data,'$.studyPriority') IS NOT NULL \
+         OR json_extract(data,'$.excerpt') IS NOT NULL",
+        [&deck_id],
+        |r| r.get(0),
+    )?;
+    if invalid_notes != 0 {
+        return Ok(false);
+    }
+    let card_count: i64 = tx.query_row("SELECT COUNT(*) FROM cards", [], |r| r.get(0))?;
+    if card_count == 0 {
+        return Ok(false);
+    }
+    let touched_cards: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM cards WHERE COALESCE(json_extract(data,'$.schedule.reps'),0)!=0 \
+         OR COALESCE(json_extract(data,'$.schedule.lapses'),0)!=0 \
+         OR COALESCE(json_extract(data,'$.schedule.state'),0)!=0 \
+         OR COALESCE(json_extract(data,'$.suspended'),0)!=0 \
+         OR COALESCE(json_extract(data,'$.leech'),0)!=0",
+        [],
+        |r| r.get(0),
+    )?;
+    if touched_cards != 0 {
+        return Ok(false);
+    }
+    let foreign_media: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM media WHERE COALESCE(json_extract(data,'$.name'),'') NOT IN ('recall-curves.png','ascending-tones.wav')",
+        [],
+        |r| r.get(0),
+    )?;
+    if foreign_media != 0 {
+        return Ok(false);
+    }
+    let custom_settings: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM studySettings WHERE \
+         COALESCE(json_extract(data,'$.dayStartHour'),0)!=0 \
+         OR COALESCE(json_extract(data,'$.maxIntervalDays'),36500)!=36500 \
+         OR COALESCE(json_extract(data,'$.enableShortTerm'),1)!=1 \
+         OR COALESCE(json_extract(data,'$.cardsPerReading'),3)!=3 \
+         OR COALESCE(json_extract(data,'$.readingsPerCycle'),1)!=1 \
+         OR COALESCE(json_extract(data,'$.priorityMode'),'legacy')!='legacy' \
+         OR COALESCE(json_extract(data,'$.defaultPriority'),5)!=5 \
+         OR COALESCE(json_extract(data,'$.priorityRatio'),5)!=5 \
+         OR COALESCE(json_extract(data,'$.readingMode'),'legacy')!='legacy' \
+         OR COALESCE(json_extract(data,'$.readingInitialDays'),1)!=1 \
+         OR COALESCE(json_extract(data,'$.readingMaxDays'),365)!=365 \
+         OR COALESCE(json_extract(data,'$.newCardWindowDays'),7)!=7 \
+         OR json_extract(data,'$.activeFsrsModelId') IS NOT NULL \
+         OR json_extract(data,'$.statisticsSince') IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(custom_settings == 0)
+}
+
+fn clear_pristine_starter_in_tx(tx: &Transaction<'_>) -> Result<(Vec<String>, Vec<String>)> {
+    let doc_paths = if db_util::table_exists(tx, "documents")? {
+        let mut stmt = tx.prepare("SELECT path FROM documents")?;
+        stmt.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    let asset_paths = if db_util::table_exists(tx, "assets")? {
+        let mut stmt = tx.prepare("SELECT path FROM assets")?;
+        stmt.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    for table in [
+        "cards",
+        "notes",
+        "decks",
+        "media",
+        "assets",
+        "documents",
+        "studySettings",
+        "studyActivity",
+        "studyEvents",
+        "checkpoints",
+        "history",
+        "operation_history",
+    ] {
+        if db_util::table_exists(tx, table)? {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        }
+    }
+    tx.execute("UPDATE workspace SET revision=revision+1 WHERE id=1", [])?;
+    Ok((doc_paths, asset_paths))
+}
+
 pub fn start(db: &mut Connection, group: &str, device: &str) -> Result<Value> {
+    start_with_options(db, group, device, false).map(|(status, _, _)| status)
+}
+
+fn start_with_options(
+    db: &mut Connection,
+    group: &str,
+    device: &str,
+    clear_pristine_starter: bool,
+) -> Result<(Value, Vec<String>, Vec<String>)> {
     if uuid::Uuid::parse_str(group).is_err() || !valid_device(device) {
         return Err(Error::invalid());
     }
     let current = status(db)?;
     if let Some(existing) = current["groupId"].as_str() {
         return if existing == group {
-            Ok(current)
+            Ok((current, Vec::new(), Vec::new()))
         } else {
             Err(fail("sync-already-grouped"))
         };
     }
     let tx = db.transaction()?;
+    let (doc_paths, asset_paths) = if clear_pristine_starter && is_pristine_starter_db(&tx)? {
+        clear_pristine_starter_in_tx(&tx)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let state = snapshot(&tx)?;
     tx.execute("INSERT INTO sync_state VALUES(1,?1,'{}')", [group])?;
     let mut changes = Vec::new();
@@ -343,7 +509,7 @@ pub fn start(db: &mut Connection, group: &str, device: &str) -> Result<Value> {
     append_chunked(&tx, device, changes)?;
     tx.pragma_update(None, "user_version", 18)?;
     tx.commit()?;
-    status(db)
+    Ok((status(db)?, doc_paths, asset_paths))
 }
 fn append_chunked(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()> {
     let mut chunk = Vec::new();
@@ -681,14 +847,36 @@ impl crate::library::Library {
                 crate::sync_objects::sweep_sync_staging(&self.anchor)?;
                 status(&self.db.connection)
             }
-            "start" => start(
-                &mut self.db.connection,
-                payload["groupId"].as_str().ok_or_else(Error::invalid)?,
-                self.db
-                    .sync_device
-                    .as_deref()
-                    .ok_or(fail("sync-device-required"))?,
-            ),
+            "start" => {
+                let clear_starter = payload["clearPristineStarter"].as_bool().unwrap_or(false);
+                let (result, doc_paths, asset_paths) = start_with_options(
+                    &mut self.db.connection,
+                    payload["groupId"].as_str().ok_or_else(Error::invalid)?,
+                    self.db
+                        .sync_device
+                        .as_deref()
+                        .ok_or(fail("sync-device-required"))?,
+                    clear_starter,
+                )?;
+                for path in doc_paths {
+                    if path.starts_with("notes/")
+                        && !path.contains("..")
+                        && !path.contains('\\')
+                    {
+                        let _ = self.anchor.remove_file(&path);
+                    }
+                }
+                for name in asset_paths {
+                    if !name.is_empty()
+                        && !name.contains('/')
+                        && !name.contains('\\')
+                        && !name.contains("..")
+                    {
+                        let _ = self.anchor.remove_file(format!(".repeaty/media/{name}"));
+                    }
+                }
+                Ok(result)
+            }
             "journal/status" => {
                 let mut value = status(&self.db.connection)?;
                 value["receivedClock"] = json!(received_clock(&self.db.connection)?);
@@ -1169,5 +1357,198 @@ mod tests {
                 "expected apply to reject {bad_values}"
             );
         }
+    }
+
+    #[test]
+    fn start_with_clear_pristine_starter_wipes_untouched_starter_without_baseline_or_retired_rows()
+    {
+        let (_dir, mut lib) = library();
+        let deck_id = uuid::Uuid::new_v4().to_string();
+        let ts = "2026-12-11T08:00:00.000Z";
+        let mut patches = vec![Patch {
+            store: "decks".into(),
+            id: deck_id.clone(),
+            position: Some(0),
+            position_only: false,
+            value: Some(json!({
+                "id": deck_id,
+                "name": "从这里开始：FSRS 与 Repeaty",
+                "description": "starter",
+                "color": "sage",
+                "newLimit": 30,
+                "reviewLimit": 200,
+                "burySiblings": true,
+                "leechThreshold": 8,
+                "desiredRetention": 0.9,
+                "createdAt": ts
+            })),
+        }];
+        for i in 0..24 {
+            let note_id = uuid::Uuid::new_v4().to_string();
+            let card_id = uuid::Uuid::new_v4().to_string();
+            patches.push(Patch {
+                store: "notes".into(),
+                id: note_id.clone(),
+                position: Some(i),
+                position_only: false,
+                value: Some(json!({
+                    "id": note_id,
+                    "deckId": deck_id,
+                    "type": "basic",
+                    "format": "markdown",
+                    "front": format!("Q{i}"),
+                    "back": format!("A{i}"),
+                    "tags": ["starter", "fsrs"],
+                    "frontMedia": [],
+                    "backMedia": [],
+                    "createdAt": ts,
+                    "updatedAt": ts
+                })),
+            });
+            patches.push(Patch {
+                store: "cards".into(),
+                id: card_id.clone(),
+                position: Some(i),
+                position_only: false,
+                value: Some(json!({
+                    "id": card_id,
+                    "noteId": note_id,
+                    "variant": "forward",
+                    "suspended": false,
+                    "leech": false,
+                    "createdAt": ts,
+                    "updatedAt": ts,
+                    "schedule": {"due": ts, "stability": 0, "difficulty": 0, "elapsed_days": 0, "scheduled_days": 0, "learning_steps": 0, "reps": 0, "lapses": 0, "state": 0}
+                })),
+            });
+        }
+        lib.db
+            .commit(Commit {
+                expected_revision: 0,
+                patches,
+                reason: None,
+                operation_history: None,
+                retired: None,
+            })
+            .unwrap();
+
+        let group = uuid::Uuid::new_v4().to_string();
+        lib.sync_request(
+            "start",
+            json!({ "groupId": group, "clearPristineStarter": true }),
+        )
+        .unwrap();
+
+        let events = list(&lib.db.connection, &Clock::new(), 128).unwrap();
+        assert!(
+            events.as_array().unwrap().is_empty(),
+            "cleared pristine starter must emit zero baseline events"
+        );
+        let deck_count: i64 = lib
+            .db
+            .connection
+            .query_row("SELECT COUNT(*) FROM decks", [], |r| r.get(0))
+            .unwrap();
+        let retired_count: i64 = lib
+            .db
+            .connection
+            .query_row("SELECT COUNT(*) FROM retired_notes", [], |r| r.get(0))
+            .unwrap();
+        let revision: i64 = lib
+            .db
+            .connection
+            .query_row("SELECT revision FROM workspace WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(deck_count, 0);
+        assert_eq!(retired_count, 0);
+        assert_eq!(revision, 2);
+    }
+
+    #[test]
+    fn start_with_clear_pristine_starter_preserves_edited_or_reviewed_libraries() {
+        let (_dir, mut lib) = library();
+        let deck_id = uuid::Uuid::new_v4().to_string();
+        let note_id = uuid::Uuid::new_v4().to_string();
+        let card_id = uuid::Uuid::new_v4().to_string();
+        let ts = "2026-12-11T08:00:00.000Z";
+        lib.db
+            .commit(Commit {
+                expected_revision: 0,
+                patches: vec![
+                    Patch {
+                        store: "decks".into(),
+                        id: deck_id.clone(),
+                        position: Some(0),
+                        position_only: false,
+                        value: Some(json!({
+                            "id": deck_id,
+                            "name": "我的卡组",
+                            "description": "",
+                            "color": "sage",
+                            "newLimit": 20,
+                            "reviewLimit": 200,
+                            "burySiblings": true,
+                            "leechThreshold": 8,
+                            "desiredRetention": 0.9,
+                            "createdAt": ts
+                        })),
+                    },
+                    Patch {
+                        store: "notes".into(),
+                        id: note_id.clone(),
+                        position: Some(0),
+                        position_only: false,
+                        value: Some(json!({
+                            "id": note_id,
+                            "deckId": deck_id,
+                            "type": "basic",
+                            "format": "markdown",
+                            "front": "自定义题目",
+                            "back": "自定义答案",
+                            "tags": [],
+                            "frontMedia": [],
+                            "backMedia": [],
+                            "createdAt": ts,
+                            "updatedAt": ts
+                        })),
+                    },
+                    Patch {
+                        store: "cards".into(),
+                        id: card_id.clone(),
+                        position: Some(0),
+                        position_only: false,
+                        value: Some(json!({
+                            "id": card_id,
+                            "noteId": note_id,
+                            "variant": "forward",
+                            "suspended": false,
+                            "leech": false,
+                            "createdAt": ts,
+                            "updatedAt": ts,
+                            "schedule": {"due": ts, "stability": 0, "difficulty": 0, "elapsed_days": 0, "scheduled_days": 0, "learning_steps": 0, "reps": 0, "lapses": 0, "state": 0}
+                        })),
+                    },
+                ],
+                reason: None,
+                operation_history: None,
+                retired: None,
+            })
+            .unwrap();
+
+        let group = uuid::Uuid::new_v4().to_string();
+        lib.sync_request(
+            "start",
+            json!({ "groupId": group, "clearPristineStarter": true }),
+        )
+        .unwrap();
+
+        let deck_count: i64 = lib
+            .db
+            .connection
+            .query_row("SELECT COUNT(*) FROM decks", [], |r| r.get(0))
+            .unwrap();
+        let events = list(&lib.db.connection, &Clock::new(), 128).unwrap();
+        assert_eq!(deck_count, 1);
+        assert_eq!(events.as_array().unwrap().len(), 1);
     }
 }

@@ -10,3 +10,6 @@ export function useApplication() {
   if (!application) throw new Error('Repeaty application context is missing')
   return application
 }
+export function useOptionalApplication() {
+  return inject(key, undefined)
+}

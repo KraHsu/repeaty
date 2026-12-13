@@ -2,7 +2,8 @@ import { computed, shallowRef } from 'vue'
 import { z } from 'zod'
 import { t } from '../i18n'
 import { readSetting, writeSetting } from '../settings-store'
-import type { Library } from '../core/model'
+import { renderCard, type Card, type Library, type Note } from '../core/model'
+import type { InlineMedia } from '../core/inline-media'
 import type { RetiredNote } from '../core/retirement'
 import {
   planSync,
@@ -27,6 +28,7 @@ import {
   isValidRelayUrl,
   type SyncAction,
   type SyncConflictItem,
+  type SyncConflictRecordPreview,
   type SyncDeviceInfo,
   type SyncPreviewSummary,
   type SyncUiController,
@@ -55,6 +57,7 @@ export interface DeviceSyncOptions {
     options: { retired: RetiredNote[]; sync: SyncCommit },
   ): Promise<void>
   afterApply?(): Promise<void>
+  afterJoin?(): Promise<void>
 }
 export interface DeviceSyncController extends SyncUiController {
   refresh(): Promise<void>
@@ -564,6 +567,16 @@ export function createSyncController(
         ? (recordTimestamp(remoteValue) ?? recordTimestamp(causeChange?.after))
         : undefined
       const remoteDeviceId = !isStructure ? causeEvent?.deviceId : undefined
+      const previewCtx = !isStructure
+        ? buildConflictPreviews(
+            entry,
+            localValue,
+            remoteValue,
+            preview?.source,
+            plan.proposedSnapshot,
+            causeChange?.after,
+          )
+        : undefined
       return {
         id: entry.id,
         store: entry.store,
@@ -576,6 +589,10 @@ export function createSyncController(
         local: localValue,
         remote: remoteValue,
         choice: entry.choice ?? null,
+        ...(previewCtx?.format ? { format: previewCtx.format } : {}),
+        ...(previewCtx?.contextPreview ? { contextPreview: previewCtx.contextPreview } : {}),
+        ...(previewCtx?.localPreview ? { localPreview: previewCtx.localPreview } : {}),
+        ...(previewCtx?.remotePreview ? { remotePreview: previewCtx.remotePreview } : {}),
         ...(remoteDeviceId ? { remoteDeviceId } : {}),
         ...(localUpdatedAt ? { localUpdatedAt } : {}),
         ...(remoteUpdatedAt ? { remoteUpdatedAt } : {}),
@@ -649,6 +666,168 @@ export function createSyncController(
       .replace(/\s+/g, ' ')
       .trim()
     return text.length > 80 ? `${text.slice(0, 80)}…` : text || entry.recordId.slice(0, 12)
+  }
+  function asRecordObject(value: unknown): Record<string, unknown> | undefined {
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined
+  }
+  function buildRecordPreview(
+    store: string,
+    recordId: string,
+    primary: SyncSnapshot | undefined,
+    fallback: SyncSnapshot | undefined,
+    override?: unknown,
+  ): SyncConflictRecordPreview | undefined {
+    const lookup = (targetStore: string, id: string): Record<string, unknown> | undefined =>
+      asRecordObject(
+        (primary && syncRow(primary, targetStore, id)?.value) ??
+          (fallback && syncRow(fallback, targetStore, id)?.value),
+      )
+    const deckName = (deckId: unknown): string | undefined => {
+      if (typeof deckId !== 'string' || !deckId) return undefined
+      const deck = lookup('decks', deckId)
+      return typeof deck?.name === 'string' && deck.name.trim() ? deck.name : undefined
+    }
+    const stringList = (value: unknown): string[] | undefined =>
+      Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string')
+        : undefined
+    const toNotePreview = (
+      noteObj: Record<string, unknown> | undefined,
+      kind: 'card' | 'note',
+      cardObj?: Record<string, unknown>,
+    ): SyncConflictRecordPreview | undefined => {
+      if (!noteObj) return undefined
+      if (typeof noteObj.front !== 'string' && typeof noteObj.back !== 'string') return undefined
+      const format: 'plain' | 'markdown' = noteObj.format === 'plain' ? 'plain' : 'markdown'
+      const rawType = noteObj.type
+      const type: 'basic' | 'reversed' | 'cloze' | 'plugin' =
+        rawType === 'reversed' || rawType === 'cloze' || rawType === 'plugin' ? rawType : 'basic'
+      let front = typeof noteObj.front === 'string' ? noteObj.front : ''
+      let back = typeof noteObj.back === 'string' ? noteObj.back : ''
+      let frontMedia = stringList(noteObj.frontMedia)
+      let backMedia = stringList(noteObj.backMedia)
+      const variant = typeof cardObj?.variant === 'string' ? cardObj.variant : undefined
+      if (kind === 'card' && cardObj && variant) {
+        try {
+          const rendered = renderCard(cardObj as unknown as Card, {
+            ...(noteObj as unknown as Note),
+            front,
+            back,
+            type,
+            format,
+            tags: stringList(noteObj.tags) ?? [],
+            frontMedia: frontMedia ?? [],
+            backMedia: backMedia ?? [],
+          })
+          front = rendered.front
+          back = rendered.back
+          frontMedia = rendered.frontMedia
+          backMedia = rendered.backMedia
+        } catch {
+          // Keep raw note fields when a partial/legacy record cannot be rendered via renderCard.
+        }
+      }
+      return {
+        kind,
+        front,
+        back,
+        format,
+        type,
+        ...(variant ? { variant } : {}),
+        ...(deckName(noteObj.deckId) ? { deckName: deckName(noteObj.deckId) } : {}),
+        ...(stringList(noteObj.tags)?.length ? { tags: stringList(noteObj.tags) } : {}),
+        ...(frontMedia?.length ? { frontMedia } : {}),
+        ...(backMedia?.length ? { backMedia } : {}),
+        ...(Array.isArray(noteObj.inlineMedia) && noteObj.inlineMedia.length
+          ? { inlineMedia: noteObj.inlineMedia as InlineMedia }
+          : {}),
+      }
+    }
+
+    if (store === 'cards' || store === 'retired:cards') {
+      const cardObj =
+        override !== undefined
+          ? asRecordObject(override)
+          : (lookup(store, recordId) ??
+            lookup('cards', recordId) ??
+            lookup('retired:cards', recordId))
+      const noteId = typeof cardObj?.noteId === 'string' ? cardObj.noteId : ''
+      const noteObj = noteId
+        ? (lookup('notes', noteId) ?? lookup('retired:notes', noteId))
+        : undefined
+      return toNotePreview(noteObj, 'card', cardObj)
+    }
+    if (store === 'notes' || store === 'retired:notes') {
+      const noteObj =
+        override !== undefined
+          ? asRecordObject(override)
+          : (lookup(store, recordId) ??
+            lookup('notes', recordId) ??
+            lookup('retired:notes', recordId))
+      return toNotePreview(noteObj, 'note')
+    }
+    if (store === 'sources') {
+      const sourceObj =
+        override !== undefined ? asRecordObject(override) : lookup('sources', recordId)
+      if (!sourceObj) return undefined
+      const title = typeof sourceObj.title === 'string' ? sourceObj.title : ''
+      const content = typeof sourceObj.content === 'string' ? sourceObj.content : ''
+      if (!title && !content) return undefined
+      return {
+        kind: 'source',
+        title,
+        content,
+        format: sourceObj.format === 'plain' ? 'plain' : 'markdown',
+      }
+    }
+    return undefined
+  }
+  function buildConflictPreviews(
+    entry: SyncConflict,
+    localValue: unknown,
+    remoteValue: unknown,
+    localSnap: SyncSnapshot | undefined,
+    proposedSnap: SyncSnapshot,
+    causeAfter: unknown,
+  ): {
+    format?: 'plain' | 'markdown'
+    contextPreview?: SyncConflictRecordPreview
+    localPreview?: SyncConflictRecordPreview
+    remotePreview?: SyncConflictRecordPreview
+  } {
+    const contextPreview = buildRecordPreview(entry.store, entry.recordId, proposedSnap, localSnap)
+    const isWholeRecord = !entry.path
+    let localOverride: unknown
+    let remoteOverride: unknown
+    if (isWholeRecord) {
+      localOverride = localValue
+      remoteOverride = remoteValue
+    } else if (
+      entry.store === 'notes' ||
+      entry.store === 'retired:notes' ||
+      entry.store === 'sources'
+    ) {
+      const localBase = asRecordObject(
+        localSnap ? syncRow(localSnap, entry.store, entry.recordId)?.value : undefined,
+      )
+      const remoteBase =
+        asRecordObject(causeAfter) ??
+        asRecordObject(syncRow(proposedSnap, entry.store, entry.recordId)?.value)
+      if (localBase) localOverride = { ...localBase, [entry.path]: localValue }
+      if (remoteBase) remoteOverride = { ...remoteBase, [entry.path]: remoteValue }
+    }
+    const localPreview =
+      localOverride !== undefined
+        ? buildRecordPreview(entry.store, entry.recordId, localSnap, proposedSnap, localOverride)
+        : undefined
+    const remotePreview =
+      remoteOverride !== undefined
+        ? buildRecordPreview(entry.store, entry.recordId, proposedSnap, localSnap, remoteOverride)
+        : undefined
+    const format = contextPreview?.format ?? localPreview?.format ?? remotePreview?.format
+    return { format, contextPreview, localPreview, remotePreview }
   }
   async function buildPreview(call: SyncRequest) {
     preview = undefined
@@ -1252,7 +1431,13 @@ export function createSyncController(
         }
         if (!invitation || typeof invitation !== 'object' || Array.isArray(invitation))
           throw new Error('sync-invalid-invitation')
-        await call('join', { invitation })
+        await call('join', {
+          invitation,
+          ...(action.clearPristineStarter ? { clearPristineStarter: true } : {}),
+        })
+        if (action.clearPristineStarter) {
+          await options.afterJoin?.()
+        }
         stagedToken = ''
         update({ message: '已加入同步组。现在可以立即同步。' })
         break

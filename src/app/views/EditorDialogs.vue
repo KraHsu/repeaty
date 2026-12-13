@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { ChevronDown, ChevronUp } from '@lucide/vue'
+import { ChevronDown, ChevronUp, Trash2 } from '@lucide/vue'
 import { UiInput, UiTextarea, UiCheckbox, UiButton, UiCollapsible } from '../../components/ui'
 import URadioGroup from '@nuxt/ui/components/RadioGroup.vue'
 import { t } from '../../i18n'
@@ -25,9 +25,11 @@ const {
   deckForm,
   retentionPercent,
   editingNote,
+  editingDeck,
   confirmation,
   saveDeck,
   saveCard,
+  confirmDeleteDeck,
   confirmAction,
   importNotes,
   importAnki,
@@ -190,6 +192,16 @@ const deckRulesSummary = computed(() =>
         </template>
       </UiCollapsible>
       <div class="form-actions">
+        <UiButton
+          v-if="editingDeck && confirmDeleteDeck"
+          variant="danger"
+          type="button"
+          class="deck-delete-action"
+          :disabled="busy"
+          @click="confirmDeleteDeck(editingDeck)"
+        >
+          <Trash2 :size="15" aria-hidden="true" />{{ t('删除卡组') }}
+        </UiButton>
         <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
           {{ t('取消') }}</UiButton
         ><UiButton variant="primary" type="submit" :disabled="busy">
@@ -297,5 +309,8 @@ const deckRulesSummary = computed(() =>
   gap: 0.75rem;
   padding-top: 0.625rem;
   border-top: 1px solid var(--ui-border-muted);
+}
+.deck-delete-action {
+  margin-right: auto;
 }
 </style>

@@ -310,6 +310,12 @@ impl Sessions {
         active.library.guard(token)?;
         Ok(active.library.anchor.try_clone()?)
     }
+    /// Return the active workspace directory path only after validating the active session token.
+    pub fn active_path(&self, token: &str) -> Result<PathBuf> {
+        let active = self.active.as_ref().ok_or(Error("workspace-not-open"))?;
+        active.library.guard(token)?;
+        Ok(active.library.path().to_path_buf())
+    }
     pub fn write(&mut self, token: &str, request: Value) -> Result<Value> {
         let active = self.active.as_mut().ok_or(Error("workspace-not-open"))?;
         active.library.guard(token)?;

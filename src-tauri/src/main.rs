@@ -467,6 +467,7 @@ fn main() {
             workspaces::workspace_restore,
             workspaces::workspace_read,
             workspaces::workspace_write,
+            workspaces::workspace_open_folder,
             workspaces::workspace_watch,
             workspaces::workspace_unwatch,
             workspace_backups::workspace_backups,

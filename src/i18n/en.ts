@@ -1726,4 +1726,40 @@ export const en = {
   '允许后，插件可以向此网站发送请求，并使用为此网站保存的设备凭据。授权仅在当前学习库、本次插件启用期间有效。':
     'The plugin can send requests to this website and use device credentials saved for it. Access lasts only for this library and this plugin activation.',
   允许连接: 'Allow connection',
+  卡片预览: 'Card preview',
+  材料预览: 'Material preview',
+  预览方式: 'Preview mode',
+  渲染预览: 'Rendered preview',
+  管理卡组: 'Manage decks',
+  完成: 'Done',
+  调整卡组顺序: 'Reorder decks',
+  卡组顺序已更新: 'Deck order updated',
+  更多卡组操作: 'More deck actions',
+  '更多卡组操作 {p0}': 'More deck actions {p0}',
+  '上移 {p0}': 'Move up {p0}',
+  '下移 {p0}': 'Move down {p0}',
+  '删除卡组 {p0}': 'Delete deck {p0}',
+  '拖拽卡组或使用上下按钮调整顺序，修改会自动保存并支持撤销。':
+    'Drag decks or use the up/down buttons to reorder. Changes save automatically and support undo.',
+  '加入前清空本机未修改的默认入门卡组（推荐）':
+    'Clear untouched local starter deck before joining (recommended)',
+  '检测到当前学习库仅含未学习的默认入门卡组。清空后再加入，可避免与已有设备的入门卡组重复。':
+    'This library only contains the unmodified starter deck. Clearing it before joining avoids duplicating the starter deck across devices.',
+  '管理当前学习库文件夹、查看数据概览，或在需要时检查外部文件修改。':
+    'Manage your library folder, view library stats, or inspect external file edits when needed.',
+  在文件管理器中打开: 'Open in file manager',
+  学习库概览: 'Library overview',
+  未开启: 'Not enabled',
+  需要处理冲突: 'Conflicts to resolve',
+  有待合入更新: 'Updates to apply',
+  管理完整备份与空间释放: 'Manage full backups & storage',
+  当前: 'Current',
+  外部文件检查: 'External file checks',
+  '使用外部编辑器直接修改目录中的 Markdown 文件时，改动会自动列在这里，确认后才会用于学习。':
+    'Edits made to Markdown files in this folder with an external editor appear here and take effect only after you accept them.',
+  收起文件列表: 'Hide file list',
+  '浏览全部文件 ({count})': 'Browse all files ({count})',
+  搜索标题或文件路径: 'Search title or file path',
+  '选择左侧文件，预览内容或对比磁盘上的修改。':
+    'Choose a file on the left to preview its content or compare external edits.',
 } as const
