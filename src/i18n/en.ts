@@ -596,8 +596,6 @@ export const en = {
   '本地学习库保存在此设备。更换设备或卸载前，请先导出备份。':
     'Your local library stays on this device. Export a backup before switching devices or uninstalling.',
 
-  '登录账户已变更，请刷新页面后重试。':
-    'The signed-in account has changed. Reload this page before continuing.',
   登录: 'Sign in',
   用户名: 'Username',
   密码: 'Password',

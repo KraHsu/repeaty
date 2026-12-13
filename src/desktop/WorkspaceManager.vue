@@ -24,7 +24,7 @@ import { z } from 'zod'
 import AppModal from '../components/AppModal.vue'
 import AppPage from '../components/AppPage.vue'
 import WorkspaceRecovery from './WorkspaceRecovery.vue'
-import { noteLifecycle, retiredSummarySchema, type RetiredNote } from './retirement'
+import { noteLifecycle, retiredSummarySchema, type RetiredNote } from '../core/retirement'
 import {
   readWorkspaceMarkdown,
   registerWorkspaceNote,
