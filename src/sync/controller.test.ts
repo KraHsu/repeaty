@@ -966,3 +966,37 @@ it('skips objects already complete on relay during push and skips objects/finish
   expect(initIds).toEqual(['media-2'])
   expect(finishLocalIds).toEqual([])
 })
+
+it('drains in-flight activeTask and refreshTask before deactivate resolves in dispose()', async () => {
+  const test = harness()
+  const original = test.request.getMockImplementation()!
+  const order: string[] = []
+  let finishInflight!: () => void
+  test.request.mockImplementation((method, payload) => {
+    order.push(method)
+    if (method === 'status') {
+      return new Promise((resolve) => {
+        finishInflight = () => {
+          order.push('status:done')
+          resolve({
+            transport: test.transport,
+            journal: { groupId: group, clock: {}, pending: 0, receivedClock: {} },
+          })
+        }
+      })
+    }
+    return original(method, payload)
+  })
+
+  const active = test.controller.run({ type: 'refresh' })
+  const disposing = test.controller.dispose()
+  await Promise.resolve()
+  await Promise.resolve()
+  // Cancel has been sent, but deactivate MUST wait for the in-flight status task to settle.
+  expect(order).toContain('cancel')
+  expect(order).not.toContain('deactivate')
+
+  finishInflight()
+  await Promise.all([active, disposing])
+  expect(order.indexOf('status:done')).toBeLessThan(order.indexOf('deactivate'))
+})

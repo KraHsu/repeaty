@@ -8,8 +8,10 @@ import {
   SYNC_EVENT_SPLIT_TARGET_BYTES,
   SYNC_LIST_BATCH_MAX_BYTES,
   buildLocalEvent,
+  parseObjectMeta,
   selectSyncEventsBatch,
   splitBaselineChanges,
+  validateObjectContent,
 } from './sync-journal'
 import {
   CHUNK_SIZE,
@@ -775,5 +777,87 @@ describe('browser E2EE device sync end-to-end', () => {
 
     await sync.dispose()
     await repo.close()
+  })
+
+  it('aligns ObjectMeta size limits and text/* UTF-8 validation with desktop workspace-store', () => {
+    const hash = 'a'.repeat(64)
+    expect(
+      parseObjectMeta({
+        kind: 'document',
+        id: hash,
+        mime: 'text/markdown',
+        hash,
+        size: 2 * 1024 * 1024,
+      }).size,
+    ).toBe(2 * 1024 * 1024)
+    expect(() =>
+      parseObjectMeta({
+        kind: 'document',
+        id: hash,
+        mime: 'text/markdown',
+        hash,
+        size: 2 * 1024 * 1024 + 1,
+      }),
+    ).toThrow('sync-invalid-object')
+
+    expect(() =>
+      parseObjectMeta({
+        kind: 'media',
+        id: 'x'.repeat(151),
+        mime: 'image/png',
+        hash,
+        size: 16,
+      }),
+    ).toThrow('sync-invalid-object')
+    expect(() =>
+      parseObjectMeta({
+        kind: 'media',
+        id: 'txt-too-big',
+        mime: 'text/plain',
+        hash,
+        size: 1024 * 1024 + 1,
+      }),
+    ).toThrow('sync-invalid-object')
+    expect(() =>
+      parseObjectMeta({
+        kind: 'media',
+        id: 'img-too-big',
+        mime: 'image/png',
+        hash,
+        size: 10 * 1024 * 1024 + 1,
+      }),
+    ).toThrow('sync-invalid-object')
+    expect(
+      parseObjectMeta({
+        kind: 'media',
+        id: 'pdf-ok',
+        mime: 'application/pdf',
+        hash,
+        size: 64 * 1024 * 1024,
+      }).size,
+    ).toBe(64 * 1024 * 1024)
+
+    const textMeta = parseObjectMeta({
+      kind: 'media',
+      id: 'txt-ok',
+      mime: 'text/plain',
+      hash,
+      size: 3,
+    })
+    expect(() => validateObjectContent(textMeta, new Uint8Array([0x61, 0x62, 0x63]))).not.toThrow()
+    expect(() => validateObjectContent(textMeta, new Uint8Array([0xff, 0xfe, 0xfd]))).toThrow(
+      'sync-invalid-object',
+    )
+    expect(() => validateObjectContent(textMeta, new Uint8Array([0x61]))).toThrow(
+      'sync-hash-mismatch',
+    )
+    const binMeta = parseObjectMeta({
+      kind: 'media',
+      id: 'bin-ok',
+      mime: 'application/octet-stream',
+      hash,
+      size: 3,
+    })
+    expect(() => validateObjectContent(binMeta, new Uint8Array([0xff, 0xfe, 0xfd]))).not.toThrow()
   })
 })

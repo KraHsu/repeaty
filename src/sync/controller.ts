@@ -108,7 +108,7 @@ const inviteSchema = z.object({
 const snapshotSchema = z.object({ snapshot: z.unknown(), status: journalSchema, revision: count })
 const objectSchema = z.object({
   kind: z.enum(['media', 'document']),
-  id: z.string().min(1).max(512),
+  id: z.string().min(1).max(150),
   mime: z.string().max(256),
   hash: z.string().regex(/^[a-f0-9]{64}$/),
   size: count,
@@ -941,9 +941,11 @@ export function createSyncController(
       preview = undefined
       choices = Object.create(null)
       data.value = emptySyncUiState()
+      const inflight = [activeTask, refreshTask].filter(Boolean) as Promise<void>[]
       closing = options
         .request('cancel', {})
         .catch(() => {})
+        .then(() => Promise.allSettled(inflight))
         .then(() => options.request('deactivate', {}).catch(() => {}))
         .then(() => {})
       return closing

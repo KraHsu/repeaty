@@ -83,6 +83,16 @@ export function validateRelayUrl(raw: string): string {
   if (!trimmed || trimmed.length > MAX_RELAY_URL_LEN) {
     throw new Error('sync-invalid-relay-url')
   }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    throw new Error('sync-invalid-relay-url')
+  }
+  if (trimmed.includes('?') || trimmed.includes('#') || /[\u0000-\u001f\u007f\s]/.test(trimmed)) {
+    throw new Error('sync-invalid-relay-url')
+  }
+  const authority = trimmed.slice(trimmed.indexOf('://') + 3).split('/')[0] ?? ''
+  if (!authority || authority.includes('@')) {
+    throw new Error('sync-invalid-relay-url')
+  }
   let parsed: URL
   try {
     parsed = new URL(trimmed)
@@ -93,6 +103,9 @@ export function validateRelayUrl(raw: string): string {
     throw new Error('sync-invalid-relay-url')
   }
   const host = parsed.hostname.toLowerCase()
+  if (!host) {
+    throw new Error('sync-invalid-relay-url')
+  }
   const loopback =
     host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) {
@@ -361,11 +374,38 @@ export class BrowserRelayClient {
         throw new Error('sync-message-limit')
       }
 
-      let raw: string
+      let bytes: Uint8Array
       try {
-        const buffer = await response.arrayBuffer()
-        if (buffer.byteLength > limit) throw new Error('sync-message-limit')
-        raw = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+        if (response.body && typeof response.body.getReader === 'function') {
+          const reader = response.body.getReader()
+          const chunks: Uint8Array[] = []
+          let total = 0
+          try {
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
+              if (!value) continue
+              total += value.byteLength
+              if (total > limit) {
+                await reader.cancel().catch(() => {})
+                throw new Error('sync-message-limit')
+              }
+              chunks.push(value)
+            }
+          } finally {
+            reader.releaseLock()
+          }
+          bytes = new Uint8Array(total)
+          let offset = 0
+          for (const chunk of chunks) {
+            bytes.set(chunk, offset)
+            offset += chunk.byteLength
+          }
+        } else {
+          const buffer = await response.arrayBuffer()
+          if (buffer.byteLength > limit) throw new Error('sync-message-limit')
+          bytes = new Uint8Array(buffer)
+        }
       } catch (issue) {
         if (issue instanceof Error && issue.message === 'sync-message-limit') throw issue
         if (externalSignal?.aborted) throw new Error('sync-cancelled')
@@ -374,6 +414,7 @@ export class BrowserRelayClient {
       }
 
       try {
+        const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
         return JSON.parse(raw) as T
       } catch {
         throw new Error('sync-invalid-message')

@@ -107,6 +107,25 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
     if trimmed.is_empty() || trimmed.len() > MAX_RELAY_URL_LEN {
         return Err("sync-invalid-relay-url".into());
     }
+    let Some(sep) = trimmed.find("://") else {
+        return Err("sync-invalid-relay-url".into());
+    };
+    let scheme_prefix = &trimmed[..sep];
+    if !scheme_prefix.eq_ignore_ascii_case("https") && !scheme_prefix.eq_ignore_ascii_case("http") {
+        return Err("sync-invalid-relay-url".into());
+    }
+    if trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed
+            .chars()
+            .any(|c| c.is_whitespace() || (c as u32) < 0x20 || c == '\x7f')
+    {
+        return Err("sync-invalid-relay-url".into());
+    }
+    let authority = trimmed[sep + 3..].split('/').next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("sync-invalid-relay-url".into());
+    }
     let parsed = Url::parse(trimmed).map_err(|_| "sync-invalid-relay-url")?;
     if !parsed.username().is_empty()
         || parsed.password().is_some()
@@ -118,8 +137,8 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
     let host = parsed.host().ok_or("sync-invalid-relay-url")?;
     let is_loopback = match host {
         Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
-        Host::Ipv4(ip) => ip.is_loopback(),
-        Host::Ipv6(ip) => ip.is_loopback(),
+        Host::Ipv4(ip) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Host::Ipv6(ip) => ip == std::net::Ipv6Addr::LOCALHOST,
     };
     match parsed.scheme() {
         "https" => {}
@@ -132,11 +151,7 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
 
 pub(super) fn validate_access_token(token: &str) -> Result<String> {
     let trimmed = token.trim();
-    if trimmed.len() > MAX_TOKEN_LEN
-        || trimmed
-            .bytes()
-            .any(|b| b < 0x21 || b == 0x7f || b == b'\r' || b == b'\n')
-    {
+    if trimmed.len() > MAX_TOKEN_LEN || trimmed.bytes().any(|b| b < 0x21 || b >= 0x7f) {
         return Err("sync-invalid-token".into());
     }
     Ok(trimmed.to_owned())

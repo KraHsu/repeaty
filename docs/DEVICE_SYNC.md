@@ -13,7 +13,8 @@
   - 中继组认证令牌：`auth_token = hex(SHA-256("repeaty-relay-auth/v1\0" || group_key || "\0" || group_id))`
   - 端到端加密密钥：`enc_key = SHA-256("repeaty-relay-enc/v1\0" || group_key || "\0" || group_id)`（绝不发送给中继）
   - 不透明对象键：`object_key = hex(SHA-256("repeaty-relay-obj/v1\0" || enc_key || "\0" || kind || "\0" || id || "\0" || hash))`
-- **认证加密与 AAD 绑定（AES-256-GCM，96-bit 随机 Nonce）**：
+- **认证加密与 AAD 绑定（AES-256-GCM，确定性 SIV 风格 96-bit Nonce）**：
+  - 事件与对象元数据按 RFC 8785（JCS）规范序列化为标准 JSON 后再加密；每次加密使用域分离确定性 Nonce `SHA-256("repeaty-sync-nonce/v1\0" || enc_key || "\0" || aad || "\0" || SHA-256(plaintext))[0..12]`，确保相同内容重试时产生完全一致的密文（避免假性分叉/equivocation 误报），不同明文在相同 AAD 下不会复用 Nonce。
   - 事件密文 AAD：`repeaty-sync-event/v1\0{groupId}\0{deviceId}\0{sequence}`；解密后同时校验明文中的 `groupId`、`deviceId` 与 `sequence` 与外层信封一致，防止跨组、跨设备或重放替换。
   - 对象元数据 AAD：`repeaty-sync-obj-meta/v1\0{groupId}\0{objectKey}`；加密对象 `{ kind, id, mime, hash, size }`。
   - 对象分块 AAD：`repeaty-sync-obj-chunk/v1\0{groupId}\0{objectKey}\0{offset}`；每个 256 KiB 分块独立加密，客户端上传前与下载后均校验明文 SHA-256。
@@ -82,7 +83,7 @@
 
 完整备份保留库内日志；恢复出的新工作目录具有新的库身份，生成新的本机事件写入者，避免与原库重用事件序号。
 
-单次预览最多处理 10 万条事务、10 万项记录变更和 64 MiB 事件内容；超出限制会明确停止预览并保留已接收日志。附件独立分块传输，沿用现有图片/音频和文档大小上限。
+单次预览最多处理 10 万条事务、10 万项记录变更和 64 MiB 事件内容；超出限制会明确停止预览并保留已接收日志。本地基线与提交事件按 4 MiB 明文目标分片、单条事件上限 10 MiB 明文、`journal/list` 批次上限 8 MiB 明文、中继 `pull` 单次响应密文预算 12 MiB（至少返回 1 条事件，客户端遇 `sync-message-limit` 自动减半重试）。附件独立分块传输，沿用现有图片/音频和文档大小上限。
 
 ## 自建官方公网中继（Docker）
 

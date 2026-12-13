@@ -32,6 +32,9 @@ pub type Result<T> = std::result::Result<T, String>;
 
 pub const CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_EVENT_BATCH: usize = 256;
+const MAX_DOCUMENT_OBJECT_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_TEXT_MEDIA_BYTES: u64 = 1024 * 1024;
+const MAX_MEDIA_OBJECT_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ERRORS: usize = 8;
 
@@ -132,22 +135,64 @@ fn decode_group_key(encoded: &str) -> Result<[u8; 32]> {
         .map_err(|_| "sync-invalid-invitation".into())
 }
 
+fn is_allowed_media_mime(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png"
+            | "image/jpeg"
+            | "image/webp"
+            | "image/gif"
+            | "text/markdown"
+            | "text/plain"
+            | "text/html"
+            | "application/pdf"
+            | "application/epub+zip"
+            | "application/json"
+            | "application/octet-stream"
+            | "audio/mpeg"
+            | "audio/ogg"
+            | "audio/mp4"
+            | "audio/webm"
+            | "audio/flac"
+            | "audio/aac"
+            | "audio/wav"
+            | "audio/x-wav"
+    )
+}
+
 impl ObjectMeta {
     fn validate(&self) -> Result<()> {
-        if !hash_valid(&self.hash)
-            || self.id.is_empty()
-            || self.id.len() > 512
-            || self.mime.is_empty()
-            || self.mime.len() > 256
-            || self.size > MAX_OBJECT_BYTES
-        {
+        if !hash_valid(&self.hash) || self.id.is_empty() || self.id.encode_utf16().count() > 150 {
             return Err("sync-invalid-object".into());
         }
-        match self.kind.as_str() {
-            "document" if self.mime == "text/markdown" && self.id == self.hash => Ok(()),
-            "media" if self.size > 0 => Ok(()),
-            _ => Err("sync-invalid-object".into()),
+        let limit = match self.kind.as_str() {
+            "document" if self.mime == "text/markdown" && self.id == self.hash => {
+                MAX_DOCUMENT_OBJECT_BYTES
+            }
+            "media" => {
+                if self.size == 0 || !is_allowed_media_mime(&self.mime) {
+                    return Err("sync-invalid-object".into());
+                }
+                if matches!(
+                    self.mime.as_str(),
+                    "application/pdf"
+                        | "application/epub+zip"
+                        | "text/html"
+                        | "application/octet-stream"
+                ) {
+                    MAX_OBJECT_BYTES
+                } else if self.mime.starts_with("text/") {
+                    MAX_TEXT_MEDIA_BYTES
+                } else {
+                    MAX_MEDIA_OBJECT_BYTES
+                }
+            }
+            _ => return Err("sync-invalid-object".into()),
+        };
+        if self.size > limit {
+            return Err("sync-invalid-object".into());
         }
+        Ok(())
     }
 }
 

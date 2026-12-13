@@ -428,12 +428,18 @@ fn relay_url_and_token_validation_enforces_https_and_rejects_unsafe_inputs() {
         "http://relay.example.com",
         "http://192.168.1.10:8080",
         "http://10.0.0.1:8080",
+        "http://127.0.0.2:8080",
         "ftp://127.0.0.1:8080",
         "ws://localhost:8080",
         "https://user:pass@relay.example.com",
         "https://user@relay.example.com",
+        "https://:@relay.example.com",
+        "https:relay.example.com",
         "https://relay.example.com?token=1",
+        "https://relay.example.com?",
         "https://relay.example.com#section",
+        "https://relay.example.com#",
+        "https://relay.example.com/with space",
         &format!("https://relay.example.com/{}", "a".repeat(2048)),
     ] {
         assert_eq!(
@@ -459,6 +465,92 @@ fn relay_url_and_token_validation_enforces_https_and_rejects_unsafe_inputs() {
     assert_eq!(
         relay::validate_access_token(&"x".repeat(513)).unwrap_err(),
         "sync-invalid-token"
+    );
+    assert_eq!(
+        relay::validate_access_token("tok\u{00e9}").unwrap_err(),
+        "sync-invalid-token"
+    );
+    assert_eq!(
+        relay::validate_access_token("tok中文").unwrap_err(),
+        "sync-invalid-token"
+    );
+
+    // ObjectMeta validation parity with workspace-store & browser sync-journal
+    let hash = "a".repeat(64);
+    assert!(
+        parse_object_meta(&json!({
+            "kind": "document",
+            "id": hash,
+            "mime": "text/markdown",
+            "hash": hash,
+            "size": 2 * 1024 * 1024
+        }))
+        .is_ok()
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "document",
+            "id": hash,
+            "mime": "text/markdown",
+            "hash": hash,
+            "size": 2 * 1024 * 1024 + 1
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "a".repeat(151),
+            "mime": "image/png",
+            "hash": hash,
+            "size": 16
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "txt",
+            "mime": "text/plain",
+            "hash": hash,
+            "size": 1024 * 1024 + 1
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "img",
+            "mime": "image/png",
+            "hash": hash,
+            "size": 10 * 1024 * 1024 + 1
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "bad-mime",
+            "mime": "application/x-executable",
+            "hash": hash,
+            "size": 16
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "pdf",
+            "mime": "application/pdf",
+            "hash": hash,
+            "size": 64 * 1024 * 1024
+        }))
+        .is_ok()
     );
 }
 

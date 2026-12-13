@@ -238,34 +238,6 @@ async function importAesKey(encKey: Uint8Array, usages: KeyUsage[]): Promise<Cry
   }
 }
 
-export async function encryptBytes(
-  encKey: Uint8Array,
-  aad: Uint8Array,
-  plaintext: Uint8Array,
-): Promise<{ nonce: string; ciphertext: string }> {
-  const key = await importAesKey(encKey, ['encrypt'])
-  const nonce = new Uint8Array(new ArrayBuffer(NONCE_LEN))
-  crypto.getRandomValues(nonce)
-  try {
-    const sealed = await crypto.subtle.encrypt(
-      {
-        name: 'AES-GCM',
-        iv: nonce,
-        additionalData: toArrayBufferView(aad),
-        tagLength: 128,
-      },
-      key,
-      toArrayBufferView(plaintext),
-    )
-    return {
-      nonce: encodeBase64(nonce),
-      ciphertext: encodeBase64(new Uint8Array(sealed)),
-    }
-  } catch {
-    throw new Error('sync-crypto-error')
-  }
-}
-
 export async function decryptBytes(
   encKey: Uint8Array,
   aad: Uint8Array,
