@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { UiButton } from '../components/ui'
-import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
-import { Copy, Minus, Repeat2, Square, X } from '@lucide/vue'
+import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { Copy, Minus, Square, X } from '@lucide/vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEventListener } from '@vueuse/core'
 import { t } from '../i18n'
 import { useOptionalShellBridge } from '../app/createApplication'
+import { useOptionalApplication } from '../app/context'
+import {
+  applyWindowChrome,
+  detectWindowPlatform,
+  usesNativeWindowControls,
+} from '../app/window-platform'
+import { useOptionalNotifications } from '../notifications'
 import { createWindowControls } from './window-controls'
 import { windowCloseFailed } from './window-close-guard'
 import { createSnapRegionController, nativeSnapDriver, snapRegion } from './snap-layout'
 import { displayFilesystemPath } from './display-path'
-import { recentWorkspace, workspaceStatus } from './workspaces'
+import { chooseWorkspace, recentWorkspace, workspaceStatus } from './workspaces'
 import { automaticBackupReport } from './workspace-backups'
+import { connectDesktopMenu, createDesktopMenuActions } from './desktop-menu'
 
 function workspaceFolderName(rawPath: string): string {
   const path = displayFilesystemPath(rawPath)
@@ -19,9 +27,15 @@ function workspaceFolderName(rawPath: string): string {
 }
 
 const shellBridge = useOptionalShellBridge()
-const activeWorkspaceName = computed(() =>
-  workspaceStatus.value?.active ? workspaceFolderName(workspaceStatus.value.active.path) : '',
-)
+const application = useOptionalApplication()
+const notifications = useOptionalNotifications()
+/**
+ * The window frame and the app toolbar share one row. macOS keeps its real traffic lights
+ * (native decorations with an overlay title bar); Windows and Linux draw these controls.
+ */
+const platform = detectWindowPlatform()
+const nativeControls = usesNativeWindowControls(platform)
+const releaseChrome = applyWindowChrome(document.documentElement, platform)
 
 watch(
   [workspaceStatus, automaticBackupReport],
@@ -68,9 +82,10 @@ let active = false,
   frame: number | undefined,
   forceGeometry = false
 let geometryObserver: ResizeObserver | undefined
+let stopMenu: (() => void) | undefined
 const nativeStops: (() => void | Promise<void>)[] = []
 function requestGeometry(force = false) {
-  if (!active) return
+  if (!active || nativeControls) return
   forceGeometry ||= force
   if (frame !== undefined) return
   frame = requestAnimationFrame(() => {
@@ -139,6 +154,27 @@ onMounted(() => {
     subtree: true,
   })
   void controls.start()
+  if (application) {
+    // Native menu items (macOS) run the same commands as the toolbar and shortcuts.
+    stopMenu = connectDesktopMenu(
+      appWindow,
+      createDesktopMenuActions({
+        input: application.input,
+        modal: application.modal,
+        navigate: (tab) => application.navigate(tab),
+        editDeck: () => application.editDeck(),
+        openLibrary: () => chooseWorkspace('open'),
+        onError: (issue) =>
+          notifications?.notify(
+            issue instanceof Error ? issue : String(issue),
+            'error',
+            'workspace',
+          ),
+      }),
+    )
+  }
+  // macOS owns zoom, fullscreen and window tiling; the Windows Snap bridge stays off there.
+  if (nativeControls) return
   geometryObserver = new ResizeObserver(() => requestGeometry())
   const button = maximizeElement()
   if (button) geometryObserver.observe(button)
@@ -151,24 +187,39 @@ onMounted(() => {
 onUnmounted(() => {
   shellBridge?.updateDesktopShell(null)
   observer?.disconnect()
+  stopMenu?.()
   stopGeometry()
   controls.dispose()
+  releaseChrome()
 })
 </script>
 
 <template>
   <Teleport :to="modalHost ?? 'body'" :disabled="!modalHost">
-    <div class="desktop-titlebar" :class="{ 'is-unfocused': !focused }">
-      <div class="desktop-titlebar-drag" data-tauri-drag-region>
-        <Repeat2 :size="16" :stroke-width="2" aria-hidden="true" />
-        <span class="desktop-titlebar-name">{{
-          activeWorkspaceName ? `Repeaty — ${activeWorkspaceName}` : 'Repeaty'
-        }}</span>
-        <span v-if="failed || windowCloseFailed" class="desktop-titlebar-error" role="alert">
-          {{ t('窗口操作失败，请重试。') }}
-        </span>
-      </div>
-      <div class="desktop-window-controls" role="group" :aria-label="t('窗口控制')">
+    <!--
+      A transparent strip over the unified toolbar row. Outside dialogs it only carries the
+      window buttons; the toolbar and sidebar below are the drag handles. Inside a dialog's
+      top layer the strip itself becomes the drag handle above the dimmed toolbar.
+    -->
+    <div
+      class="desktop-titlebar"
+      :class="{
+        'is-unfocused': !focused,
+        'is-modal': !!modalHost,
+        'has-native-controls': nativeControls,
+      }"
+      :data-window-platform="platform"
+    >
+      <div class="desktop-titlebar-drag" data-tauri-drag-region></div>
+      <span v-if="failed || windowCloseFailed" class="desktop-titlebar-error" role="alert">
+        {{ t('窗口操作失败，请重试。') }}
+      </span>
+      <div
+        v-if="!nativeControls"
+        class="desktop-window-controls"
+        role="group"
+        :aria-label="t('窗口控制')"
+      >
         <UiButton
           variant="ghost"
           type="button"
@@ -218,49 +269,41 @@ onUnmounted(() => {
   width: 100vw;
   right: auto;
   z-index: 50;
-  height: var(--desktop-titlebar-height, 36px);
+  height: var(--desktop-titlebar-height, 48px);
   display: flex;
   align-items: stretch;
-  background: var(--app-rail-vibrancy);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
   color: var(--ui-text);
-  border-bottom: 1px solid var(--ui-border-muted);
+  pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
 }
 .desktop-titlebar-drag {
-  display: flex;
-  align-items: center;
   flex: 1;
   min-width: 0;
-  gap: 8px;
-  padding: 0 14px;
   cursor: default;
 }
-.desktop-titlebar-drag > * {
-  pointer-events: none;
-}
-.desktop-titlebar-name {
-  font-size: var(--font-size-meta);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 0.1px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
+/* Only inside a dialog does the strip itself receive pointer input. */
+.desktop-titlebar.is-modal .desktop-titlebar-drag {
+  pointer-events: auto;
 }
 .desktop-titlebar-error {
-  margin-left: 12px;
+  align-self: center;
+  margin-right: 8px;
+  max-width: 40vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--ui-bg);
+  box-shadow: 0 0 0 1px var(--ui-border-muted);
   color: var(--ui-error);
   font-size: var(--font-size-meta);
 }
 .desktop-window-controls {
   display: flex;
   flex-shrink: 0;
+  pointer-events: auto;
 }
 .desktop-window-button {
   min-height: 0;

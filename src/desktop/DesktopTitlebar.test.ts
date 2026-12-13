@@ -9,7 +9,12 @@ const mocks = vi.hoisted(() => ({
   workspaceStatus: undefined as unknown,
   automaticBackupReport: undefined as unknown,
   recentWorkspace: vi.fn(async () => {}),
+  chooseWorkspace: vi.fn(async () => {}),
+  application: undefined as unknown,
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
 }))
+
+vi.mock('../app/context', () => ({ useOptionalApplication: () => mocks.application }))
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
@@ -18,7 +23,12 @@ vi.mock('@tauri-apps/api/window', () => ({
     onResized: vi.fn(async () => () => {}),
     onFocusChanged: vi.fn(async () => () => {}),
     onScaleChanged: vi.fn(async () => () => {}),
-    listen: vi.fn(async () => () => {}),
+    listen: vi.fn(async (event: string, handler: (event: { payload: unknown }) => void) => {
+      mocks.listeners.set(event, handler)
+      return () => {
+        if (mocks.listeners.get(event) === handler) mocks.listeners.delete(event)
+      }
+    }),
     minimize: vi.fn(async () => {}),
     toggleMaximize: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
@@ -46,6 +56,7 @@ vi.mock('./workspaces', async () => {
       return mocks.workspaceStatus
     },
     recentWorkspace: mocks.recentWorkspace,
+    chooseWorkspace: mocks.chooseWorkspace,
   }
 })
 
@@ -78,11 +89,14 @@ afterEach(() => {
   ;(mocks.workspaceStatus as ReturnType<typeof shallowRef>).value = undefined
   ;(mocks.automaticBackupReport as ReturnType<typeof shallowRef>).value = undefined
   mocks.recentWorkspace.mockClear()
+  mocks.chooseWorkspace.mockClear()
+  mocks.application = undefined
+  mocks.listeners.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
-it('shows Repeaty — {libraryName} when a workspace is open and bridges desktop workspace & backup error state', async () => {
+it('draws its own window buttons off macOS and bridges desktop workspace & backup error state', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -109,7 +123,11 @@ it('shows Repeaty — {libraryName} when a workspace is open and bridges desktop
   })
 
   await nextTick()
-  expect(host.querySelector('.desktop-titlebar-name')?.textContent).toBe('Repeaty')
+  // happy-dom reports Linux: Repeaty draws the window buttons over the unified toolbar row.
+  expect(document.documentElement.dataset.windowControls).toBe('custom')
+  expect(host.querySelectorAll('.desktop-window-controls button')).toHaveLength(3)
+  expect(host.querySelector('.desktop-titlebar [data-tauri-drag-region]')).not.toBeNull()
+  expect(snapshots.at(-1)?.workspace).toBeNull()
 
   ;(mocks.workspaceStatus as ReturnType<typeof shallowRef>).value = {
     epoch: '00000000-0000-4000-8000-000000000001',
@@ -133,7 +151,6 @@ it('shows Repeaty — {libraryName} when a workspace is open and bridges desktop
   }
   await nextTick()
 
-  expect(host.querySelector('.desktop-titlebar-name')?.textContent).toBe('Repeaty — StudyNotes')
   const latest = snapshots.at(-1)!
   expect(latest.workspace).toEqual({
     id: '00000000-0000-4000-8000-000000000010',
@@ -173,4 +190,88 @@ it('renders an Open Library page button in DesktopSettings workspace section ins
   expect(btn).toBeDefined()
   btn.click()
   expect(openWorkspace).toHaveBeenCalledOnce()
+})
+
+it('leaves macOS window buttons to the system traffic lights', async () => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15',
+    platform: 'MacIntel',
+  })
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(DesktopTitlebar) })
+  app.mount(host)
+  await nextTick()
+  expect(document.documentElement.dataset.windowControls).toBe('native')
+  expect(document.documentElement.dataset.windowPlatform).toBe('macos')
+  expect(host.querySelector('.desktop-window-controls')).toBeNull()
+  expect(host.querySelector('.desktop-titlebar')?.classList).toContain('has-native-controls')
+  // The Windows Snap geometry bridge never starts on macOS.
+  expect(mocks.listeners.has('window-snap-invalidated')).toBe(false)
+  app.unmount()
+  host.remove()
+  expect(document.documentElement.dataset.windowControls).toBeUndefined()
+})
+
+it('routes native menu commands through the application command table', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  const run = vi.fn(async (_id: string) => true)
+  const navigate = vi.fn()
+  const editDeck = vi.fn()
+  const modal = ref<string | null>(null)
+  mocks.application = { input: { run }, modal, navigate, editDeck }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(DesktopTitlebar) })
+  app.mount(host)
+  await vi.waitFor(() => expect(mocks.listeners.has('desktop-menu-command')).toBe(true))
+  const send = (payload: unknown) => mocks.listeners.get('desktop-menu-command')!({ payload })
+
+  send({ command: 'new-card' })
+  send({ command: 'toggle-sidebar' })
+  send({ command: 'toggle-logs' })
+  send({ command: 'start-review' })
+  send({ command: 'shortcuts' })
+  expect(run.mock.calls.map(([id]) => id)).toEqual([
+    'app.add',
+    'app.sidebar',
+    'app.logs',
+    'app.review',
+    'app.shortcuts',
+  ])
+  send({ command: 'settings' })
+  send({ command: 'new-deck' })
+  send({ command: 'open-library' })
+  expect(navigate).toHaveBeenCalledExactlyOnceWith('settings')
+  expect(editDeck).toHaveBeenCalledOnce()
+  expect(mocks.chooseWorkspace).toHaveBeenCalledExactlyOnceWith('open')
+
+  // A dialog owns the window: direct actions wait, unknown payloads are ignored.
+  modal.value = 'card'
+  send({ command: 'settings' })
+  send({ command: 'open-library' })
+  send({ command: 'quit' })
+  send('settings')
+  expect(navigate).toHaveBeenCalledOnce()
+  expect(mocks.chooseWorkspace).toHaveBeenCalledOnce()
+
+  app.unmount()
+  host.remove()
+  expect(mocks.listeners.has('desktop-menu-command')).toBe(false)
 })

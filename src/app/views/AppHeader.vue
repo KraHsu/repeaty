@@ -4,10 +4,12 @@ import UPopover from '@nuxt/ui/components/Popover.vue'
 import { AlertTriangle, ChevronDown, ChevronRight, Redo2, Terminal, Undo2 } from '@lucide/vue'
 import { UiButton, UiStatus } from '../../components/ui'
 import { t } from '../../i18n'
+import { desktopEdition } from '../../edition'
 import { DraftWorkbench } from '@repeaty-platform'
 import { useOptionalLogs } from '../../logs'
 import { useApplication } from '../context'
 import type { AttentionItem } from '../createApplication'
+import { coreNavigationLabel } from '../navigation-items'
 
 const props = withDefaults(defineProps<{ mobileShell?: boolean }>(), {
   mobileShell: false,
@@ -26,8 +28,25 @@ const {
   redoLastAction,
   attention,
   openSyncSettings,
+  tab,
+  activePluginPage,
 } = useApplication()
 const logs = useOptionalLogs()
+
+/**
+ * The desktop toolbar is the window's drag handle. Controls inside it still receive clicks;
+ * Tauri only starts a drag from non-interactive descendants.
+ */
+const dragRegion = desktopEdition ? 'deep' : undefined
+const pageTitle = computed(() => {
+  const current = tab?.value
+  if (current === 'plugin-page') {
+    const title = activePluginPage?.value?.contribution.title
+    return title ? t(title) : ''
+  }
+  const label = current ? coreNavigationLabel(current) : undefined
+  return label ? t(label) : ''
+})
 
 const attentionOpen = shallowRef(false)
 const attentionSummary = computed(() => attention?.value)
@@ -57,13 +76,14 @@ function viewSyncProgress() {
 }
 </script>
 <template>
-  <header v-if="!props.mobileShell" class="topbar">
+  <header v-if="!props.mobileShell" class="topbar" :data-tauri-drag-region="dragRegion">
     <div class="topbar-context">
       <strong v-if="mixed || review" class="topbar-session-title">{{
         mixed ? t('混合学习') : t('复习')
       }}</strong>
+      <span v-else-if="pageTitle" class="topbar-title">{{ pageTitle }}</span>
       <UPopover
-        v-else-if="showAttentionChip && attentionSummary"
+        v-if="showAttentionChip && attentionSummary"
         v-model:open="attentionOpen"
         :modal="false"
         :content="{ side: 'bottom', align: 'start', sideOffset: 6 }"

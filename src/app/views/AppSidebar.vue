@@ -1,22 +1,35 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, watch } from 'vue'
 import UPopover from '@nuxt/ui/components/Popover.vue'
-import { Check, ChevronDown, ExternalLink, FolderOpen, PanelLeft, Repeat2 } from '@lucide/vue'
+import {
+  Check,
+  ChevronDown,
+  CircleHelp,
+  ExternalLink,
+  FolderOpen,
+  Keyboard,
+  PanelLeft,
+  Repeat2,
+} from '@lucide/vue'
 import { WorkspaceBrowser } from '@repeaty-platform'
 import { navigationPreferences } from '../../navigation-preferences'
 import { UiButton } from '../../components/ui'
 import PluginNavigationIcon from '../../components/PluginNavigationIcon.vue'
 import { version } from '../../../package.json'
 import { t } from '../../i18n'
+import { desktopEdition } from '../../edition'
+import { useOptionalInputCommands } from '../../input/controller'
 import { useOptionalNotifications } from '../../notifications'
 import { useApplication } from '../context'
 import { useNavigationItems, type NavigationGroup } from '../useNavigationItems'
+import { detectWindowPlatform, usesNativeWindowControls } from '../window-platform'
 
 const props = defineProps<{ collapsed: boolean; canToggle: boolean }>()
-defineEmits<{ toggle: [] }>()
+const emit = defineEmits<{ toggle: [] }>()
 
-const { navigate, activeLibraryName, activeLibraryPath, activeLibraryId, recentLibraries } =
+const { navigate, modal, activeLibraryName, activeLibraryPath, activeLibraryId, recentLibraries } =
   useApplication()
+const input = useOptionalInputCommands()
 const notifications = useOptionalNotifications()
 const {
   items,
@@ -29,6 +42,16 @@ const {
   usesPluginIcon,
 } = useNavigationItems()
 
+/** The desktop titlebar row doubles as a window drag handle (Tauri ignores it on the web). */
+const dragRegion = desktopEdition ? 'deep' : undefined
+/** macOS draws traffic lights over the first row, so the toggle moves next to the library. */
+const nativeChrome = desktopEdition && usesNativeWindowControls(detectWindowPlatform())
+const toggleLabel = computed(() => t(props.collapsed ? '展开侧栏' : '收起侧栏'))
+/** Keyboard shortcuts and the repository live in the Help popover, not the navigation list. */
+const sidebarItems = computed(() => items.value.filter((item) => item.id !== 'help'))
+const helpMenuOpen = shallowRef(false)
+const shortcutHint = computed(() => input?.bindings('app.shortcuts')[0] ?? 'Shift+?')
+
 const libraryMenuOpen = shallowRef(false)
 const libraryName = computed(() => activeLibraryName?.value ?? '')
 const libraryPath = computed(() => activeLibraryPath?.value ?? '')
@@ -38,6 +61,7 @@ const showLibrarySwitcher = computed(() =>
   Boolean(libraryName.value || recentList.value.length > 0 || WorkspaceBrowser),
 )
 const libraryLabel = computed(() => libraryName.value || t('打开学习库'))
+const libraryMonogram = computed(() => Array.from(libraryName.value.trim())[0]?.toUpperCase() ?? '')
 const libraryAriaLabel = computed(() =>
   libraryName.value ? t('切换学习库：{name}', { name: libraryName.value }) : t('打开学习库'),
 )
@@ -61,6 +85,25 @@ async function switchToRecent(entry: { open: () => Promise<void> | void }) {
 function manageLibraries() {
   libraryMenuOpen.value = false
   void navigate('workspace')
+}
+
+function openShortcuts() {
+  helpMenuOpen.value = false
+  modal.value = 'shortcuts'
+}
+
+// The macOS View menu and user-assigned shortcuts reuse this command.
+let releaseSidebarCommand: (() => void) | undefined
+try {
+  releaseSidebarCommand = input?.register({
+    id: 'app.sidebar',
+    title: '切换侧栏',
+    context: 'global',
+    available: () => props.canToggle,
+    execute: () => emit('toggle'),
+  })
+} catch {
+  // A disposed input controller leaves the toolbar button as the only toggle.
 }
 
 const navigation = ref<HTMLElement>()
@@ -149,6 +192,7 @@ watch(() => [props.collapsed, props.canToggle] as const, positionAfterResize, { 
 onUpdated(updateSelection)
 
 onBeforeUnmount(() => {
+  releaseSidebarCommand?.()
   window.removeEventListener('resize', positionAfterResize)
   narrowMedia?.removeEventListener?.('change', positionAfterResize)
   narrowMedia = undefined
@@ -168,18 +212,20 @@ onBeforeUnmount(() => {
     :data-custom-order="hasCustomOrder"
   >
     <div class="sidebar-tools">
-      <UiButton
-        v-if="canToggle"
-        variant="ghost"
-        icon
-        class="sidebar-toggle"
-        :aria-label="t(collapsed ? '展开侧栏' : '收起侧栏')"
-        :title="t(collapsed ? '展开侧栏' : '收起侧栏')"
-        :aria-expanded="!collapsed"
-        aria-controls="primary-navigation"
-        @click="$emit('toggle')"
-        ><PanelLeft :size="17"
-      /></UiButton>
+      <div class="sidebar-titlebar" :data-tauri-drag-region="dragRegion">
+        <UiButton
+          v-if="canToggle && !nativeChrome"
+          variant="ghost"
+          icon
+          class="sidebar-toggle"
+          :aria-label="toggleLabel"
+          :title="toggleLabel"
+          :aria-expanded="!collapsed"
+          aria-controls="primary-navigation"
+          @click="$emit('toggle')"
+          ><PanelLeft :size="17"
+        /></UiButton>
+      </div>
       <a
         href="#"
         class="brand"
@@ -188,73 +234,90 @@ onBeforeUnmount(() => {
         ><span class="brand-mark"><Repeat2 :size="18" :stroke-width="2.4" /></span
         ><span class="brand-name">repeaty<span class="brand-dot">.</span></span></a
       >
-      <UPopover
-        v-if="showLibrarySwitcher"
-        v-model:open="libraryMenuOpen"
-        :modal="false"
-        :content="{ side: 'bottom', align: 'start', sideOffset: 6 }"
-        :ui="{ content: 'sidebar-library-popover' }"
-      >
-        <button
-          type="button"
-          class="sidebar-library-trigger"
-          :aria-label="libraryAriaLabel"
-          :title="libraryTooltip"
-          :aria-expanded="libraryMenuOpen"
-          aria-haspopup="dialog"
+      <div class="sidebar-switcher-row">
+        <UiButton
+          v-if="canToggle && nativeChrome"
+          variant="ghost"
+          icon
+          class="sidebar-toggle"
+          :aria-label="toggleLabel"
+          :title="toggleLabel"
+          :aria-expanded="!collapsed"
+          aria-controls="primary-navigation"
+          @click="$emit('toggle')"
+          ><PanelLeft :size="17"
+        /></UiButton>
+        <UPopover
+          v-if="showLibrarySwitcher"
+          v-model:open="libraryMenuOpen"
+          :modal="false"
+          :content="{ side: 'bottom', align: 'start', sideOffset: 6 }"
+          :ui="{ content: 'sidebar-library-popover' }"
         >
-          <FolderOpen :size="15" class="sidebar-library-icon" aria-hidden="true" />
-          <span class="sidebar-library-name">{{ libraryLabel }}</span>
-          <ChevronDown :size="14" class="sidebar-library-chevron" aria-hidden="true" />
-        </button>
-        <template #content>
-          <div class="sidebar-library-panel" role="region" :aria-label="t('切换学习库')">
-            <div v-if="libraryName" class="sidebar-library-current">
-              <span class="sidebar-library-eyebrow">{{ t('当前学习库') }}</span>
-              <strong class="sidebar-library-current-name">{{ libraryName }}</strong>
-              <span v-if="libraryPath" class="sidebar-library-path">{{ libraryPath }}</span>
+          <button
+            type="button"
+            class="sidebar-library-trigger"
+            :aria-label="libraryAriaLabel"
+            :title="libraryTooltip"
+            :aria-expanded="libraryMenuOpen"
+            aria-haspopup="dialog"
+          >
+            <span v-if="libraryMonogram" class="sidebar-library-monogram" aria-hidden="true">{{
+              libraryMonogram
+            }}</span>
+            <FolderOpen v-else :size="15" class="sidebar-library-icon" aria-hidden="true" />
+            <span class="sidebar-library-name">{{ libraryLabel }}</span>
+            <ChevronDown :size="14" class="sidebar-library-chevron" aria-hidden="true" />
+          </button>
+          <template #content>
+            <div class="sidebar-library-panel" role="region" :aria-label="t('切换学习库')">
+              <div v-if="libraryName" class="sidebar-library-current">
+                <span class="sidebar-library-eyebrow">{{ t('当前学习库') }}</span>
+                <strong class="sidebar-library-current-name">{{ libraryName }}</strong>
+                <span v-if="libraryPath" class="sidebar-library-path">{{ libraryPath }}</span>
+              </div>
+              <div v-if="recentList.length" class="sidebar-library-section">
+                <span class="sidebar-library-eyebrow">{{ t('最近打开') }}</span>
+                <ul class="sidebar-library-list">
+                  <li v-for="entry in recentList" :key="entry.id || entry.path">
+                    <button
+                      type="button"
+                      class="sidebar-library-item"
+                      :class="{ 'is-current': libraryId && entry.id === libraryId }"
+                      :aria-current="libraryId && entry.id === libraryId ? 'true' : undefined"
+                      :title="entry.path"
+                      @click="switchToRecent(entry)"
+                    >
+                      <span class="sidebar-library-item-copy">
+                        <span class="sidebar-library-item-name">{{ entry.name }}</span>
+                        <span class="sidebar-library-item-path">{{ entry.path }}</span>
+                      </span>
+                      <Check
+                        v-if="libraryId && entry.id === libraryId"
+                        :size="14"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                </ul>
+              </div>
+              <div class="sidebar-library-footer">
+                <button type="button" class="sidebar-library-manage" @click="manageLibraries">
+                  <FolderOpen :size="14" aria-hidden="true" />
+                  <span>{{ t('管理学习库…') }}</span>
+                </button>
+              </div>
             </div>
-            <div v-if="recentList.length" class="sidebar-library-section">
-              <span class="sidebar-library-eyebrow">{{ t('最近打开') }}</span>
-              <ul class="sidebar-library-list">
-                <li v-for="entry in recentList" :key="entry.id || entry.path">
-                  <button
-                    type="button"
-                    class="sidebar-library-item"
-                    :class="{ 'is-current': libraryId && entry.id === libraryId }"
-                    :aria-current="libraryId && entry.id === libraryId ? 'true' : undefined"
-                    :title="entry.path"
-                    @click="switchToRecent(entry)"
-                  >
-                    <span class="sidebar-library-item-copy">
-                      <span class="sidebar-library-item-name">{{ entry.name }}</span>
-                      <span class="sidebar-library-item-path">{{ entry.path }}</span>
-                    </span>
-                    <Check
-                      v-if="libraryId && entry.id === libraryId"
-                      :size="14"
-                      aria-hidden="true"
-                    />
-                  </button>
-                </li>
-              </ul>
-            </div>
-            <div class="sidebar-library-footer">
-              <button type="button" class="sidebar-library-manage" @click="manageLibraries">
-                <FolderOpen :size="14" aria-hidden="true" />
-                <span>{{ t('管理学习库…') }}</span>
-              </button>
-            </div>
-          </div>
-        </template>
-      </UPopover>
+          </template>
+        </UPopover>
+      </div>
     </div>
     <div class="sidebar-content">
       <nav ref="navigation" id="primary-navigation" class="main-nav" :aria-label="t('主导航')">
         <span ref="selection" class="sidebar-nav-selection" aria-hidden="true" />
-        <template v-for="(item, index) in items" :key="item.id">
+        <template v-for="(item, index) in sidebarItems" :key="item.id">
           <div
-            v-if="index === 0 || items[index - 1]?.group !== item.group"
+            v-if="index === 0 || sidebarItems[index - 1]?.group !== item.group"
             class="sidebar-group-heading"
             :data-group="item.group"
             aria-hidden="true"
@@ -270,7 +333,6 @@ onBeforeUnmount(() => {
               'workspace-nav': item.id === 'workspace',
               'settings-nav': item.id === 'settings',
               'plugin-nav-link': !!item.pluginId,
-              'sidebar-help': item.id === 'help',
             }"
             :aria-current="item.selected ? 'page' : undefined"
             :aria-label="t(item.label)"
@@ -309,20 +371,50 @@ onBeforeUnmount(() => {
       </nav>
     </div>
     <footer class="sidebar-bottom">
-      <div class="version-links">
-        <span class="version">v{{ version }}</span
-        ><a
-          href="https://github.com/KraHsu/repeaty"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="GitHub"
-          title="GitHub"
-          ><ExternalLink :size="16" class="sidebar-footer-icon" aria-hidden="true" /><span
-            class="sidebar-footer-label"
-            >GitHub</span
-          ></a
+      <UPopover
+        v-model:open="helpMenuOpen"
+        :modal="false"
+        :content="{ side: 'top', align: 'start', sideOffset: 6 }"
+        :ui="{ content: 'sidebar-help-popover' }"
+      >
+        <button
+          type="button"
+          class="sidebar-help"
+          :aria-label="t('帮助')"
+          :title="t('帮助')"
+          :aria-expanded="helpMenuOpen"
+          aria-haspopup="dialog"
         >
-      </div>
+          <CircleHelp :size="16" aria-hidden="true" />
+          <span class="sidebar-help-label">{{ t('帮助') }}</span>
+          <span class="version">v{{ version }}</span>
+        </button>
+        <template #content>
+          <div class="sidebar-help-panel" role="region" :aria-label="t('帮助')">
+            <button
+              type="button"
+              class="sidebar-help-item"
+              :aria-keyshortcuts="shortcutHint"
+              @click="openShortcuts"
+            >
+              <Keyboard :size="15" aria-hidden="true" />
+              <span class="sidebar-help-item-label">{{ t('快捷键') }}</span>
+              <kbd class="sidebar-help-kbd" aria-hidden="true">{{ shortcutHint }}</kbd>
+            </button>
+            <a
+              class="sidebar-help-item"
+              href="https://github.com/KraHsu/repeaty"
+              target="_blank"
+              rel="noopener noreferrer"
+              @click="helpMenuOpen = false"
+            >
+              <ExternalLink :size="15" aria-hidden="true" />
+              <span class="sidebar-help-item-label">{{ t('GitHub 仓库') }}</span>
+            </a>
+            <p class="sidebar-help-version">Repeaty v{{ version }}</p>
+          </div>
+        </template>
+      </UPopover>
     </footer>
   </aside>
 </template>

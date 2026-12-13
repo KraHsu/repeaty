@@ -309,7 +309,8 @@ it('preserves 3 section headings under custom order, shows workspace and sync ba
   expect(navIds.slice(0, 2)).toEqual(['cards', 'overview'])
   expect(navIds).not.toContain('data')
   expect(navIds).toContain('plugin:review-history/page')
-  expect(navIds.indexOf('help')).toBeLessThan(navIds.indexOf('settings'))
+  // Shortcuts moved from the navigation list into the footer Help popover.
+  expect(navIds).not.toContain('help')
 
   expect(host.querySelector('.workspace-nav .nav-count')?.textContent).toBe('4')
   expect(host.querySelector('.settings-nav .nav-count')?.textContent).toBe('!')
@@ -527,4 +528,70 @@ it('observes sidebar group headings and root font-size mutations to keep selecti
   await Promise.resolve()
   while (frames.length) frames.shift()?.(0)
   expect(pill.style.transform).toBe('translate(0px, 38px)')
+})
+
+it('keeps one folder icon, shows the library monogram, and moves shortcuts into Help', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  context.workspaceBrowser = {}
+  const modal = ref<string | null>(null)
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('overview'),
+    review: ref(),
+    mixed: ref(),
+    modal,
+    navigate: vi.fn(),
+    openHistory: vi.fn(),
+    pluginPages: ref([]),
+    activePluginPage: ref(),
+    openPluginPage: vi.fn(),
+    activeLibraryName: ref('english-deck'),
+    activeLibraryPath: ref('/home/user/english-deck'),
+    activeLibraryId: ref('ws-1'),
+    recentLibraries: ref([]),
+  }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const pinia = createPinia()
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: false, canToggle: true }) }).use(
+    pinia,
+  )
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+    host.remove()
+  })
+
+  const trigger = host.querySelector<HTMLButtonElement>('.sidebar-library-trigger')!
+  expect(trigger.querySelector('.sidebar-library-monogram')?.textContent).toBe('E')
+  expect(trigger.querySelector('.sidebar-library-name')?.textContent).toBe('english-deck')
+  expect(trigger.querySelector('.sidebar-library-chevron')).not.toBeNull()
+  expect(host.querySelector('.sidebar-library-icon')).toBeNull()
+  // Desktop builds mark the toolbar-aligned first row as a deep drag region.
+  expect(host.querySelector('.sidebar-titlebar')?.getAttribute('data-tauri-drag-region')).toBe(
+    'deep',
+  )
+  expect(host.querySelector('.sidebar-titlebar .sidebar-toggle')).not.toBeNull()
+  expect(host.querySelector('.main-nav .sidebar-help')).toBeNull()
+  expect(host.querySelector('.main-nav a[href*="github"]')).toBeNull()
+
+  const help = host.querySelector<HTMLButtonElement>('.sidebar-bottom .sidebar-help')!
+  expect(help.getAttribute('aria-label')).toBe('帮助')
+  help.click()
+  await nextTick()
+  const panel = host.querySelector('.sidebar-help-panel')!
+  expect(panel.querySelector('a')?.getAttribute('href')).toBe('https://github.com/KraHsu/repeaty')
+  expect(panel.querySelector('.sidebar-help-kbd')?.textContent).toBe('Shift+?')
+  panel.querySelector<HTMLButtonElement>('button.sidebar-help-item')!.click()
+  await nextTick()
+  expect(modal.value).toBe('shortcuts')
+  expect(host.querySelector('.sidebar-help-panel')).toBeNull()
 })
