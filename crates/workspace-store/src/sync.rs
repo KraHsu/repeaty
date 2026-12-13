@@ -409,6 +409,51 @@ pub fn received_clock(db: &Connection) -> Result<Clock> {
     }
     Ok(clock)
 }
+fn json_numbers_equal(left: &serde_json::Number, right: &serde_json::Number) -> bool {
+    fn u64_eq_f64(u: u64, f: f64) -> bool {
+        f.is_finite() && f >= 0.0 && f.fract() == 0.0 && f < 18_446_744_073_709_551_616.0 && (f as u64) == u
+    }
+    fn i64_eq_f64(i: i64, f: f64) -> bool {
+        f.is_finite()
+            && f.fract() == 0.0
+            && f >= -9_223_372_036_854_775_808.0
+            && f < 9_223_372_036_854_775_808.0
+            && (f as i64) == i
+    }
+    match (left.as_u64(), left.as_i64(), right.as_u64(), right.as_i64()) {
+        (Some(a), _, Some(b), _) => a == b,
+        (_, Some(a), _, Some(b)) => a == b,
+        (Some(a), _, None, Some(b)) => b >= 0 && a == b as u64,
+        (None, Some(a), Some(b), _) => a >= 0 && a as u64 == b,
+        (Some(a), _, None, None) => right.as_f64().is_some_and(|b| u64_eq_f64(a, b)),
+        (None, None, Some(b), _) => left.as_f64().is_some_and(|a| u64_eq_f64(b, a)),
+        (None, Some(a), None, None) => right.as_f64().is_some_and(|b| i64_eq_f64(a, b)),
+        (None, None, None, Some(b)) => left.as_f64().is_some_and(|a| i64_eq_f64(b, a)),
+        (None, None, None, None) => match (left.as_f64(), right.as_f64()) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        },
+    }
+}
+
+fn json_values_equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::String(a), Value::String(b)) => a == b,
+        (Value::Number(a), Value::Number(b)) => json_numbers_equal(a, b),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| json_values_equal(x, y))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, v)| b.get(k).is_some_and(|rv| json_values_equal(v, rv)))
+        }
+        _ => false,
+    }
+}
+
 pub fn receive(db: &mut Connection, events: &[Value]) -> Result<Value> {
     if events.len() > 256 || serde_json::to_vec(events)?.len() > 64 * 1024 * 1024 {
         return Err(fail("sync-event-limit"));
@@ -458,7 +503,7 @@ pub fn receive(db: &mut Connection, events: &[Value]) -> Result<Value> {
             })
             .optional()?;
         if let Some(prior) = prior {
-            if serde_json::from_str::<Value>(&prior)? != *event {
+            if !json_values_equal(&serde_json::from_str::<Value>(&prior)?, event) {
                 return Err(fail("sync-event-identity-conflict"));
             }
         } else {
@@ -675,6 +720,17 @@ mod tests {
         let mut wrong = event;
         wrong["groupId"] = json!(uuid::Uuid::new_v4().to_string());
         assert!(receive(&mut lib.db.connection, &[wrong]).is_err());
+
+        // Cross-client numeric normalization: PosInt(1) == Float(1.0), NegInt(-2) == Float(-2.0), 0 == -0.0
+        let float_event = json!({"protocol":1,"groupId":group,"id":"remote:2","deviceId":"remote","sequence":2,"clock":{"remote":1},"changes":[{"store":"values:plugin:sample","id":"nums","before":null,"after":{"pos":1.0,"neg":-2.0,"zero":-0.0,"frac":0.5},"position":0}]});
+        let int_event = json!({"protocol":1,"groupId":group,"id":"remote:2","deviceId":"remote","sequence":2,"clock":{"remote":1},"changes":[{"store":"values:plugin:sample","id":"nums","before":null,"after":{"pos":1,"neg":-2,"zero":0,"frac":0.5},"position":0}]});
+        receive(&mut lib.db.connection, &[float_event]).unwrap();
+        receive(&mut lib.db.connection, &[int_event]).unwrap();
+        let diff_num = json!({"protocol":1,"groupId":group,"id":"remote:2","deviceId":"remote","sequence":2,"clock":{"remote":1},"changes":[{"store":"values:plugin:sample","id":"nums","before":null,"after":{"pos":2,"neg":-2,"zero":0,"frac":0.5},"position":0}]});
+        assert_eq!(
+            receive(&mut lib.db.connection, &[diff_num]).unwrap_err().0,
+            "sync-event-identity-conflict"
+        );
     }
     #[test]
     fn gaps_are_not_acknowledged_and_apply_is_causal_and_transactional() {

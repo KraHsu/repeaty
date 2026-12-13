@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { createRepository } from '../core/storage'
 import { emptyLibrary, saveNote, type Deck, type MediaUpload } from '../core/model'
 import { createBrowserDeviceSync } from './device-sync'
-import { CHUNK_SIZE, PROTOCOL_VERSION } from './sync-crypto'
+import {
+  CHUNK_SIZE,
+  PROTOCOL_VERSION,
+  canonicalJson,
+  decryptBytes,
+  deriveEncKey,
+  encryptBytesDeterministic,
+  eventAad,
+} from './sync-crypto'
 
 function createInMemoryRelay(accessToken = 'relay-secret-token') {
   const groups = new Map<
@@ -516,5 +524,41 @@ describe('browser E2EE device sync end-to-end', () => {
       else Reflect.deleteProperty(navigator as unknown as Record<string, unknown>, 'locks')
       await repo.close()
     }
+  })
+
+  it('matches Rust RFC 8785 canonical JSON, deterministic nonce, and ciphertext for floats and non-BMP keys', async () => {
+    const groupKey = Uint8Array.from({ length: 32 }, (_, i) => i)
+    const groupId = '11111111-2222-4333-8444-555555555555'
+    const encKey = await deriveEncKey(groupKey, groupId)
+    const aad = eventAad(groupId, 'devJCS', 42)
+
+    const payload = {
+      '\uE000': 'bmp-private-use',
+      '\u{10000}': 'non-bmp-linear-b',
+      '\u{1F600}': 'non-bmp-emoji',
+      f_small: 0.000005,
+      f_e_minus_7: 1e-7,
+      f_e_minus_6: 1e-6,
+      f_1e16: 1e16,
+      f_1e20: 1e20,
+      f_1e21: 1e21,
+      f_one: 1.0,
+      f_neg_zero: -0.0,
+      f_sum: 0.1 + 0.2,
+    }
+    const canonical = canonicalJson(payload)
+    const expectedCanonical =
+      '{"f_1e16":10000000000000000,"f_1e20":100000000000000000000,"f_1e21":1e+21,"f_e_minus_6":0.000001,"f_e_minus_7":1e-7,"f_neg_zero":0,"f_one":1,"f_small":0.000005,"f_sum":0.30000000000000004,"\u{10000}":"non-bmp-linear-b","\u{1F600}":"non-bmp-emoji","\uE000":"bmp-private-use"}'
+    expect(canonical).toBe(expectedCanonical)
+
+    const bytes = new TextEncoder().encode(canonical)
+    const sealed = await encryptBytesDeterministic(encKey, aad, bytes)
+    expect(sealed.nonce).toBe('cZiDP3O3JzQBuznZ')
+    expect(sealed.ciphertext).toBe(
+      '1waJ4abaxSwIeNdOP0ZdFA9MCrOPSO5KfeMlogXXembSmVR+iq8/BxnaVAlzxj56e4BK4VI/F+U68ZkkeR+7CXaLR4a3bxxvdF5g1TIrB7D6G+15ciFCN0XWTDONWrRQ/V36070OjhcBPwEmt8LTuFty/UyDXmU9DDHRBCcaj/z0sRRuvUL2UOq11yug86LMMdaio88IgdGH0SnG8hkGHtJYmH7Ew+3r43U9KYwYg8i9oHgTXGxex81+p33yZjKMQvCuwIf0egHEkpmYFB6JLYZDwpWDhYVY4yiApocrAyC+awtBz0jQ9nnbef9xzpD7EUpQ6YUmfYRvmhffcT/pu5ot4kg9rH2IU/VN5EezfSYP9caRWA==',
+    )
+    expect(await decryptBytes(encKey, aad, sealed.nonce, sealed.ciphertext)).toEqual(bytes)
+    expect(() => canonicalJson(Number.NaN)).toThrow('sync-invalid-data')
+    expect(() => canonicalJson(Number.POSITIVE_INFINITY)).toThrow('sync-invalid-data')
   })
 })

@@ -519,7 +519,8 @@ fn crypto_e2ee_roundtrip_domain_separation_and_tamper_rejection() {
         "z": 1,
         "nested": { "b": true, "a": null },
         "a": "你好"
-    }));
+    }))
+    .unwrap();
     assert_eq!(
         canonical,
         "{\"a\":\"你好\",\"nested\":{\"a\":null,\"b\":true},\"z\":1}"
@@ -543,11 +544,106 @@ fn crypto_e2ee_roundtrip_domain_separation_and_tamper_rejection() {
         "z": 2,
         "nested": { "b": true, "a": null },
         "a": "你好"
-    }));
+    }))
+    .unwrap();
     let (diff_nonce, diff_ct) =
         crypto::encrypt_deterministic(&vec_enc, &vec_aad, diff_canonical.as_bytes()).unwrap();
     assert_ne!(diff_nonce, det_nonce_1);
     assert_ne!(diff_ct, det_ct_1);
+}
+
+#[test]
+fn canonical_json_rfc8785_floats_and_non_bmp_keys_match_browser_golden_vectors() {
+    // Reject non-finite values
+    assert_eq!(crypto::format_jcs_f64(f64::NAN).unwrap_err(), "sync-invalid-data");
+    assert_eq!(
+        crypto::format_jcs_f64(f64::INFINITY).unwrap_err(),
+        "sync-invalid-data"
+    );
+    assert_eq!(
+        crypto::format_jcs_f64(f64::NEG_INFINITY).unwrap_err(),
+        "sync-invalid-data"
+    );
+
+    // Exhaustive RFC 8785 / ECMAScript Number::toString boundary cases
+    let cases: &[(f64, &str)] = &[
+        (0.0, "0"),
+        (-0.0, "0"),
+        (1.0, "1"),
+        (-1.0, "-1"),
+        (0.000005, "0.000005"),
+        (-0.000005, "-0.000005"),
+        (1e-7, "1e-7"),
+        (-1e-7, "-1e-7"),
+        (1e-6, "0.000001"),
+        (1e16, "10000000000000000"),
+        (1e20, "100000000000000000000"),
+        (1e21, "1e+21"),
+        (-1e21, "-1e+21"),
+        (1e22, "1e+22"),
+        (1e23, "1e+23"),
+        (0.1 + 0.2, "0.30000000000000004"),
+        (5e-324, "5e-324"),
+        (2.225073858507201e-308, "2.225073858507201e-308"),
+        (2.2250738585072014e-308, "2.2250738585072014e-308"),
+        (1.7976931348623157e+308, "1.7976931348623157e+308"),
+        (-1.7976931348623157e+308, "-1.7976931348623157e+308"),
+        (333333333.33333329, "333333333.3333333"),
+        (1e30, "1e+30"),
+        (4.50, "4.5"),
+        (2e-3, "0.002"),
+        (1e-27, "1e-27"),
+        (9007199254740991.0, "9007199254740991"),
+        (9007199254740992.0, "9007199254740992"),
+        (999999999999999900000.0, "999999999999999900000"),
+        (123.456, "123.456"),
+    ];
+    for &(num, expected) in cases {
+        assert_eq!(
+            crypto::format_jcs_f64(num).unwrap(),
+            expected,
+            "mismatch for {num:?}"
+        );
+    }
+
+    // Shared golden cross-language vector with src/browser/device-sync.test.ts
+    let mut vec_key = [0u8; 32];
+    for (i, slot) in vec_key.iter_mut().enumerate() {
+        *slot = i as u8;
+    }
+    let vec_group = "11111111-2222-4333-8444-555555555555";
+    let vec_enc = crypto::derive_enc_key(&vec_key, vec_group);
+    let vec_aad = crypto::event_aad(vec_group, "devJCS", 42);
+
+    let payload = json!({
+        "\u{E000}": "bmp-private-use",
+        "\u{10000}": "non-bmp-linear-b",
+        "\u{1F600}": "non-bmp-emoji",
+        "f_small": 0.000005,
+        "f_e_minus_7": 1e-7,
+        "f_e_minus_6": 1e-6,
+        "f_1e16": 1e16,
+        "f_1e20": 1e20,
+        "f_1e21": 1e21,
+        "f_one": 1.0,
+        "f_neg_zero": -0.0,
+        "f_sum": 0.1 + 0.2,
+    });
+    let canonical = crypto::canonical_json(&payload).unwrap();
+    let expected_canonical = "{\"f_1e16\":10000000000000000,\"f_1e20\":100000000000000000000,\"f_1e21\":1e+21,\"f_e_minus_6\":0.000001,\"f_e_minus_7\":1e-7,\"f_neg_zero\":0,\"f_one\":1,\"f_small\":0.000005,\"f_sum\":0.30000000000000004,\"\u{10000}\":\"non-bmp-linear-b\",\"\u{1F600}\":\"non-bmp-emoji\",\"\u{E000}\":\"bmp-private-use\"}";
+    assert_eq!(canonical, expected_canonical);
+
+    let (nonce, ciphertext) =
+        crypto::encrypt_deterministic(&vec_enc, &vec_aad, canonical.as_bytes()).unwrap();
+    assert_eq!(nonce, "cZiDP3O3JzQBuznZ");
+    assert_eq!(
+        ciphertext,
+        "1waJ4abaxSwIeNdOP0ZdFA9MCrOPSO5KfeMlogXXembSmVR+iq8/BxnaVAlzxj56e4BK4VI/F+U68ZkkeR+7CXaLR4a3bxxvdF5g1TIrB7D6G+15ciFCN0XWTDONWrRQ/V36070OjhcBPwEmt8LTuFty/UyDXmU9DDHRBCcaj/z0sRRuvUL2UOq11yug86LMMdaio88IgdGH0SnG8hkGHtJYmH7Ew+3r43U9KYwYg8i9oHgTXGxex81+p33yZjKMQvCuwIf0egHEkpmYFB6JLYZDwpWDhYVY4yiApocrAyC+awtBz0jQ9nnbef9xzpD7EUpQ6YUmfYRvmhffcT/pu5ot4kg9rH2IU/VN5EezfSYP9caRWA=="
+    );
+    assert_eq!(
+        crypto::decrypt(&vec_enc, &vec_aad, &nonce, &ciphertext).unwrap(),
+        canonical.as_bytes()
+    );
 }
 
 #[tokio::test]

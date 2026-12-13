@@ -718,7 +718,7 @@ impl SyncService {
                         .as_u64()
                         .filter(|s| *s > 0)
                         .ok_or("sync-invalid-data")?;
-                    let plaintext = crypto::canonical_json(event).into_bytes();
+                    let plaintext = crypto::canonical_json(event)?.into_bytes();
                     let aad = crypto::event_aad(&group.group_id, device_id, sequence);
                     let (nonce, ciphertext) =
                         crypto::encrypt_deterministic(enc_key, &aad, &plaintext)?;
@@ -813,7 +813,7 @@ impl SyncService {
                 let object_key =
                     crypto::derive_object_key(enc_key, &meta.kind, &meta.id, &meta.hash);
                 let meta_value = serde_json::to_value(&meta).map_err(|_| "sync-invalid-object")?;
-                let plaintext = crypto::canonical_json(&meta_value).into_bytes();
+                let plaintext = crypto::canonical_json(&meta_value)?.into_bytes();
                 let aad = crypto::object_meta_aad(&group.group_id, &object_key);
                 let (meta_nonce, meta_ciphertext) =
                     crypto::encrypt_deterministic(enc_key, &aad, &plaintext)?;
