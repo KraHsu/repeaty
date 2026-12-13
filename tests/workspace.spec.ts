@@ -208,8 +208,8 @@ test('cloze generation and daily new-card quotas work together', async ({ page }
   await expect(page.locator('tbody .tag').filter({ hasText: '挖空 2' })).toBeVisible()
   await page.getByRole('button', { name: '编辑当前卡组' }).click()
   await openDeckRules(page.getByRole('dialog'))
-  await page.getByLabel('每日新卡上限').fill('1')
-  await page.getByLabel('评分后自动暂缓同笔记的其他卡片至明天').uncheck()
+  await page.getByLabel('每日上限 新卡片', { exact: true }).fill('1')
+  await page.getByRole('switch', { name: '同笔记其他卡片暂缓至明天' }).uncheck()
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '复习', exact: true }).click()
   await expect(page.locator('.card-question')).toContainText(/\[(城市|…)\]/)
@@ -474,7 +474,11 @@ test('automatic sibling burying and deck settings survive reload and undo', asyn
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
   await page.getByRole('button', { name: '编辑当前卡组' }).click()
   await openDeckRules(page.getByRole('dialog'))
-  await page.getByLabel('目标记忆保留率（%）', { exact: true }).fill('95')
+  // Retention is a 70–97% slider: five arrow steps move the 90% default to 95%.
+  const retention = page.getByRole('slider', { name: '目标记忆保留率', exact: true })
+  await retention.focus()
+  for (let step = 0; step < 5; step++) await retention.press('ArrowRight')
+  await expect(page.getByRole('dialog').locator('output.sheet-value')).toHaveText('95%')
   await page.getByLabel('顽固卡遗忘阈值').fill('3')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   const original = (await readWorkspace(page)).library

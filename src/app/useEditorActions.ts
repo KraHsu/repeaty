@@ -195,23 +195,38 @@ export function useEditorActions({
     editCard()
     sourceDraft.value = { deckId: card.deckId, format: card.format }
   }
+  function deckDeleteMessage(deck: Deck) {
+    const count = cards.value.filter((card) => card.deckId === deck.id).length
+    return msg(
+      desktopEdition
+        ? '确定删除「{name}」吗？其中的 {count} 张卡片将退出学习队列，笔记与记录仍可在工作目录中恢复。'
+        : '确定删除「{name}」吗？其中的 {count} 张卡片及对应复习记录也会被删除。会先自动保存快照。',
+      { name: deck.name, count },
+    )
+  }
+  async function removeDeck(deck: Deck) {
+    await workspace.deleteDeck(deck.id)
+    if (selectedDeck.value === deck.id) selectedDeck.value = ''
+  }
   function confirmDeleteDeck(deck: Deck) {
     notice.value = null
-    const count = cards.value.filter((card) => card.deckId === deck.id).length
     confirmation.value = {
       title: '删除卡组',
-      message: msg(
-        desktopEdition
-          ? '确定删除「{name}」吗？其中的 {count} 张卡片将退出学习队列，笔记与记录仍可在工作目录中恢复。'
-          : '确定删除「{name}」吗？其中的 {count} 张卡片及对应复习记录也会被删除。会先自动保存快照。',
-        { name: deck.name, count },
-      ),
-      action: async () => {
-        await workspace.deleteDeck(deck.id)
-        if (selectedDeck.value === deck.id) selectedDeck.value = ''
-      },
+      message: deckDeleteMessage(deck),
+      action: () => removeDeck(deck),
     }
     modal.value = 'confirm'
+  }
+  /** Deletes the deck being edited from the stacked confirmation above the deck
+   *  sheet. Failure keeps the sheet and its unsaved edits open. */
+  async function deleteEditingDeck() {
+    const deck = editingDeck.value
+    if (!deck) return false
+    const deleted = await run(() => removeDeck(deck), '已删除', { context: 'modal:deckDelete' })
+    if (deleted && alive && modal.value === 'deck' && editingId.value === deck.id) {
+      modal.value = null
+    }
+    return Boolean(deleted)
   }
   async function reorderDecks(ids: string[]) {
     if (
@@ -322,6 +337,8 @@ export function useEditorActions({
     createFromExcerpt,
     addReviewCard,
     confirmDeleteDeck,
+    deckDeleteMessage,
+    deleteEditingDeck,
     reorderDecks,
     confirmDeleteNotes,
     confirmResetCards,

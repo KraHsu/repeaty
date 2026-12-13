@@ -67,7 +67,7 @@ export const ui = {
       base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-200 ease-out',
       placeholder: 'text-muted',
       content:
-        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-(--shadow-popover)',
       item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
@@ -77,7 +77,7 @@ export const ui = {
       base: 'min-h-[var(--ui-control-height)] w-full rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
       placeholder: 'text-muted',
       content:
-        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-(--shadow-popover)',
       item: 'before:rounded-[var(--radius-xs)] transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm', item: 'text-sm' } } },
@@ -90,7 +90,7 @@ export const ui = {
   dropdownMenu: {
     slots: {
       content:
-        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-(--shadow-popover)',
       item: 'before:rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
     },
   },
@@ -103,7 +103,7 @@ export const ui = {
   popover: {
     slots: {
       content:
-        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-none',
+        'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-(--shadow-popover)',
     },
   },
 } as const

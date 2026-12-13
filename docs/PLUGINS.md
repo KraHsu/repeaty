@@ -324,6 +324,8 @@ registerSettings(configuration)
 
 SDK1.6.0提供 `UiInput`、`UiTextarea`、`UiSelect`、`UiCheckbox`、`UiProgress` 和 `UiCollapsible`。前两者是保留组字提交和 DOM 引用的薄适配；其余控件同样复用宿主 Nuxt UI。`UiSelect`通过 `items`声明选项，选择器是具有 `combobox`语义的按钮；`UiCheckbox`使用复选框语义控件，`UiProgress`使用 `modelValue` / `max`，`UiCollapsible`通过 `#content`提供折叠内容。动作使用 `UiButton`，评分使用 `rating`变体及四档 `tone`。
 
+SDK 1.17.0 导出宿主 `AppModal`：`size`（`sm` / `md` / `lg` / `xl`，即 420 / 560 / 760 / 1080px）、`role="alertdialog"`（初始焦点在底栏第一个“取消”按钮）、`dirty`（Esc、关闭按钮、背景点击和 `requestClose()` 均先询问是否放弃修改）、`bodyPadding`、`busy`、`error`、`preventOutsideClose`；插槽 `#default`、`#footer-start`（安静的破坏性或次要操作）和 `#footer`（取消 + 主操作），两个底栏插槽都提供 `requestClose`。表单正文可直接使用宿主的 `.sheet-form` / `.sheet-section` / `.sheet-group` / `.sheet-group-title` / `.sheet-group-footnote` / `.sheet-row` / `.sheet-row-label` / `.sheet-row-control` 内嵌分组样式，无需导入宿主源码或样式文件；规范见[弹窗与 Sheet](DESIGN_SYSTEM.md#弹窗与-sheet)。
+
 复杂编辑器的组件引用通过 `inputRef` / `textareaRef`访问原生元素：
 
 ```vue

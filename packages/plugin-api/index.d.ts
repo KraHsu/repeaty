@@ -218,6 +218,34 @@ export interface AppPageProps {
 }
 /** Optional shared page container. Slots: default (content), description, and actions. */
 export declare const AppPage: DefineComponent<AppPageProps & HTMLAttributes>
+export type AppModalSize = 'sm' | 'md' | 'lg' | 'xl'
+export type AppModalCloseSource = 'escape' | 'close-button' | 'outside' | 'cancel'
+export interface AppModalProps {
+  title: string
+  /** 420 / 560 / 760 / 1080px. Omitted keeps the 640px compatibility width. */
+  size?: AppModalSize
+  /** Backward-compatible alias for `size: 'xl'`. */
+  wide?: boolean
+  /** Confirmations use `alertdialog`; initial focus lands on the footer's first (Cancel) button. */
+  role?: 'dialog' | 'alertdialog'
+  /** Esc, the close button, backdrop clicks and `requestClose()` ask before discarding. */
+  dirty?: boolean
+  /** Full-bleed content passes `false` and owns its padding and scrolling. Default `true`. */
+  bodyPadding?: boolean
+  busy?: boolean
+  error?: string
+  preventOutsideClose?: boolean
+  onClose?: () => void
+  onOutsideAttempt?: () => void
+}
+/**
+ * Host sheet dialog shared with the application. Slots: default (body), `footer-start`
+ * (quiet destructive or secondary actions) and `footer` (Cancel + primary), both receiving
+ * `{ requestClose(source?) }`. Bodies can use the host `.sheet-form`, `.sheet-section`,
+ * `.sheet-group`, `.sheet-group-title`, `.sheet-group-footnote`, `.sheet-row`,
+ * `.sheet-row-label` and `.sheet-row-control` classes without importing host styles.
+ */
+export declare const AppModal: DefineComponent<AppModalProps>
 export interface PluginManifest {
   id: string
   name: string

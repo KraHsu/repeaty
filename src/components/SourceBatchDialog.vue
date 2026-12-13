@@ -37,7 +37,7 @@ function submit() {
 </script>
 
 <template>
-  <AppModal :title="t('批量安排')" :busy="busy" :error="error" @close="emit('close')">
+  <AppModal size="md" :title="t('批量安排')" :busy="busy" :error="error" @close="emit('close')">
     <form class="source-batch-form app-section-stack" @submit.prevent="submit">
       <p class="source-batch-summary">
         {{ t('将更改所选的 {count} 篇材料。', { count: titles.length }) }}
@@ -100,7 +100,7 @@ function submit() {
         />
       </template>
       <p class="form-note">{{ t('整批保存后可撤销。卡片和复习进度保持不变。') }}</p>
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('close')">
           {{ t('取消') }}
         </UiButton>
@@ -115,8 +115,6 @@ function submit() {
 <style scoped>
 .source-batch-form {
   --app-content-gap: 1rem;
-  padding: 1.25rem 1.75rem;
-  overflow-y: auto;
 }
 .source-batch-form p {
   margin-block-end: 0;
@@ -135,10 +133,5 @@ function submit() {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-@media (max-width: 720px) {
-  .source-batch-form {
-    padding: 1.1rem;
-  }
 }
 </style>

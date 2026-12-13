@@ -203,7 +203,7 @@ async function discard(id: string) {
         {{ t('客户端可能将摘录发送给它使用的模型服务。请确认选区中包含的内容。') }}
       </p>
       <McpSettings />
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton
           variant="secondary"
           type="button"
@@ -301,8 +301,9 @@ async function discard(id: string) {
   </AppModal>
   <AppModal
     v-if="editing"
-    wide
+    size="xl"
     prevent-outside-close
+    :body-padding="false"
     :title="t('确认制卡草稿')"
     :busy="workspace.busy.value || saving"
     :error="error ? t(error) : undefined"
@@ -327,7 +328,6 @@ async function discard(id: string) {
 <style scoped>
 .draft-share,
 .draft-queue {
-  padding: 1.5rem 1.75rem;
   font-size: var(--font-size-body);
   line-height: var(--line-height-ui);
 }
@@ -369,10 +369,5 @@ async function discard(id: string) {
 }
 select {
   width: 100%;
-}
-.form-actions {
-  position: sticky;
-  bottom: -1px;
-  background: var(--paper);
 }
 </style>

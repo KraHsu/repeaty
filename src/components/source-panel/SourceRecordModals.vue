@@ -35,7 +35,12 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <AppModal v-if="versionsOpen && source" :title="t('历史版本')" @close="emit('closeVersions')">
+  <AppModal
+    v-if="versionsOpen && source"
+    :title="t('历史版本')"
+    size="md"
+    @close="emit('closeVersions')"
+  >
     <p>{{ t('旧版正文和阅读位置保留。查看旧版不会改变当前阅读进度。') }}</p>
     <ul class="source-version-list">
       <li v-for="(version, index) in source.versions" :key="version.mediaId">
@@ -55,6 +60,7 @@ const emit = defineEmits<{
   <AppModal
     v-if="detailsDraft"
     :title="t('编辑材料信息')"
+    size="md"
     :busy="busy || savingDetails"
     :error="actionError"
     @close="emit('closeDetails')"
@@ -80,7 +86,7 @@ const emit = defineEmits<{
         @update:model-value="emit('update:detailsUrl', String($event ?? ''))"
       />
       <p class="form-note">{{ t('操作前会保存快照，可在「数据与备份」中恢复。') }}</p>
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton
           variant="secondary"
           type="button"
@@ -121,7 +127,7 @@ const emit = defineEmits<{
         rows="8"
       />
       <p class="form-note">{{ t('摘录会加入待阅读列表，可单独阅读和制卡。') }}</p>
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton
           variant="secondary"
           type="button"
@@ -139,6 +145,8 @@ const emit = defineEmits<{
   <AppModal
     v-if="deleting && source"
     :title="t('删除材料？')"
+    size="sm"
+    role="alertdialog"
     :busy="busy"
     :error="actionError"
     @close="emit('closeDelete')"
@@ -156,7 +164,7 @@ const emit = defineEmits<{
         {{ t('由此保存的摘录仍保留，出处关联会解除。') }}
       </p>
       <p class="form-note">{{ t('操作前会保存快照，可在「数据与备份」中恢复。') }}</p>
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('closeDelete')">
           {{ t('取消') }}</UiButton
         ><UiButton variant="danger" type="button" :disabled="busy" @click="emit('confirmDelete')">
@@ -168,11 +176,6 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.source-excerpt-form,
-.source-details-form {
-  padding: 1.25rem 1.75rem;
-  overflow: auto;
-}
 .source-excerpt-form textarea {
   --ui-textarea-min-height: 10rem;
   max-height: 35vh;
@@ -180,14 +183,6 @@ const emit = defineEmits<{
   line-height: var(--line-height-ui);
 }
 .source-delete {
-  padding: 1.25rem 1.75rem;
   line-height: var(--line-height-ui);
-}
-@media (max-width: 720px) {
-  .source-excerpt-form,
-  .source-details-form,
-  .source-delete {
-    padding: 1rem;
-  }
 }
 </style>

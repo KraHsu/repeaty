@@ -17,6 +17,7 @@ import { useApplicationLifecycle } from '../app/useApplicationLifecycle'
 import type { useLibrary } from '../composables/useLibrary'
 import type { createPluginApi } from './sdk'
 import AppPage from '../components/AppPage.vue'
+import AppModal from '../components/AppModal.vue'
 import type { MaterialHostApi, MaterialSearchPage } from '@repeaty/plugin-api'
 import { createPluginPreferences, PLUGIN_PREFERENCES_KEY } from './preferences'
 
@@ -716,6 +717,7 @@ it('isolates SDK pages and widgets per app and clears them on disable, scope cha
   const register = (api: ReturnType<typeof createPluginApi>) => {
     apis.push(api)
     expect(api.AppPage).toBe(AppPage)
+    expect(api.AppModal).toBe(AppModal)
     api.registerPage(page())
     api.registerWidget({ ...page(), placement: 'overview.bottom' })
   }

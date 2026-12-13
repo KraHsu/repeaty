@@ -69,14 +69,14 @@ describe('NoteEditor continuous creation UX and progressive disclosure', () => {
     expect(host.querySelector('#note-format')).not.toBeNull()
     expect(host.querySelector('#note-study-priority')).not.toBeNull()
 
-    // Footer order: 取消 (ghost, left) ... 保存并继续 (secondary + kbd) + 保存卡片 (primary + kbd).
+    // Footer order (macOS): 保存并继续 (secondary + kbd, left) ... 取消 (secondary) + 保存卡片 (primary + kbd).
     const footerButtons = [...host.querySelectorAll<HTMLButtonElement>('.editor-actions > button')]
     expect(footerButtons).toHaveLength(3)
-    expect(footerButtons[0]!.textContent?.trim()).toBe('取消')
-    expect(footerButtons[0]!.dataset.variant).toBe('ghost')
-    expect(footerButtons[1]!.textContent).toContain('保存并继续')
-    expect(footerButtons[1]!.dataset.variant).toBe('secondary')
-    expect(footerButtons[1]!.querySelector('kbd')?.textContent).toContain('Enter')
+    expect(footerButtons[0]!.textContent).toContain('保存并继续')
+    expect(footerButtons[0]!.dataset.variant).toBe('secondary')
+    expect(footerButtons[0]!.querySelector('kbd')?.textContent).toContain('Enter')
+    expect(footerButtons[1]!.textContent?.trim()).toBe('取消')
+    expect(footerButtons[1]!.classList.contains('editor-cancel')).toBe(true)
     expect(footerButtons[2]!.textContent).toContain('保存卡片')
     expect(footerButtons[2]!.dataset.variant).toBe('primary')
     expect(footerButtons[2]!.querySelector('kbd')?.textContent).toContain('Shift+Enter')
@@ -104,5 +104,51 @@ describe('NoteEditor continuous creation UX and progressive disclosure', () => {
     await nextTick()
     expect(submit).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes Cancel through the same unsaved-changes guard as Escape and the close button', async () => {
+    setLocale('zh-CN')
+    const library = fixture()
+    const onClose = vi.fn()
+    const host = mountEditor({
+      library,
+      note: library.notes[0],
+      busy: false,
+      submit: vi.fn(async () => true),
+      getMedia: async () => undefined,
+      onClose,
+    })
+    await nextTick()
+    const cancel = host.querySelector<HTMLButtonElement>('.editor-cancel')!
+    // A clean editor closes right away.
+    cancel.click()
+    await nextTick()
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    const front = host.querySelector<HTMLTextAreaElement>('#card-front')!
+    front.value = 'Edited question'
+    front.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    cancel.click()
+    await nextTick()
+    expect(onClose).toHaveBeenCalledTimes(1)
+    const guard = host.querySelector<HTMLElement>('.editor-discard-guard')!
+    expect(guard).not.toBeNull()
+    const keep = [...guard.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '继续编辑',
+    )!
+    keep.click()
+    await nextTick()
+    expect(host.querySelector('.editor-discard-guard')).toBeNull()
+    expect(front.value).toBe('Edited question')
+
+    cancel.click()
+    await nextTick()
+    const discard = [...host.querySelectorAll('.editor-discard-guard button')].find(
+      (button) => button.textContent?.trim() === '放弃并关闭',
+    ) as HTMLButtonElement
+    discard.click()
+    await nextTick()
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 })

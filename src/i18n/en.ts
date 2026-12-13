@@ -16,7 +16,9 @@ import { appearanceMessages } from './appearance'
 import { syncMessages } from './sync'
 import { proxyMessages } from './proxy'
 import { logMessages } from './logs'
+import { macosSheetMessages } from './macos-sheets'
 export const en = {
+  ...macosSheetMessages,
   ...logMessages,
   ...proxyMessages,
   ...syncMessages,

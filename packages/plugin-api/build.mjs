@@ -40,6 +40,7 @@ const runtimeExports = [
   'PracticeHistory',
   'AttemptBody',
   'AppPage',
+  'AppModal',
   'SettingGroup',
   'SettingSection',
   'SettingField',
