@@ -598,9 +598,6 @@
   }
 
   @media (max-width: 1200px) {
-    .b-global-counts {
-      display: none;
-    }
     .review-space.b-review-space {
       padding: 1rem 1.5rem 1.75rem;
     }

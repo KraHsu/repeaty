@@ -47,11 +47,11 @@ VITE_BASE_PATH=/repeaty/ npm run build
 VITE_BASE_PATH=/repeaty/ npx playwright test --config config/playwright.config.ts tests/browser-workspace.spec.ts --workers=2
 ```
 
-Playwright 的静态、桌面与服务器套件默认分别输出到 `test-results/web/`、`test-results/desktop/` 和 `test-results/server/`。每次运行会清理所属输出目录；同一套件并行或分批保留结果时，使用不同的 `--output=test-results/<本次运行名称>`。本地日志和独立截图放在 `test-results/local-logs/`、`test-results/qa/` 等套件目录之外。千张卡的浏览器回归会在该测试输出目录保存 `rating-responsiveness.json`，记录操作耗时和帧间隔，测量口径见[性能记录](PERFORMANCE.md#浏览器工作目录试用)。
+Playwright 的静态与桌面套件默认分别输出到 `test-results/web/` 和 `test-results/desktop/`。每次运行会清理所属输出目录；同一套件并行或分批保留结果时，使用不同的 `--output=test-results/<本次运行名称>`。本地日志和独立截图放在 `test-results/local-logs/`、`test-results/qa/` 等套件目录之外。千张卡的浏览器回归会在该测试输出目录保存 `rating-responsiveness.json`，记录操作耗时和帧间隔，测量口径见[性能记录](PERFORMANCE.md#浏览器工作目录试用)。
 
 ## 界面文案
 
-设置、卡片编辑、复习、学习材料、弹窗及插件交互使用[共用控件与排版规范](DESIGN_SYSTEM.md)，从本体组件或公开 SDK 引入同一组 Nuxt UI 控件。普通设置用 `SettingField`；复杂表单用 `UiInput`、`UiTextarea`、`UiSelect` 等公开组件，通过 `inputRef` / `textareaRef` 保留原生选区与代码编辑行为。旧样式指令仅保留 SDK 导出兼容，不用于新界面。业务保存、评分和关闭规则继续由原组件管理。组件配置位于 `config/ui.ts`，主题和字号映射位于 `src/styles/nuxt-ui.css`，应用排版变量位于 `tokens.css`；不要在页面内另建开关、控件边线或零散字号。新增 UI 依赖的版本与许可见[第三方归属](third-party/nuxt-ui.md)。
+设置、卡片编辑、复习、学习材料、弹窗及插件交互使用[共用控件与排版规范](DESIGN_SYSTEM.md)，从本体组件或公开 SDK 引入同一组 Nuxt UI 控件。普通设置用 `SettingField`；复杂表单用 `UiInput`、`UiTextarea`、`UiSelect` 等公开组件，通过 `inputRef` / `textareaRef` 保留原生选区与代码编辑行为。旧 `vUiControl` / `vUiButton` 样式指令已移除。业务保存、评分和关闭规则继续由原组件管理。组件配置位于 `config/ui.ts`，主题和字号映射位于 `src/styles/nuxt-ui.css`，应用排版变量位于 `tokens.css`；不要在页面内另建开关、控件边线或零散字号。新增 UI 依赖的版本与许可见[第三方归属](third-party/nuxt-ui.md)。
 
 标题使用功能名或当前状态，按钮写明操作。提示说明操作结果、限制和下一步，不添加励志口号、装饰性英文或无关说明。中英文一起维护，修改时保留计数参数与用户内容；已存储的筛选状态和快照原因不能随文案改名。
 
@@ -59,7 +59,7 @@ Playwright 的静态、桌面与服务器套件默认分别输出到 `test-resul
 
 ## 大数据量存储
 
-纯前端版的 IndexedDB v21 将卡组、笔记、卡片、复习记录、练习、提交、材料元数据、媒体元数据和常用筛选分别存储，图片、音频和材料原文保存为独立 Blob。提交另有不含代码与裁判详情的摘要索引，首次升级时从原记录建立。完整提交、摘要和修订号在同一事务中更新；旧标签页不能覆盖新数据。首次打开自动迁移旧数据库，迁移校验失败时保留原记录。v9 起另有桌面本地库使用的 `cardDrafts` 辅助表，网页版本不提供草稿入口；v10 起的阅读位置、v11 的日期安排与归档状态、v12 的阅读优先级、v13 的独立摘录类型 / 出处、v14 的递增间隔与 v15 的多级出处与 v16 的自适应反馈保存在材料记录中，沿用原表。v17–20 增加材料操作收据、持久撤销、材料组织与文档资源；v21 增加来源连接和待确认候选，收件箱及来源绑定保存在材料记录中。
+纯前端版的 IndexedDB v26 将卡组、笔记、卡片、复习记录、练习、提交、材料元数据、媒体元数据和常用筛选分别存储，图片、音频和材料原文保存为独立 Blob。提交另有不含代码与裁判详情的摘要索引，首次升级时从原记录建立。完整提交、摘要和修订号在同一事务中更新；旧标签页不能覆盖新数据。首次打开自动迁移旧数据库，迁移校验失败时保留原记录。v9 起另有桌面本地库使用的 `cardDrafts` 辅助表，网页版本不提供草稿入口；v10 起的阅读位置、v11 的日期安排与归档状态、v12 的阅读优先级、v13 的独立摘录类型 / 出处、v14 的递增间隔与 v15 的多级出处与 v16 的自适应反馈保存在材料记录中，沿用原表。v17–21 增加材料操作收据、持久撤销、材料组织、文档资源、来源连接和待确认候选；v22–26 进一步扩展学习设置、事件与活跃时长、自动化收据与虚拟引用集合、退役记录索引以及端到端设备同步状态。
 
 启动时读取题面、调度状态和历史摘要，提交代码与裁判详情在展开时读取，收起后释放视图中的正文。提交、判题状态和评分只校验变化记录及引用关系；导入、编辑等结构变化继续执行完整校验。两处历史入口每页显示 20 次练习，查看往次代码须成功读取后才记为查看答案。
 
@@ -79,11 +79,9 @@ Markdown 使用 [highlight.js 的显式语言接口](https://highlightjs.readthe
 
 `npm run benchmark -- --history --runs 3` 另测 2 万次练习、6 万份代码下的加载、堆内存、历史筛选、提交、评分与流式导出。先建立数据，再重载页面测量，逐轮输出原始值和中位数。[基准方法、结果与限制](PERFORMANCE.md)。
 
-带后端版使用 SQLite：九个实体表按记录保存 JSON 字段，附件放入独立 BLOB 表，引用使用外键与索引。请求只发送变更记录；服务在一个事务中检查修订号、记录格式和引用，写入增量历史与新记录。SQLite 数据库版本使用 `PRAGMA user_version`，当前为 10，学习数据版本为 13，后端 API 为 v11。实体 JSON Schema 从前端 Zod 模型生成并由 CI 检查一致性，Rust 另行检查跨记录引用和附件大小。它不是把整个学习库保存成一份 JSON 文件。
+桌面工作目录使用 Rust + SQLite（`crates/workspace-store/`）：正文以 Markdown 文件存放，学习状态、映射、增量历史与附件元数据保存在 `.repeaty/state.sqlite3`，附件内容以不可变快照文件单独保存。写入只发送变更记录；同一事务检查修订号、记录格式、跨记录引用和工作文件基线，再写入增量历史与新记录。SQLite 数据库版本使用 `PRAGMA user_version`（当前兼容 10–18，按功能首次写入渐进提升），工作目录格式为 3，学习库 payload 为 v19，设备同步协议为 v2。实体 JSON Schema 从前端 Zod 模型生成并由 CI 检查一致性，Rust 另行检查跨记录引用和附件大小。详情见[桌面工作目录](WORKSPACE_MODE.md)与[桌面客户端](DESKTOP.md)。
 
-媒体先上传，之后与学习记录的引用一起提交；同一 ID 的内容不可改写，防止破坏旧快照。上传失败不提交学习记录，未引用上传保留一天再清理。客户端失去写入响应时不会自动重试覆盖，修订冲突要求刷新。支持 `historyVersion: 1` 的 API v11 服务提供 `/library/summary` 与 `/library/attempts`，代码单独按编号或批次读取；请求绑定账户与修订号。没有摘要能力的 API v11 服务读取完整库；API v10 及更早服务需先升级。搜索仍使用内存中的题面和摘要；单次结构化提交上限 64 MiB，媒体独立上传。详情见[桌面客户端](DESKTOP.md)。
-
-`.repeaty` 导出按修订号分批读取完整提交，批次之间检查版本与记录顺序，库发生变化时中止导出。JSON 导出与快照恢复按需载入完整记录。当前学习数据为 v13、`.repeaty` 容器为 v10，摘要不属于备份格式，不会替代已保存的代码。
+`.repeaty` 导出按修订号分批读取完整提交，批次之间检查版本与记录顺序，库发生变化时中止导出。JSON 导出与快照恢复按需载入完整记录。当前学习库 payload 为 v19、JSON 备份为 v19、`.repeaty` 容器为 v16（`libraryVersion: 19`），摘要不属于备份格式，不会替代已保存的代码。
 
 ## 离线启动与部署
 
@@ -127,7 +125,7 @@ Fork 后需在自己的仓库启用 Pages 的 GitHub Actions 发布源，并单�
 
 ## 技术边界与结构
 
-桌面直接使用工作目录，是当前主要产品入口；在线版独立运行于浏览器。既有服务端适配器使用 Rust + Axum + SQLite，保留基本账户，但桌面不再连接上游服务。本轮不包含订阅、支付、商业云同步或团队协作。
+桌面直接使用工作目录（Rust `crates/workspace-store/`），是当前主要产品入口；在线版独立运行于浏览器，无后端依赖。多端设备同步采用端到端加密公网中继（同步协议 v2），不引入上游账号服务。本轮不包含订阅、支付、商业云同步或团队协作。
 
 根组件只组合视图，由 `src/app/createApplication.ts` 连接控制器。共享学习库、导航、通知与在线试用状态分别由 Pinia store 管理；应用服务拆到 `src/application/`，不依赖 Vue 或 Pinia。VueUse 仅用于重复的界面定时器、事件和通知尺寸观察。状态归属、异步隔离与验证入口见[前端结构](FRONTEND_ARCHITECTURE.md)。
 
@@ -161,11 +159,11 @@ Anki `.apkg` 在同源 Worker 中通过 sql.js 读取，HTML 用 parse5 作为�
 
 0.13.0 增加受选区授权限制的 `repeaty_selected_excerpt` 与 `repeaty_propose_cards`；0.14.0 将已接收草稿保存到独立 IndexedDB 表，写入成功后才返回回执。`core/draft-proposals.ts` 管理选区、批次重试与容量；`core/card-draft-data.ts` 校验持久记录与附件，`desktop/drafts.ts` 负责恢复与作用域代次检查。`DraftWorkbench` 复用 NoteEditor，明确保存编辑或确认调用 `saveExcerptNote`；确认时生成正式记录与消费草稿使用同一事务。辅助表不参与正式修订、检查点和备份，不持久化授权。[ADR 003](adr/003-mcp-card-drafts.md) · [ADR 004](adr/004-persistent-card-drafts.md)。
 
-当前桌面与浏览器数据格式为 Library v15、IndexedDB v19、SQLite v13、`.repeaty` v12 和 JSON 备份 v15；已退役账号服务的 HTTP API 仍为 v11。材料工作台新增文件夹、版本批注、属性与独立草稿，内部版本门槛见 [工作目录](WORKSPACE_MODE.md)。0.26.0 为阅读自适应状态升级版本门槛，Library v12 不补写反馈与确认次数。0.24.0 为多级出处语义升级版本门槛，旧客户端不能处理新关系；记录表结构不变。Library v11 保留全部既有来源与学习记录。Library v10 保留已有阅读设置与独立摘录，不补写间隔。Library v9 保留已有阅读设置，不补写摘录类型；v8 升级时保留阅读安排，未设置优先级时按普通处理；v7 保留阅读位置，没有安排的材料默认可读；v6 保留材料且不补写位置，更早版本补空材料列表。原 ID、FSRS 状态、记录、检查点与待确认草稿保留；旧客户端拒绝写入新版本数据库。旧 `.repeaty` v1–v9 和 JSON 备份仍可恢复。服务端校验来源、快照和摘录引用，按材料逐份读取正文验证位置，避免批量恢复时同时缓存全部原文。
+当前产品版本为 0.29.0，桌面与浏览器数据格式为 Library payload v19、IndexedDB v26、SQLite `user_version` 10–18（工作目录格式 3）、`.repeaty` v16（`libraryVersion: 19`）、JSON 备份 v19，设备同步协议为 v2。各内部版本门槛见 [工作目录](WORKSPACE_MODE.md)。0.26.0 为阅读自适应状态升级版本门槛，Library v12 不补写反馈与确认次数。0.24.0 为多级出处语义升级版本门槛，旧客户端不能处理新关系；记录表结构不变。Library v11 保留全部既有来源与学习记录。Library v10 保留已有阅读设置与独立摘录，不补写间隔。Library v9 保留已有阅读设置，不补写摘录类型；v8 升级时保留阅读安排，未设置优先级时按普通处理；v7 保留阅读位置，没有安排的材料默认可读；v6 保留材料且不补写位置，更早版本补空材料列表。原 ID、FSRS 状态、记录、检查点与待确认草稿保留；旧客户端拒绝写入新版本数据库。旧 `.repeaty` v1–v15 和 JSON 备份仍可恢复。前端与 Rust 存储分别校验来源、快照和摘录引用，按材料逐份读取正文验证位置，避免批量恢复时同时缓存全部原文。
 
 Anki 集成只规划导入，不计划提供 Repeaty → Anki 导出。尚未实现 Anki 进度迁移、自定义字段 / HTML 模板、所见即所得富文本编辑器、图片遮挡、嵌套挖空、FSRS 参数训练。
 
-仓库根目录也是 Vite 的前端项目根，`index.html` 保留为页面入口；Rust 服务与桌面宿主分别在自己的子目录中。Vite、Playwright 和原生联测配置集中在 `config/`。插件源码是 `plugins/` 中的独立项目，公开 SDK 与构建命令位于 `packages/plugin-api/`，宿主构建只复制 `plugins/packages/` 中固定的预构建包。npm 脚本显式指定配置路径；直接调用工具时也需传入对应的 `--config`。`tsconfig.json` 和编辑、格式工具配置保留在根目录，供工具自动发现。
+仓库根目录也是 Vite 的前端项目根，`index.html` 保留为页面入口；Rust 桌面宿主与共享目录存储分别位于 `src-tauri/` 与 `crates/workspace-store/`。Vite、Playwright 和原生联测配置集中在 `config/`。插件源码是 `plugins/` 中的独立项目，公开 SDK 与构建命令位于 `packages/plugin-api/`，宿主构建只复制 `plugins/packages/` 中固定的预构建包。npm 脚本显式指定配置路径；直接调用工具时也需传入对应的 `--config`。`tsconfig.json` 和编辑、格式工具配置保留在根目录，供工具自动发现。
 
 ```text
 index.html          # Vite 页面入口
@@ -177,7 +175,7 @@ plugins/
   typed-answer/     # 独立输入答案示例项目
   packages/         # 固定的预构建 .repeaty-plugin 分发包
 src/core/
-  model.ts           # v13 笔记 / 卡片 / 媒体 / 练习模型与卡片生成
+  model.ts           # v19 笔记 / 卡片 / 媒体 / 练习模型与卡片生成
   practice-data.ts   # 练习、代码提交与结果 Schema
   practice.ts        # 提交状态、幂等与练习完成
   legacy.ts          # 冻结的 v1 校验模型
@@ -200,11 +198,10 @@ src/core/
   backups.ts         # 旧版 JSON 备份兼容
   media.ts           # 附件校验
 src/plugins/        # 外部包校验、运行时、SDK 桥与核心卡片适配
-src/backend/        # HTTP 客户端、SQLite 服务的增量存储适配
-src/platform/       # 构建时选择桌面、浏览器或既有服务端适配器
+src/platform/       # 构建时选择桌面或浏览器静态适配器
 src/browser/        # 只读目录、SQLite WASM Worker 与页面内试用副本
 src/desktop/        # 原生连接、MCP 桥接、持久草稿与确认界面
-server/             # Rust 账户服务、每账户 SQLite、Schema 与测试
+src/sync/           # 端到端加密设备同步（协议 v2）、投影与合并
 src-tauri/          # Tauri 桌面入口、工作目录 IPC、MCP 与通用插件能力
 crates/workspace-store/ # Markdown、SQLite、文件检测与事务存储
 src/i18n/           # 双语词典、语言偏好、格式化与 DOM 回归测试
@@ -224,7 +221,7 @@ docs/               # 使用指南、开发文档与 README 插图
 
 ## 题目插件
 
-插件在运行时安装和加载，官方插件也不进入宿主编译图。题目接口为 `showQuestion` / `showAnswer`，可选编辑器、设置和历史页；显示插件提供 `reviewPanel`。`kind: 'frontend'` 可在所有版本使用，`kind: 'local'` 依赖桌面通用原生能力。插件 JavaScript 运行于 WebView，不是 Node.js；账户服务不执行插件代码。
+插件在运行时安装和加载，官方插件也不进入宿主编译图。题目接口为 `showQuestion` / `showAnswer`，可选编辑器和历史页（配置统一通过 `registerSettings()` 注册）；显示插件提供 `reviewPanel`。`kind: 'frontend'` 可在所有版本使用，`kind: 'local'` 依赖桌面通用原生能力。插件 JavaScript 运行于 WebView，不是 Node.js。
 
 独立开发时运行对应项目的类型检查和测试，使用 `npm run build --prefix plugins/review-history` 单次构建，或 `npm run dev --prefix plugins/review-history` 监视插件源码。可用 `--outdir` 输出到专门的临时学习目录，构建成功后在应用中重新扫描并确认启用，不使用日常学习库。SDK 当前通过 `npm pack --workspace @repeaty/plugin-api` 交付本地 tarball，尚未发布到 npm；独立插件仓库只安装 SDK 与自身依赖，无需应用源码。更新官方分发产物时单独更新 `plugins/packages/`；主程序构建和安装插件都不编译插件源码。接口、开发示例、存储与信任边界见[插件开发](PLUGINS.md)。官方 LeetCode 的登录配置、判题规则和限制见[LeetCode 插件](LEETCODE.md)。
 

@@ -62,8 +62,6 @@ export interface QuestionPlugin {
   showAnswer: Component
   editor?: Component
   description?: string
-  /** @deprecated Register contributions through registerSettings instead. */
-  settings?: Component
   /** Read-only practice history. Receives PracticeHistoryProps. */
   history?: Component
   createLabel?: string
@@ -83,8 +81,6 @@ export interface ReviewPanelPlugin {
   version: number
   description?: string
   reviewPanel: Component
-  /** @deprecated Register contributions through registerSettings instead. */
-  settings?: Component
   dispose?: () => void | Promise<void>
 }
 /** An extension plugin registers at least one page, widget, or material contribution. */
@@ -116,11 +112,7 @@ export interface PluginInstallation {
   commands?: readonly MaterialCommandContribution[]
   searchProviders?: readonly MaterialSearchProviderContribution[]
   enabledByDefault?: boolean
-  builtin?: boolean
 }
 
 /** Browser editions cannot install desktop local plugins. */
 export type FrontendPlugin = PluginDefinition & { kind: 'frontend' }
-export type FrontendPluginInstallation = Omit<PluginInstallation, 'plugin'> & {
-  plugin: FrontendPlugin
-}

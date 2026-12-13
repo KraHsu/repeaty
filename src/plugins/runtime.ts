@@ -2,7 +2,6 @@ import { markRaw, shallowReactive } from 'vue'
 import type { PluginInstallation, PluginDefinition } from './types'
 import { createMaterialRegistrations, type MaterialRegistrations } from './materials'
 import { bundleSchema, type PluginBundle } from './package'
-import { assertPluginSupported } from './retired-official'
 import {
   validateSettingsContribution,
   type PluginSettingsContribution,
@@ -62,7 +61,6 @@ export class PluginRuntime {
     },
   ) {
     const bundle = bundleSchema.parse(raw)
-    assertPluginSupported(bundle.manifest.id)
     if (['flashcard', 'unavailable'].includes(bundle.manifest.id))
       throw new Error('插件标识为保留名称。')
     const epoch = this.generation
@@ -76,7 +74,6 @@ export class PluginRuntime {
     let definition: PluginDefinition | undefined
     let installation: PluginInstallation | undefined
     let published = false
-    let explicitSettings = false
     let disposed = false
     const current = () =>
       !disposed &&
@@ -90,7 +87,6 @@ export class PluginRuntime {
       validateSettingsContribution(contribution)
       if (settings.some((entry) => entry.id === contribution.id))
         throw new Error('插件设置标识重复。')
-      explicitSettings = true
       // Each registration is a separate lifetime, even when a plugin reuses its declaration.
       // Evaluate getters against the source so class-private state and reactive reads still work.
       const registration = markRaw(
@@ -225,19 +221,6 @@ export class PluginRuntime {
       )
         throw new Error('插件定义与清单不一致。')
       if (!current()) throw new Error('学习库已切换，插件加载已取消。')
-      if (!explicitSettings && 'settings' in definition && definition.settings) {
-        const plugin = definition
-        registerSettings({
-          id: 'legacy',
-          get title() {
-            return plugin.label
-          },
-          get description() {
-            return plugin.description
-          },
-          component: plugin.settings,
-        })
-      }
       if (bundle.styles && typeof document !== 'undefined') {
         styles = document.createElement('style')
         styles.dataset.repeatyPlugin = definition.id

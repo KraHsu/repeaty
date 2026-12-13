@@ -6,7 +6,7 @@ SDK 1.15 新增[插件本地化与可靠设置保存](INTERFACE_LANGUAGES.md#插
 
 设置与表单使用 SDK 的 `SettingGroup`、`SettingSection`、`SettingField`，状态和提示分别使用 `UiStatus`、`UiNotice`，操作使用 `UiButton`、`UiIconButton`。这些接口由宿主中的 Nuxt UI 绘制；官方插件的编辑、答题、提交恢复及历史交互使用同一实现。复杂编辑器使用 `UiInput`、`UiTextarea` 等公开控件，不导入 Nuxt UI 或软件内部模块。见[界面规范](DESIGN_SYSTEM.md)及[控件独立示例](examples/settings-plugin/README.md)。
 
-本页描述当前开发分支的外置插件机制，尚未随新安装包发布。发布页既有的 0.27.0 安装包不代表本分支的实现，也不能作为这套插件机制的安装或 GUI 验收产物。
+本页描述当前版本（0.29.0）的外置插件机制与公开 SDK 契约。旧版安装包不包含新增接口，相关能力需要配套的宿主版本。
 
 Repeaty 在运行时加载外置插件。官方答题历史、LeetCode、复习热力图和第三方插件使用同一包格式与公开 SDK；安装、更新或移除插件不需要重新编译主程序。普通卡片渲染和缺失插件提示保留为核心能力。
 
@@ -16,7 +16,7 @@ Repeaty 在运行时加载外置插件。官方答题历史、LeetCode、复习�
 
 ## 页面与界面扩展边界
 
-插件可使用[受宿主确认的原生网络与设备凭据](PLUGIN_NETWORK.md)连接学习内容来源。授权按当前学习库和插件启用实例隔离，设备凭据不随库移动。网站与博客发布插件及公开发布投影 API 已移除；旧库中的对应插件不再运行，保留插件数据并可从插件页卸载。
+插件可使用[受宿主确认的原生网络与设备凭据](PLUGIN_NETWORK.md)连接学习内容来源。授权按当前学习库和插件启用实例隔离，设备凭据不随库移动。网站与博客发布插件及公开发布投影 API 已移除。
 
 SDK 1.13.0 增加带宿主授权、预览、事务及幂等收据的[自动化接口](PLUGIN_AUTOMATION.md)，以及设备模型连接。独立官方[学习助手](../plugins/assistant/README.md)提供会话、授权材料问答和可审查的整理建议；通过插件页面安装、启停和卸载。
 
@@ -318,7 +318,7 @@ registerSettings(configuration)
 
 凭据连接等复杂配置可注册 `component`，用 `SettingSection`、`SettingField` 和共享状态组件组织；组件只在相应设置分类挂载。分区支持 `title`、`description`、`level`（3或4）和 `#actions`。插件名称与总说明由宿主展示一次，字段帮助贴近控件；状态使用 `UiStatus`，错误或操作结果使用 `UiNotice`。长教程写入插件 README，在管理详情中查看。
 
-注册随插件实例撤销：加载失败不发布新入口，更新失败保留原入口；关闭、卸载和切换学习库不会让旧注册进入新作用域，也不会删除保存的偏好。旧包的 `settings` 组件由宿主适配为配置贡献，入口同样只出现在集中设置中；新插件使用注册接口。
+注册随插件实例撤销：加载失败不发布新入口，更新失败保留原入口；关闭、卸载和切换学习库不会让旧注册进入新作用域，也不会删除保存的偏好。插件配置统一通过 `registerSettings()` 注册（旧的 `definition.settings` 兼容回退已移除）。
 
 `UiStatus`提供中性、成功、警告、危险和忙碌外观，不自带实况播报；`UiNotice`支持信息、成功、警告和错误，可设置标题及操作插槽，默认语义分别为 `note`、`status`、`note` 和 `alert`，也可覆盖 `role`。字体和布局约定见[插件设置的信息结构](DESIGN_SYSTEM.md#插件设置的信息结构)。
 
@@ -344,7 +344,7 @@ function focusCode() {
 
 `SettingField type="range"`使用 Nuxt UI 滑块，拖动中预览、松手或键盘调整完成后按 `commit`提交；数值步进按 `step`处理。兼容的 `step="any"`在滑块界面中使用百万分之一的步进；需要更精确的数值时使用 `type="number" step="any"`。
 
-Nuxt UI、Reka UI、图标和 Vue 运行时由宿主提供，插件包不重复打入这些库；运行插件也不需要 Node.js。插件仍负责草稿、校验、提交与资源回收，新接口需要配套宿主。`vUiControl` / `vUiButton`保留为 deprecated 兼容导出，不再用于新插件或官方插件。
+Nuxt UI、Reka UI、图标和 Vue 运行时由宿主提供，插件包不重复打入这些库；运行插件也不需要 Node.js。插件仍负责草稿、校验、提交与资源回收，新接口需要配套宿主。旧的 `vUiControl` / `vUiButton` 兼容导出已移除，插件统一使用上述公开组件。
 
 - `readSetting()` / `writeSetting()` 管理当前插件的设置，宿主自动增加插件命名空间。可通过写入失败回调显示未保存状态。
 - `pluginData.get()` / `set()` 按插件和工作目录作用域存储草稿等 JSON 数据；不会混用其他学习库的数据。

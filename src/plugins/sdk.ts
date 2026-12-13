@@ -40,8 +40,6 @@ import {
   UiCheckbox,
   UiProgress,
   UiCollapsible,
-  vUiControl,
-  vUiButton,
 } from '../components/ui'
 
 const MediaList = vue.defineAsyncComponent(() => import('../components/MediaList.vue'))
@@ -74,6 +72,11 @@ export function createPluginApi(
     scheduler?: PluginTaskScheduler
     commandScheduler?: PluginTaskScheduler
     assets?: PluginAssets
+    settings?: {
+      readSetting?: typeof readSetting
+      writeSetting?: typeof writeSetting
+      persistSetting?: typeof persistSetting
+    }
   } = {},
 ) {
   let alive = true
@@ -82,6 +85,13 @@ export function createPluginApi(
   const taskOwner = Symbol(manifest.id)
   const scheduler = materialOptions.scheduler ?? new PluginTaskScheduler()
   const commandScheduler = materialOptions.commandScheduler ?? new PluginTaskScheduler(1)
+  const readPluginSetting = materialOptions.settings?.readSetting ?? readSetting
+  const writePluginSetting = materialOptions.settings?.writeSetting ?? writeSetting
+  const persistPluginSetting =
+    materialOptions.settings?.persistSetting ??
+    (materialOptions.settings?.readSetting || materialOptions.settings?.writeSetting
+      ? undefined
+      : persistSetting)
   disposers.push(() => {
     void nativePluginCall(manifest.id, 'http.dispose', { activationId }, scope).catch(() => {})
     if (manifest.permissions?.models)
@@ -396,8 +406,6 @@ export function createPluginApi(
     UiCheckbox,
     UiProgress,
     UiCollapsible,
-    vUiControl,
-    vUiButton,
     practiceContentRevision,
     hasAttemptBody,
     registerSettings(contribution: PluginSettingsContribution) {
@@ -466,15 +474,16 @@ export function createPluginApi(
     pluginData,
     readSetting(key: string) {
       guard()
-      return readSetting(settingsKey(key))
+      return readPluginSetting(settingsKey(key))
     },
     writeSetting(key: string, value: string, onError?: () => void) {
       guard()
-      writeSetting(settingsKey(key), value, onError)
+      writePluginSetting(settingsKey(key), value, onError)
     },
     async persistSetting(key: string, value: string) {
       guard()
-      await persistSetting(settingsKey(key), value)
+      if (!persistPluginSetting) throw new Error('无法保存插件设置，请重试。')
+      await persistPluginSetting(settingsKey(key), value)
       guard()
     },
     nativePlugin: native,

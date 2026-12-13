@@ -22,7 +22,6 @@ import {
   type PluginBundle,
   type PluginManifest,
 } from './package'
-import { assertPluginSupported } from './retired-official'
 import { PluginRuntime, type PluginModule } from './runtime'
 import { createPluginApi, evaluatePlugin } from './sdk'
 import { callPluginManage, currentPluginWorkspace } from '@repeaty-plugin-host'
@@ -130,15 +129,16 @@ export async function officialPluginBundles(options: { defaultsOnly?: boolean } 
 export function createPluginManager(options: PluginManagerEnvironment = {}) {
   const environment = { ...environmentFactory?.(), ...options }
   const read = environment.readSetting ?? readSetting,
-    write = environment.writeSetting ?? writeSetting
+    write = environment.writeSetting ?? writeSetting,
+    persistSettingAdapter =
+      environment.persistSetting ??
+      (environment.readSetting || environment.writeSetting ? undefined : persistSetting)
   const preferences =
     environment.preferences ??
     createPluginPreferences({
       read,
       write,
-      persist:
-        environment.persistSetting ??
-        (environment.readSetting || environment.writeSetting ? undefined : persistSetting),
+      persist: persistSettingAdapter,
     })
   let storage = environment.storage
   const pluginRuntime = new PluginRuntime()
@@ -579,6 +579,11 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
             },
             scheduler: taskScheduler,
             commandScheduler,
+            settings: {
+              readSetting: read,
+              writeSetting: write,
+              persistSetting: persistSettingAdapter,
+            },
           },
         )
         materialApi = api
@@ -701,7 +706,6 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
       mutable()
       const scope = pluginScope.value,
         bundle = installBundleSchema.parse(raw)
-      assertPluginSupported(bundle.manifest.id)
       if (bundle.manifest.kind === 'local' && !desktopEdition)
         throw new Error('此插件仅在桌面版可用。')
       const previous = pluginPackages.find((entry) => entry.id === bundle.manifest.id)
@@ -760,7 +764,6 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
       const entry = pluginPackages.find((entry) => entry.id === id)
       if (!entry?.bundle) throw new Error('插件包不存在。')
       if (enabled) {
-        assertPluginSupported(entry.id)
         if (!entry.trusted) {
           const hash = await packageHash(entry.bundle)
           await assertScope(pluginScope.value, generation)

@@ -53,8 +53,6 @@ const runtimeExports = [
   'UiCheckbox',
   'UiProgress',
   'UiCollapsible',
-  'vUiControl',
-  'vUiButton',
   'pluginData',
   'nativePlugin',
   'onDispose',

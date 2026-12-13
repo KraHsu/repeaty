@@ -1043,8 +1043,7 @@
     justify-content: center;
     white-space: nowrap;
   }
-  .app-layout:not(.desktop-window) .sources-page .source-list-switch,
-  .app-layout:not(.desktop-window) .sources-page .source-list-toggle {
+  .app-layout:not(.desktop-window) .sources-page .source-list-switch {
     padding: 2px;
     gap: 2px;
     margin: 0.5rem 0;
@@ -1052,7 +1051,6 @@
     background: var(--app-rail);
   }
   .app-layout:not(.desktop-window) .sources-page .source-list-switch > button.ui-button,
-  .app-layout:not(.desktop-window) .sources-page .source-list-toggle > button.ui-button,
   .app-layout:not(.desktop-window) .sources-page .source-list-pages > button.ui-button {
     min-height: var(--touch-min, 44px);
     height: auto;

@@ -8,18 +8,6 @@ import type { RegisterPluginPage, PluginPageContribution } from './pages'
 import type { RegisterPluginWidget, PluginWidgetContribution } from './widgets'
 
 const runtimes: PluginRuntime[] = []
-
-it.each(['static-publish', 'wordpress-publish', 'discourse-publish'])(
-  'never evaluates a previously installed %s package or registers its views',
-  async (id) => {
-    const value = runtime()
-    const evaluate = vi.fn(async () => ({ default: definition(id) }))
-    await expect(value.load(bundle(id), evaluate)).rejects.toThrow('网站发布功能已移除')
-    expect(evaluate).not.toHaveBeenCalled()
-    expect(value.installations).toHaveLength(0)
-    expect(styles()).toHaveLength(0)
-  },
-)
 const ownedIds = new Set<string>()
 function runtime() {
   const value = new PluginRuntime()
@@ -465,22 +453,6 @@ it('cancels staged settings when the library closes during an asynchronous plugi
   finish()
   await expect(pending).rejects.toThrow('已切换')
   expect(value.installations).toHaveLength(0)
-})
-
-it('places legacy views in the settings registry while explicit registrations take precedence', async () => {
-  const value = runtime()
-  const view = { template: '<div>Legacy settings</div>' }
-  const legacy = await value.load(bundle(), async () => ({
-    default: { ...definition(), settings: view },
-  }))
-  expect(legacy.settings?.[0]?.component).toBe(view)
-  expect(legacy.settings?.[0]?.title).toBe('example')
-  const modern = await value.load(bundle(), async (_code, _disposers, register) => {
-    register(settingsEntry())
-    return { default: { ...definition(), settings: view } }
-  })
-  expect(modern.settings?.map(({ id }) => id)).toEqual(['display'])
-  expect(legacy.settings).toHaveLength(0)
 })
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.close()))
