@@ -1,5 +1,6 @@
 import { createApp, nextTick } from 'vue'
 import App from '../src/App.vue'
+import '../src/styles/nuxt-ui.css'
 import '../src/style.css'
 import { fixture, now } from '../src/core/test-fixtures'
 import { createRepository } from '../src/core/storage'
@@ -65,13 +66,20 @@ async function benchmark(prepared: Awaited<ReturnType<typeof prepare>>) {
   observer.observe({ type: 'longtask', buffered: false })
   const start = performance.now()
   app.mount(root)
-  await until(() => !!root.querySelector('.deck-review'))
+  await until(() => {
+    const button = root.querySelector<HTMLButtonElement>('.b-start-review')
+    return Boolean(button && !button.disabled)
+  })
   const startupMs = performance.now() - start
-  root.querySelector<HTMLButtonElement>('.deck-review')!.click()
+  root.querySelector<HTMLButtonElement>('.b-start-review')!.click()
   await until(() => !!root.querySelector('.flashcard'))
   const samples: number[] = []
   for (let i = 0; i < 8; i++) {
-    root.querySelector<HTMLButtonElement>('.reveal-action button')!.click()
+    await until(() => {
+      const reveal = root.querySelector<HTMLButtonElement>('.b-reveal-button')
+      return Boolean(reveal && !reveal.disabled)
+    })
+    root.querySelector<HTMLButtonElement>('.b-reveal-button')!.click()
     await nextTick()
     const button = root.querySelector<HTMLButtonElement>(
       `.grade-button.${i % 2 === 0 ? 'again' : 'good'}`,
@@ -83,7 +91,7 @@ async function benchmark(prepared: Awaited<ReturnType<typeof prepare>>) {
     await until(
       () =>
         root.querySelector('.flashcard')?.textContent !== before &&
-        !!root.querySelector('.reveal-action button'),
+        !!root.querySelector('.b-reveal-button'),
     )
     await frame()
     samples.push(performance.now() - clicked)

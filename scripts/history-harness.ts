@@ -6,6 +6,9 @@ import { reviewCard } from '../src/core/scheduler'
 import { exportArchive } from '../src/core/archive'
 import type { Attempt, Practice } from '../src/core/practice-data'
 import PracticeHistoryPanel from '../src/components/PracticeHistoryPanel.vue'
+import { installApplicationState } from '../src/stores'
+import '../src/styles/nuxt-ui.css'
+import '../src/style.css'
 
 const tick = async () => {
   await nextTick()
@@ -124,6 +127,7 @@ async function benchmark(prepared: Awaited<ReturnType<typeof prepare>>) {
           repo.getAttempt(id, saved.revision, signal),
       }),
   })
+  installApplicationState(app)
   await measure('historyMountMs', async () => {
     app.mount(host)
     await tick()
@@ -131,7 +135,7 @@ async function benchmark(prepared: Awaited<ReturnType<typeof prepare>>) {
   const initialCodeNodes = host.querySelectorAll('.attempt-code').length
   if (host.querySelectorAll('.practice-history').length !== 20)
     throw new Error('History pagination mismatch')
-  const search = host.querySelector<HTMLInputElement>('.search-field input')!
+  const search = host.querySelector<HTMLInputElement>('.history-search input')!
   await measure('historySearchMs', async () => {
     search.value = 'Problem 999'
     search.dispatchEvent(new Event('input', { bubbles: true }))
@@ -143,7 +147,7 @@ async function benchmark(prepared: Awaited<ReturnType<typeof prepare>>) {
     await tick()
   })
   await measure('expandCodeMs', async () => {
-    host.querySelector<HTMLDetailsElement>('.attempt-history')!.open = true
+    host.querySelector<HTMLButtonElement>('.attempt-history-trigger')!.click()
     for (let i = 0; i < 60; i++) {
       await tick()
       if (host.querySelector('.attempt-code code')) return
