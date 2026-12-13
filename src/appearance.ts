@@ -125,14 +125,16 @@ export const appearanceSchema = z.object({
   strongContrast: z.boolean().catch(false),
   materialIcons: z
     .record(z.enum(materialIconStates), materialIconSchema)
-    .catch(defaultMaterialIcons),
-  reviewIcons: z.record(z.enum(materialIconStates), materialIconSchema).catch(defaultMaterialIcons),
-  light: paletteSchema.catch(defaultPalettes.light),
-  dark: paletteSchema.catch(defaultPalettes.dark),
+    .catch(() => structuredClone(defaultMaterialIcons)),
+  reviewIcons: z
+    .record(z.enum(materialIconStates), materialIconSchema)
+    .catch(() => structuredClone(defaultMaterialIcons)),
+  light: paletteSchema.catch(() => structuredClone(defaultPalettes.light)),
+  dark: paletteSchema.catch(() => structuredClone(defaultPalettes.dark)),
   favorites: z
     .array(z.object({ name: z.string().min(1).max(60), light: paletteSchema, dark: paletteSchema }))
     .max(12)
-    .catch([]),
+    .catch(() => []),
 })
 export type Appearance = z.infer<typeof appearanceSchema>
 export type Palette = Appearance['light']
@@ -149,9 +151,25 @@ export function restoreAppearance() {
   }
   appearanceError.value = ''
 }
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    return a.every((item, index) => deepEqual(item, b[index]))
+  }
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every(
+    (key) =>
+      Object.hasOwn(b, key) &&
+      deepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  )
+}
 export function setAppearance<K extends keyof Appearance>(key: K, value: Appearance[K]) {
   const result = appearanceSchema.safeParse({ ...state, [key]: value })
-  if (!result.success || JSON.stringify(result.data[key]) !== JSON.stringify(value)) {
+  if (!result.success || !deepEqual(result.data[key], value)) {
     appearanceError.value = '设置值无效，请检查颜色、字体名称或数值范围。'
     return false
   }

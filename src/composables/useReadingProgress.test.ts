@@ -294,3 +294,54 @@ it('ignores a late failure from a previous scope while the new scope is saving',
   expect(progress.pending.size).toBe(0)
   expect(workspace.library.value.sources[0]!.reading?.offset).toBe(500)
 })
+
+it('awaits in-flight activeSave inside flush() until newer pending updates drain and skips idle busy timers', async () => {
+  const { progress, update, save, workspace } = setup()
+  const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+  workspace.busy.value = true
+  await nextTick()
+  workspace.busy.value = false
+  await nextTick()
+  // No pending reading updates -> busy flip must not schedule a timer.
+  expect(setTimeoutSpy).not.toHaveBeenCalled()
+
+  let finishFirst!: () => void
+  const firstGate = new Promise<void>((resolve) => {
+    finishFirst = resolve
+  })
+  const original = save.getMockImplementation()!
+  save.mockImplementationOnce(async (input, at) => {
+    await firstGate
+    await original(input, at)
+  })
+  progress.record(update(100), true)
+  progress.record(update(250))
+
+  let waiterResolved = false
+  const waiter = progress.flush().then(() => {
+    waiterResolved = true
+  })
+  await Promise.resolve()
+  expect(waiterResolved).toBe(false)
+
+  finishFirst()
+  await waiter
+  expect(progress.pending.size).toBe(0)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(workspace.library.value.sources[0]!.reading?.offset).toBe(250)
+
+  // Waiter exits without retrying if activeSave fails
+  let failActive!: (error: Error) => void
+  save.mockImplementationOnce(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        failActive = reject
+      }),
+  )
+  progress.record(update(400), true)
+  const failingWaiter = progress.flush()
+  failActive(new Error('disk-err'))
+  await failingWaiter
+  expect(save).toHaveBeenCalledTimes(3)
+  expect(progress.pending.get(update(0).sourceId)?.error).toEqual(new Error('disk-err'))
+})

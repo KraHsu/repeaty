@@ -1,7 +1,6 @@
 import { type DisplayMessage } from '../i18n'
-import { ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useNotifications, type NotifyOptions } from '../notifications'
-import { onScopeDispose } from 'vue'
 import type { useLibrary } from '../composables/useLibrary'
 import type { useStudyClock } from './useStudyClock'
 import { createScopedActionRunner } from '../application/scoped-actions'
@@ -26,7 +25,27 @@ export function useOperationRunner({
   onScopeDispose(() => {
     appAlive = false
   })
-  const notice = ref<OperationNotice | null>(null)
+  const noticeState = ref<OperationNotice | null>(null)
+  const actionNotice = ref<OperationNotice | null>(null)
+  const notice = computed<OperationNotice | null>({
+    get: () => noticeState.value,
+    set: (entry) => {
+      noticeState.value = entry
+      if (entry === null) {
+        actionNotice.value = null
+        return
+      }
+      notify(entry.text, entry.error ? 'error' : 'info', entry.context, entry.options)
+    },
+  })
+  watch(
+    () => workspace.scope.value,
+    () => {
+      noticeState.value = null
+      actionNotice.value = null
+    },
+    { flush: 'sync' },
+  )
   const run = createScopedActionRunner({
     scope: () => workspace.scope.value,
     alive: () => appAlive,
@@ -34,10 +53,13 @@ export function useOperationRunner({
     success(message, options) {
       refreshClock()
       if (options?.context) dismissNotificationContext(options.context)
-      notice.value = message ? { text: message, error: false, context: options?.context } : null
+      if (!options?.context || actionNotice.value?.context === options.context) {
+        actionNotice.value = null
+      }
+      if (message) notify(message, 'info', options?.context)
     },
     failure(error, options) {
-      notice.value = {
+      const entry: OperationNotice = {
         text: error instanceof Error ? error : '操作失败，请重试。',
         error: true,
         context: options?.context,
@@ -47,10 +69,16 @@ export function useOperationRunner({
           presentation: options?.presentation ?? 'auto',
         },
       }
+      notify(entry.text, 'error', entry.context, entry.options)
+      if (options?.context) {
+        actionNotice.value = entry
+      }
     },
   })
-  watch(notice, (entry) => {
-    if (entry) notify(entry.text, entry.error ? 'error' : 'info', entry.context, entry.options)
-  })
-  return { notice, run }
+  function modalError(context: string) {
+    return actionNotice.value?.error && actionNotice.value.context === context
+      ? actionNotice.value.text
+      : undefined
+  }
+  return { notice, actionNotice, modalError, run }
 }

@@ -163,7 +163,12 @@ export function useBackupActions({
   async function restoreSnapshot() {
     const data = pendingSnapshot.value
     snapshotGeneration += 1
-    if (data && (await run(() => workspace.restoreSnapshot(data), '快照已恢复'))) {
+    if (
+      data &&
+      (await run(() => workspace.restoreSnapshot(data), '快照已恢复', {
+        context: 'modal:snapshot',
+      }))
+    ) {
       readingProgress.clear()
       modal.value = null
       selectedDeck.value = ''
@@ -221,7 +226,10 @@ export function useBackupActions({
   }
   async function restoreBackup() {
     const data = pendingBackup.value
-    if (data && (await run(() => workspace.restore(data), '备份已恢复'))) {
+    if (
+      data &&
+      (await run(() => workspace.restore(data), '备份已恢复', { context: 'modal:import' }))
+    ) {
       readingProgress.clear()
       modal.value = null
       pendingBackup.value = undefined

@@ -188,4 +188,44 @@ describe('useTextHistory', () => {
       matchTextHistoryShortcut(new KeyboardEvent('keydown', { key: 'y', metaKey: true })),
     ).toBe(null)
   })
+
+  it('invalidates pending restoreSnapshot nextTick on reset() and immediately clears applying', async () => {
+    const el = document.createElement('textarea')
+    document.body.append(el)
+    const text = ref('old text')
+    el.value = text.value
+    const scope = effectScope()
+    const history = scope.run(() =>
+      useTextHistory({
+        element: () => el,
+        get: () => text.value,
+        set: (value) => {
+          text.value = value
+        },
+      }),
+    )!
+
+    history.record('edited text', 11, 11, { start: 0, end: 8 })
+    text.value = 'edited text'
+    el.value = 'edited text'
+
+    // Undo schedules a nextTick restoring 'old text'; immediately reset to a brand new card!
+    expect(history.undo()).toBe(true)
+    history.reset('new card')
+    text.value = 'new card'
+    el.value = 'new card'
+
+    // Input immediately after reset must NOT be swallowed by stale applying=true
+    el.value = 'new card!'
+    el.setSelectionRange(9, 9)
+    el.dispatchEvent(new Event('input'))
+    expect(history.canUndo.value).toBe(true)
+
+    await nextTick()
+    // The stale nextTick from undo() must NOT overwrite el.value with 'old text'
+    expect(el.value).toBe('new card!')
+
+    scope.stop()
+    el.remove()
+  })
 })

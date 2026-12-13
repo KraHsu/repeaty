@@ -286,3 +286,70 @@ it('discards an index completion delivered after a library switch', async () => 
   expect(controller.running.value).toEqual([])
   expect(controller.progress.value).toBe('')
 })
+
+it('keys progress and error per connectionId across concurrent scans and aborts exportOriginal on scope switch', async () => {
+  const connA = connection({ id: 'conn-a', title: 'Alpha' })
+  const connB = connection({ id: 'conn-b', title: 'Beta' })
+  const test = fixture(connA)
+  test.library.value = { sourceConnections: [connA, connB], sourceCandidates: [] }
+  const { controller } = test.mount()
+
+  // Authorize both connections with separate files
+  const fileA = file('Body A', 'A/a.md')
+  const fileB = file('   ', 'B/b.md') // empty triggers error on connB
+  const gateA = deferred<ArrayBuffer>()
+  vi.spyOn(fileA, 'arrayBuffer').mockReturnValue(gateA.promise)
+  await controller.save({ ...connA, files: [fileA] })
+  // Re-add connB since fake save replaces array with 1 item
+  test.library.value = {
+    sourceConnections: [test.library.value.sourceConnections[0]!, connB],
+    sourceCandidates: [],
+  }
+  await controller.save({ ...connB, files: [fileB] })
+  test.library.value = {
+    sourceConnections: [connA, test.library.value.sourceConnections[0]!],
+    sourceCandidates: [],
+  }
+
+  const scanA = controller.scan('conn-a')
+  const scanB = controller.scan('conn-b')
+  await expect(scanB).rejects.toThrow('文件暂时为空')
+  expect(controller.errorFor('conn-b')).toContain('文件暂时为空')
+  expect(controller.errorFor('conn-a')).toBe('')
+
+  gateA.resolve(new TextEncoder().encode('Body A').buffer)
+  await scanA
+  expect(controller.progressFor('conn-a')).toContain('检查完成')
+  expect(controller.progressFor('conn-b')).toBe('')
+  expect(controller.errorFor('conn-b')).toContain('文件暂时为空')
+
+  // exportOriginal must pass a scope-owned signal that aborts on scope switch (no orphaned AbortController)
+  platform.native = true
+  let capturedSignal: AbortSignal | undefined
+  const listGate = deferred<{ files: []; skipped: []; complete: true }>()
+  platform.directoryList.mockImplementationOnce((_scope, _id, signal: AbortSignal) => {
+    capturedSignal = signal
+    return listGate.promise
+  })
+  controller.originals.value = new Map([
+    [JSON.stringify(['conn-a', 'doc.pdf']), { path: 'doc.pdf', name: 'doc.pdf', format: 'pdf' }],
+  ])
+  // Remove browser directory so exportOriginal uses native readDirectory
+  const exported = controller.exportOriginal('conn-a', 'doc.pdf')
+  // Wait: conn-a still has browser directory in `directories`; disconnect or use conn-b without browser dir
+  await exported.catch(() => {})
+  controller.originals.value = new Map([
+    [JSON.stringify(['conn-c', 'doc.pdf']), { path: 'doc.pdf', name: 'doc.pdf', format: 'pdf' }],
+  ])
+  const connC = connection({ id: 'conn-c', title: 'Native' })
+  test.library.value = { sourceConnections: [connC], sourceCandidates: [] }
+  const nativeExport = controller.exportOriginal('conn-c', 'doc.pdf')
+  const nativeRejected = expect(nativeExport).rejects.toThrow()
+  await vi.waitFor(() => expect(capturedSignal).toBeDefined())
+  expect(capturedSignal!.aborted).toBe(false)
+  test.scope.value = 'library-switched'
+  await nextTick()
+  expect(capturedSignal!.aborted).toBe(true)
+  listGate.resolve({ files: [], skipped: [], complete: true })
+  await nativeRejected
+})

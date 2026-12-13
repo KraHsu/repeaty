@@ -224,3 +224,41 @@ it('normalizes malformed imported settings and applies independent instance stat
   a.dispose()
   expect(await a.run('app.add')).toBe(false)
 })
+
+it('validates conflicts inside the serialized queue for concurrent saveShortcuts and resetShortcuts(id)', async () => {
+  const { controller } = setup()
+  let releaseFirst!: () => void
+  let persistCalls = 0
+  useSettingsStore({
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      persistCalls++
+      if (persistCalls === 1) {
+        return new Promise<void>((resolve) => {
+          releaseFirst = () => {
+            values.set(key, value)
+            resolve()
+          }
+        })
+      }
+      values.set(key, value)
+    },
+  })
+
+  // Concurrent remaps of two global commands to the exact same chord 'K':
+  // first succeeds, second must be rejected inside the serialized queue!
+  const first = controller.saveShortcuts('app.add', ['K'])
+  const second = controller.saveShortcuts('app.review', ['K'])
+  const secondRejected = expect(second).rejects.toThrow('冲突')
+  await vi.waitFor(() => expect(releaseFirst).toBeTypeOf('function'))
+  releaseFirst()
+  await first
+  await secondRejected
+  expect(controller.bindings('app.add')).toEqual(['K'])
+  expect(controller.bindings('app.review')).toEqual(['R'])
+
+  // Move app.review onto 'A' (the default for app.add), then try resetting app.add -> must reject conflict!
+  await controller.saveShortcuts('app.review', ['A'])
+  await expect(controller.resetShortcuts('app.add')).rejects.toThrow('冲突')
+  expect(controller.bindings('app.add')).toEqual(['K'])
+})

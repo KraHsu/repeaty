@@ -67,6 +67,7 @@ export function useTextHistory(options: TextHistoryOptions) {
   let pendingBefore: { start: number; end: number } | null = null
   let pendingInputType = ''
   let applying = false
+  let generation = 0
 
   function syncFlags() {
     canUndo.value = past.length > 0
@@ -79,6 +80,7 @@ export function useTextHistory(options: TextHistoryOptions) {
   }
 
   function restoreSnapshot(snapshot: TextSnapshot) {
+    const expected = ++generation
     applying = true
     present = { ...snapshot }
     burst = null
@@ -87,6 +89,7 @@ export function useTextHistory(options: TextHistoryOptions) {
     options.set(snapshot.text)
     syncFlags()
     void nextTick(() => {
+      if (generation !== expected) return
       const el = options.element()
       if (el) {
         if (el.value !== snapshot.text) el.value = snapshot.text
@@ -212,6 +215,8 @@ export function useTextHistory(options: TextHistoryOptions) {
   }
 
   function reset(text = options.get()) {
+    generation++
+    applying = false
     past.length = 0
     future.length = 0
     burst = null

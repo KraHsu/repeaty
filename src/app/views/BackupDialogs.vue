@@ -3,15 +3,19 @@ import { UiButton } from '../../components/ui'
 import { t } from '../../i18n'
 import AppModal from '../../components/AppModal.vue'
 import { useApplication } from '../context'
-const { busy, modal, notice, pendingBackup, pendingSnapshot, restoreSnapshot, restoreBackup } =
+const { busy, modal, modalError, pendingBackup, pendingSnapshot, restoreSnapshot, restoreBackup } =
   useApplication()
+function dialogError(context: string) {
+  const message = modalError?.(context)
+  return message ? t(message) : undefined
+}
 </script>
 <template>
   <AppModal
     v-if="modal === 'snapshot' && pendingSnapshot"
     :title="t('恢复此快照？')"
     :busy="busy"
-    :error="notice?.error ? t(notice.text) : undefined"
+    :error="dialogError('modal:snapshot')"
     @close="modal = null"
     ><p class="confirmation-text">
       {{
@@ -25,15 +29,15 @@ const { busy, modal, notice, pendingBackup, pendingSnapshot, restoreSnapshot, re
       {{ t('还包含 {count} 份学习材料及其原文快照。', { count: pendingSnapshot.sources.length }) }}
     </p>
     <div class="form-actions">
-      <UiButton variant="secondary" type="submit" :disabled="busy" @click="modal = null">
+      <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
         {{ t('取消') }}</UiButton
-      ><UiButton variant="primary" type="submit" :disabled="busy" @click="restoreSnapshot">
+      ><UiButton variant="primary" type="button" :disabled="busy" @click="restoreSnapshot">
         {{ t('确认恢复快照') }}
       </UiButton>
     </div></AppModal
   >
   <AppModal
-    :error="notice?.error ? t(notice.text) : undefined"
+    :error="dialogError('modal:import')"
     v-if="modal === 'import' && pendingBackup"
     :title="t('恢复此备份？')"
     :busy="busy"
@@ -58,9 +62,9 @@ const { busy, modal, notice, pendingBackup, pendingSnapshot, restoreSnapshot, re
       {{ t('恢复会替换当前所有卡组、卡片和复习进度。建议先导出当前数据作为备份。') }}
     </p>
     <div class="form-actions">
-      <UiButton variant="secondary" type="submit" :disabled="busy" @click="modal = null">
+      <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
         {{ t('取消') }}</UiButton
-      ><UiButton variant="primary" type="submit" :disabled="busy" @click="restoreBackup">
+      ><UiButton variant="primary" type="button" :disabled="busy" @click="restoreBackup">
         {{ t('替换并恢复') }}
       </UiButton>
     </div></AppModal
