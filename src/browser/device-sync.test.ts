@@ -297,22 +297,22 @@ describe('browser E2EE device sync end-to-end', () => {
     expect(relayDump).not.toContain('端到端加密问题')
     expect(relayDump).not.toContain('diagram.png')
 
-    // Device B joins via invite, exchanges, previews, and applies
+    // Device B joins via invite and exchanges: conflict-free auto-apply is ON by default
+    expect(syncB.state.value.autoApply).toBe(true)
     await syncB.run({ type: 'join', invite: inviteJson! })
     await syncB.run({ type: 'exchange' })
-    expect(syncB.state.value.pending).toBeGreaterThan(0)
-    await syncB.run({ type: 'preview' })
-    expect(syncB.state.value.conflicts).toHaveLength(0)
-    expect(syncB.state.value.preview).toBeTruthy()
-    await syncB.run({ type: 'apply' })
     expect(syncB.state.value.error).toBeNull()
+    expect(syncB.state.value.pending).toBe(0)
+    expect(syncB.state.value.conflicts).toHaveLength(0)
     expect(snapB.library.notes).toHaveLength(1)
     expect(snapB.library.notes[0]!.front).toBe('端到端加密问题')
     const syncedBlob = await repoB.getMedia('media-sync-1')
     expect(syncedBlob).toBeTruthy()
     expect(new Uint8Array(await syncedBlob!.arrayBuffer())).toEqual(imageBytes)
 
-    // Device B edits the note locally -> syncs back to Device A
+    // Device B edits the note locally -> Device A disables auto-apply and runs manual staging/apply
+    await syncA.run({ type: 'setAutoApply', enabled: false })
+    expect(syncA.state.value.autoApply).toBe(false)
     const editedOnB = saveNote(
       snapB.library,
       { ...snapB.library.notes[0]!, back: '来自浏览器的补充答案' },
@@ -322,11 +322,17 @@ describe('browser E2EE device sync end-to-end', () => {
     await syncB.run({ type: 'exchange' })
 
     await syncA.run({ type: 'exchange' })
+    expect(syncA.state.value.pending).toBeGreaterThan(0)
+    expect(syncA.state.value.conflicts).toHaveLength(0)
+    expect(syncA.state.value.preview).toBeTruthy()
+    expect(snapA.library.notes[0]!.back).toBe('')
     await syncA.run({ type: 'preview' })
     await syncA.run({ type: 'apply' })
+    expect(syncA.state.value.error).toBeNull()
+    expect(syncA.state.value.pending).toBe(0)
     expect(snapA.library.notes[0]!.back).toBe('来自浏览器的补充答案')
 
-    // Concurrent conflicting edits on A and B -> conflict detected, resolved with 'theirs', synced back
+    // Concurrent conflicting edits on A and B -> conflict detected (never auto-applied even on B), resolved with 'remote', synced back
     snapA = await repoA.save(
       saveNote(
         snapA.library,
@@ -345,8 +351,8 @@ describe('browser E2EE device sync end-to-end', () => {
     )
     await syncA.run({ type: 'exchange' })
     await syncB.run({ type: 'exchange' })
-    await syncB.run({ type: 'preview' })
     expect(syncB.state.value.conflicts.length).toBeGreaterThan(0)
+    expect(snapB.library.notes[0]!.front).toBe('B 端修改')
     const conflictId = syncB.state.value.conflicts[0]!.id
     await syncB.run({ type: 'resolve', id: conflictId, choice: 'remote' })
     await syncB.run({ type: 'apply' })
