@@ -65,7 +65,10 @@ function createApplicationMock(overrides: Record<string, unknown> = {}) {
   const modal = ref<string | null>(null)
   const selectedDeck = ref('deck-1')
   const library = ref({
-    decks: [{ id: 'deck-1', name: '英语词汇' }],
+    decks: [
+      { id: 'deck-1', name: '英语词汇' },
+      { id: 'deck-2', name: '历史常识' },
+    ],
     notes: [],
     cards: [],
     sources: [],
@@ -73,7 +76,47 @@ function createApplicationMock(overrides: Record<string, unknown> = {}) {
     reviews: [],
   })
   const cards = ref([{ id: 'c-1' }, { id: 'c-2' }])
-  const due = ref([{ id: 'c-1' }, { id: 'c-2' }, { id: 'c-3' }])
+  const due = ref([
+    { id: 'c-1', deckId: 'deck-1' },
+    { id: 'c-2', deckId: 'deck-1' },
+    { id: 'c-3', deckId: 'deck-2' },
+    { id: 'c-4', deckId: 'deck-2' },
+    { id: 'c-5', deckId: 'deck-2' },
+  ])
+  const deckStates = ref(
+    new Map([
+      [
+        'deck-1',
+        {
+          total: 2,
+          newTotal: 0,
+          newReady: 0,
+          learningReady: 0,
+          reviewReady: 2,
+          ready: 2,
+          future: 0,
+          limited: 0,
+          suspended: 0,
+          buried: 0,
+        },
+      ],
+      [
+        'deck-2',
+        {
+          total: 3,
+          newTotal: 0,
+          newReady: 0,
+          learningReady: 0,
+          reviewReady: 3,
+          ready: 3,
+          future: 0,
+          limited: 0,
+          suspended: 0,
+          buried: 0,
+        },
+      ],
+    ]),
+  )
   const readyReading = ref<Array<{ id: string }>>([])
   const pluginPages = ref<
     Array<{
@@ -103,19 +146,21 @@ function createApplicationMock(overrides: Record<string, unknown> = {}) {
     selectedDeck,
     cards,
     due,
+    deckStates,
     readyReading,
     pluginPages,
     activePluginPage,
     pageTitle: ref('学习概览'),
     shortcutLocked,
     canUndoAction,
-    undoTitle: ref('撤销：评分'),
+    undoTitle: ref('撤销：评分 · Ctrl / ⌘ Z'),
     canRedoAction,
-    redoTitle: ref('重做：评分'),
+    redoTitle: ref('重做：评分 · Ctrl / ⌘ Shift Z'),
     navigate: vi.fn((next: typeof tab.value, after?: () => void) => {
       tab.value = next
       after?.()
     }),
+    openDeck: vi.fn(),
     openHistory: vi.fn(() => {
       tab.value = 'history'
     }),
@@ -214,25 +259,69 @@ it('tracks matchMedia reactively in useMobileShell, stays false on desktop, and 
   expect(removeEventListener).toHaveBeenCalledWith('change', changeListener)
 })
 
-it('renders MobileTopBar with brand mark and page switcher and adapts MobileCommandBar CTAs per tab', async () => {
+it('uses focused deck count and startReview(deckId) on Mobile Overview CTA (P0-A1) and keeps trailing Add Card consistent on Settings (P0-A9)', async () => {
   const application = createApplicationMock()
   mockState.workspacePendingCount.value = 3
   const { host, open, logs } = mountShell(false)
 
-  // MobileTopBar preserves original Repeaty .brand-mark SVG and page dropdown switcher.
+  // MobileTopBar preserves Repeaty brand mark, uses concrete undoTitle aria-label, and adds zero extra icons.
   const brandMark = host.querySelector('.mobile-topbar .brand-mark svg')
   expect(brandMark).not.toBeNull()
   expect(host.querySelector('.mobile-topbar__title')?.textContent).toBe('学习概览')
+  const topUndo = host.querySelector<HTMLButtonElement>('.mobile-topbar__actions button')!
+  expect(topUndo.getAttribute('aria-label')).toBe('撤销：评分 · Ctrl / ⌘ Z')
 
-  // Overview CTA shows Start review + due count; pending badge shows on grid trigger.
+  // P0-A1: Overview CTA counts focused deck (2), NOT library-wide due (5), and starts focused deck.
   expect(host.querySelector('.mobile-cmdbar__badge')?.textContent).toBe('3')
   const overviewCta = host.querySelector<HTMLButtonElement>('.mobile-cmdbar__cta')!
-  expect(overviewCta.textContent).toContain('开始复习')
+  expect(overviewCta.textContent).toContain('开始复习 · 英语词汇')
+  expect(overviewCta.textContent).toContain('2')
+  overviewCta.click()
+  expect(application.startReview).toHaveBeenCalledExactlyOnceWith('deck-1')
+
+  // Switching focused deck updates CTA deck name, count, and target deck ID.
+  application.selectedDeck.value = 'deck-2'
+  await nextTick()
+  expect(overviewCta.textContent).toContain('开始复习 · 历史常识')
   expect(overviewCta.textContent).toContain('3')
   overviewCta.click()
-  expect(application.startReview).toHaveBeenCalledOnce()
+  expect(application.startReview).toHaveBeenLastCalledWith('deck-2')
+
+  // When focused deck has cards but 0 ready and no ready reading, CTA browses that deck (no empty review dead-end).
+  application.deckStates.value = new Map([
+    [
+      'deck-2',
+      {
+        total: 3,
+        newTotal: 0,
+        newReady: 0,
+        learningReady: 0,
+        reviewReady: 0,
+        ready: 0,
+        future: 3,
+        limited: 0,
+        suspended: 0,
+        buried: 0,
+      },
+    ],
+  ])
+  await nextTick()
+  expect(overviewCta.textContent).toContain('浏览卡组')
+  overviewCta.click()
+  expect(application.openDeck).toHaveBeenCalledWith({ id: 'deck-2', name: '历史常识' })
+
+  // P0-A9: On Settings page, trailing right button stays Add card (does NOT mutate into Undo).
+  application.tab.value = 'settings'
+  await nextTick()
+  const trailingButtons = host.querySelectorAll<HTMLButtonElement>('.mobile-cmdbar__icon-btn')
+  const trailingBtn = trailingButtons[trailingButtons.length - 1]!
+  expect(trailingBtn.getAttribute('aria-label')).toBe('添加卡片')
+  trailingBtn.click()
+  expect(application.editCard).toHaveBeenCalledOnce()
+  expect(application.undoLastAction).not.toHaveBeenCalled()
 
   // Empty library switches Overview CTA to Create deck.
+  application.tab.value = 'overview'
   application.library.value = { ...application.library.value, decks: [] }
   await nextTick()
   const emptyCta = host.querySelector<HTMLButtonElement>('.mobile-cmdbar__cta')!
@@ -284,11 +373,30 @@ it('renders MobileTopBar with brand mark and page switcher and adapts MobileComm
   expect(host.querySelector('.mobile-command-bar-shell')).toBeNull()
 })
 
-it('opens 3-column Page Grid sheet with #primary-navigation, plugin pages, Escape and pointerdown+pointerup scrim rules', async () => {
-  const application = createApplicationMock()
+it('generalizes attentionCount across menu badge and grid tiles and preserves 3 section headings under custom order', async () => {
+  const attention = ref({
+    items: [],
+    count: 3,
+    syncing: false,
+    visible: true,
+    tone: 'warning' as const,
+    workspacePendingCount: 2,
+    hasWorkspaceDetectionError: false,
+    syncPendingCount: 4,
+    syncUnresolvedConflictCount: 0,
+    syncHasConflicts: false,
+    syncHasError: false,
+    hasAutoBackupError: true,
+    mobileBadgeCount: 7,
+    hasMobileBadgeError: true,
+  })
+  const application = createApplicationMock({ attention })
   mockState.workspacePendingCount.value = 2
-  const { open, logs } = mountShell(true)
+  const { host, open, logs } = mountShell(true)
   await nextTick()
+
+  // Menu trigger badge generalizes files (2) + sync (4) + backup error (1) = 7.
+  expect(host.querySelector('.mobile-cmdbar__badge')?.textContent).toBe('7')
 
   const dialog = document.querySelector<HTMLElement>('#mobile-page-grid-sheet[role="dialog"]')!
   expect(dialog).not.toBeNull()
@@ -298,10 +406,17 @@ it('opens 3-column Page Grid sheet with #primary-navigation, plugin pages, Escap
   const nav = dialog.querySelector<HTMLElement>('#primary-navigation.main-nav')!
   expect(nav).not.toBeNull()
   expect(nav.querySelectorAll('.mobile-grid-section')).toHaveLength(3)
+  expect(
+    [...nav.querySelectorAll('.mobile-grid-heading')].map((el) => el.textContent?.trim()),
+  ).toEqual(['学习', '资料库', '系统'])
   expect(nav.querySelector('[data-navigation-id="overview"]')?.getAttribute('aria-current')).toBe(
     'page',
   )
   expect(nav.querySelector('.workspace-nav .mobile-grid-tile__badge')?.textContent).toBe('2')
+  expect(nav.querySelector('.settings-nav .mobile-grid-tile__badge')?.textContent).toBe('4')
+  expect(
+    nav.querySelector('[data-navigation-id="data"] .mobile-grid-tile__badge')?.textContent,
+  ).toBe('!')
   expect(nav.querySelector('[data-plugin-page="review-history/answers"]')).not.toBeNull()
 
   // Pointerdown inside sheet + pointerup on scrim MUST NOT dismiss (0.27 rule).
@@ -352,15 +467,17 @@ it('opens 3-column Page Grid sheet with #primary-navigation, plugin pages, Escap
   expect(logs.open.value).toBe(true)
   expect(open.value).toBe(false)
 
-  // Custom navigation order renders flat ordered 3-col grid respecting hidden preferences.
-  setNavigationPreference('order', ['settings', 'cards'])
+  // Custom navigation order preserves 3 section headings while reordering within each section.
+  setNavigationPreference('order', ['cards', 'overview', 'help', 'settings'])
   setNavigationPreference('hidden', ['data'])
   open.value = true
   await nextTick()
+  expect(document.querySelectorAll('#primary-navigation .mobile-grid-section')).toHaveLength(3)
   const orderedIds = [
     ...document.querySelectorAll<HTMLElement>('#primary-navigation [data-navigation-id]'),
   ].map((el) => el.dataset.navigationId)
-  expect(orderedIds.slice(0, 2)).toEqual(['settings', 'cards'])
+  expect(orderedIds.slice(0, 2)).toEqual(['cards', 'overview'])
+  expect(orderedIds.indexOf('help')).toBeLessThan(orderedIds.indexOf('settings'))
   expect(orderedIds).not.toContain('data')
 })
 

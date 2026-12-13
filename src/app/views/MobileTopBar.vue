@@ -78,7 +78,7 @@ function openQuickSearch() {
           type="button"
           class="mobile-topbar__icon-btn"
           :disabled="shortcutLocked"
-          :aria-label="t('撤销')"
+          :aria-label="undoTitle"
           :title="undoTitle"
           @click="undoLastAction"
         >

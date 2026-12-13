@@ -1,12 +1,26 @@
 import { useNativeCollection } from './useNativeCollection'
 import { useDeviceSync } from './useDeviceSync'
+import { useSyncFeedback, hasUnresolvedSyncConflicts } from './useSyncFeedback'
 import { useSourceConnections } from './useSourceConnections'
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onScopeDispose,
+  provide,
+  ref,
+  shallowRef,
+  unref,
+  watch,
+  type InjectionKey,
+} from 'vue'
+import { workspaceDetectionError, workspacePendingCount } from '@repeaty-platform'
 import { t } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
 import { useReadingProgress } from '../composables/useReadingProgress'
 import { useOffline } from '../composables/useOffline'
 import { useNotifications } from '../notifications'
+import { useBrowserWorkspaceStore } from '../stores/browser-workspace'
 import { useStudyActivity } from './useStudyActivity'
 import { useStudyClock } from './useStudyClock'
 import { useAppNavigation } from './useAppNavigation'
@@ -28,11 +42,90 @@ import { useInputCommands } from '../input/controller'
 import { provideMenuPreferences } from '../input/menus'
 import { desktopEdition } from '../edition'
 
+export interface SyncBlockContext {
+  ready: boolean
+  busy: boolean
+  desktopEdition: boolean
+  inReview: boolean
+  inMixed: boolean
+  hasModal: boolean
+  sourceLocked: boolean
+  sourceStudying: boolean
+  hasMixedReader: boolean
+}
+
+export function resolveSyncBlockedReason(ctx: SyncBlockContext): string | null {
+  if (!ctx.ready) return ctx.desktopEdition ? '请先打开桌面工作目录。' : '学习库尚未准备好。'
+  if (ctx.busy) return '学习库正在保存，请稍后再合入。'
+  if (ctx.inReview || ctx.inMixed) return '请先结束当前复习，再合入同步更新。'
+  if (ctx.hasModal || ctx.sourceLocked || ctx.sourceStudying || ctx.hasMixedReader)
+    return '请先结束阅读或编辑，再合入同步更新。'
+  return null
+}
+
+export interface RecentLibraryItem {
+  id: string
+  name: string
+  path: string
+  open: () => Promise<void> | void
+}
+
+export interface DesktopShellSnapshot {
+  workspace: { id: string; name: string; path: string } | null
+  recent: RecentLibraryItem[]
+  autoBackupError: string | null
+}
+
+export interface ShellBridge {
+  updateDesktopShell: (snapshot: DesktopShellSnapshot | null) => void
+  openWorkspace: () => void
+}
+
+export const shellBridgeKey: InjectionKey<ShellBridge> = Symbol('repeaty-shell-bridge')
+
+export function useOptionalShellBridge(): ShellBridge | undefined {
+  return inject(shellBridgeKey, undefined)
+}
+
+export type AttentionItemKind =
+  'workspace' | 'sync-pending' | 'sync-conflict' | 'sync-error' | 'backup-error'
+
+export interface AttentionItem {
+  id: string
+  kind: AttentionItemKind
+  category: string
+  label: string
+  severity: 'neutral' | 'warning'
+  actionLabel: string
+  actionStyle: 'primary' | 'link'
+  disabled?: boolean
+  disabledReason?: string
+  action: () => void | Promise<void>
+}
+
+export interface AttentionSummary {
+  items: AttentionItem[]
+  count: number
+  syncing: boolean
+  visible: boolean
+  tone: 'busy' | 'warning' | 'neutral'
+  workspacePendingCount: number
+  hasWorkspaceDetectionError: boolean
+  syncPendingCount: number
+  syncUnresolvedConflictCount: number
+  syncHasConflicts: boolean
+  syncHasError: boolean
+  hasAutoBackupError: boolean
+  mobileBadgeCount: number
+  hasMobileBadgeError: boolean
+}
+
 /** One composition root owns UI controllers and connects the selected storage adapter. */
 export function createApplication() {
   const plugins = usePluginManager()
   providePluginManager(plugins)
   const { clearNotifications, notify } = useNotifications()
+  const browserWorkspaceStore = useBrowserWorkspaceStore()
 
   const workspace = useLibrary()
   const input = useInputCommands(workspace.scope)
@@ -178,19 +271,240 @@ export function createApplication() {
     ...editor,
   })
   const transfers = useBackupActions({ ...base, ...clock, ...navigation, ...runner })
-  const deviceSync = useDeviceSync(
-    workspace,
-    computed(() => {
-      if (!ready.value) return desktopEdition ? '请先打开桌面工作目录。' : '学习库尚未准备好。'
-      if (busy.value) return '学习库正在保存，请稍后再合入。'
-      if (navigation.review.value || navigation.mixed.value)
-        return '请先结束当前复习，再合入同步更新。'
-      if (navigation.modal.value || views.activeSource.value || views.mixedReader.value)
-        return '请先结束阅读或编辑，再合入同步更新。'
-      return null
+  const syncBlockedReason = computed(() =>
+    resolveSyncBlockedReason({
+      ready: ready.value,
+      busy: busy.value,
+      desktopEdition,
+      inReview: Boolean(navigation.review.value),
+      inMixed: Boolean(navigation.mixed.value),
+      hasModal: Boolean(navigation.modal.value),
+      sourceLocked: Boolean(views.activeSource.value?.locked),
+      sourceStudying: Boolean(views.activeSource.value?.studying),
+      hasMixedReader: Boolean(views.mixedReader.value),
     }),
-    () => plugins.reloadPlugins(),
   )
+  const deviceSync = useDeviceSync(workspace, syncBlockedReason, () => plugins.reloadPlugins())
+  const settingsTarget = shallowRef<string>()
+  const settingsCategory = shallowRef<string>()
+  const settingsCategoryToken = shallowRef(0)
+  const detailsTarget = shallowRef<string>()
+  const workspaceFocusPendingToken = shallowRef(0)
+  const desktopShell = shallowRef<DesktopShellSnapshot | null>(null)
+  let alive = true
+  onScopeDispose(() => {
+    alive = false
+  })
+  function configurePlugin(id: string) {
+    navigation.navigate('settings', () => {
+      settingsCategory.value = undefined
+      settingsTarget.value = id
+    })
+  }
+  function configureSettings(category: string) {
+    navigation.navigate('settings', () => {
+      settingsTarget.value = undefined
+      settingsCategory.value = category
+      settingsCategoryToken.value++
+    })
+  }
+  function showPluginDetails(id: string) {
+    navigation.navigate('plugins', () => {
+      detailsTarget.value = id
+    })
+  }
+  function openWorkspacePending() {
+    return navigation.navigate('workspace', () => {
+      workspaceFocusPendingToken.value++
+    })
+  }
+  function openSyncSettings(options?: { openConflicts?: boolean }) {
+    const expectedScope = workspace.scope.value
+    return navigation.navigate('settings', () => {
+      settingsTarget.value = undefined
+      settingsCategory.value = 'workspace.sync'
+      settingsCategoryToken.value++
+      if (options?.openConflicts && typeof window !== 'undefined') {
+        void nextTick(() => {
+          if (!alive || workspace.scope.value !== expectedScope) return
+          window.dispatchEvent(new CustomEvent('repeaty:open-sync-conflicts'))
+        })
+      }
+    })
+  }
+  provide(shellBridgeKey, {
+    updateDesktopShell(snapshot) {
+      desktopShell.value = snapshot
+    },
+    openWorkspace() {
+      void navigation.navigate('workspace')
+    },
+  })
+  useSyncFeedback({
+    state: deviceSync.state,
+    scope: workspace.scope,
+    notify,
+    openSyncSettings,
+  })
+  const pendingWorkspaceCount = computed(() => Number(unref(workspacePendingCount)) || 0)
+  const hasWorkspaceDetectionError = computed(() => Boolean(unref(workspaceDetectionError)))
+  const syncUnresolvedConflictCount = computed(() => {
+    const state = deviceSync.state.value
+    if (!state.available) return 0
+    const structuralCount = state.conflicts.filter(
+      (item) => item.resolvable === false || item.kind === 'structure',
+    ).length
+    if (typeof state.unresolvedConflictCount === 'number') {
+      return Math.max(state.unresolvedConflictCount, structuralCount)
+    }
+    return state.conflicts.filter(
+      (item) => item.resolvable === false || item.kind === 'structure' || !item.choice,
+    ).length
+  })
+  const syncHasConflicts = computed(
+    () => deviceSync.state.value.available && hasUnresolvedSyncConflicts(deviceSync.state.value),
+  )
+  const syncHasError = computed(
+    () =>
+      deviceSync.state.value.available &&
+      (deviceSync.state.value.phase === 'error' || Boolean(deviceSync.state.value.error)),
+  )
+  const attentionItems = computed<AttentionItem[]>(() => {
+    const list: AttentionItem[] = []
+    if (pendingWorkspaceCount.value > 0 || hasWorkspaceDetectionError.value) {
+      list.push({
+        id: 'workspace',
+        kind: 'workspace',
+        category: t('文件'),
+        label:
+          pendingWorkspaceCount.value > 0
+            ? t('{count} 项文件修改·待检查', { count: pendingWorkspaceCount.value })
+            : t('文件修改·待检查'),
+        severity: hasWorkspaceDetectionError.value ? 'warning' : 'neutral',
+        actionLabel: t('前往'),
+        actionStyle: 'link',
+        action: async () => {
+          await openWorkspacePending()
+        },
+      })
+    }
+    const syncState = deviceSync.state.value
+    if (syncState.available && syncState.pending > 0 && !syncHasConflicts.value) {
+      list.push({
+        id: 'sync-pending',
+        kind: 'sync-pending',
+        category: t('同步'),
+        label: t('{count} 项同步更新·待合入', { count: syncState.pending }),
+        severity: 'neutral',
+        actionLabel: t('合入'),
+        actionStyle: 'primary',
+        disabled: Boolean(syncBlockedReason.value) || syncState.phase === 'busy',
+        disabledReason: syncBlockedReason.value ? t(syncBlockedReason.value) : undefined,
+        action: () => deviceSync.run({ type: 'apply' }),
+      })
+    }
+    if (syncHasConflicts.value) {
+      list.push({
+        id: 'sync-conflict',
+        kind: 'sync-conflict',
+        category: t('同步'),
+        label:
+          syncUnresolvedConflictCount.value > 0
+            ? t('{count} 处同步冲突需要选择', { count: syncUnresolvedConflictCount.value })
+            : t('同步冲突需要选择'),
+        severity: 'warning',
+        actionLabel: t('处理'),
+        actionStyle: 'link',
+        action: async () => {
+          await openSyncSettings({ openConflicts: true })
+        },
+      })
+    }
+    if (syncHasError.value) {
+      list.push({
+        id: 'sync-error',
+        kind: 'sync-error',
+        category: t('同步'),
+        label: syncState.error ? t(syncState.error) : t('同步出现异常'),
+        severity: 'warning',
+        actionLabel: t('处理'),
+        actionStyle: 'link',
+        action: async () => {
+          await openSyncSettings({ openConflicts: syncHasConflicts.value })
+        },
+      })
+    }
+    if (desktopShell.value?.autoBackupError) {
+      list.push({
+        id: 'backup-error',
+        kind: 'backup-error',
+        category: t('备份'),
+        label: t('自动备份失败'),
+        severity: 'warning',
+        actionLabel: t('查看'),
+        actionStyle: 'link',
+        action: async () => {
+          await navigation.navigate('data')
+        },
+      })
+    }
+    return list
+  })
+  const attention = computed<AttentionSummary>(() => {
+    const items = attentionItems.value
+    const syncing = deviceSync.state.value.available && deviceSync.state.value.phase === 'busy'
+    const hasWarning = items.some((item) => item.severity === 'warning')
+    const tone: AttentionSummary['tone'] = syncing ? 'busy' : hasWarning ? 'warning' : 'neutral'
+    const syncPending =
+      deviceSync.state.value.available && !syncHasConflicts.value
+        ? deviceSync.state.value.pending
+        : 0
+    const backupErrorCount = desktopShell.value?.autoBackupError ? 1 : 0
+    const mobileBadgeCount =
+      pendingWorkspaceCount.value +
+      (syncHasConflicts.value ? syncUnresolvedConflictCount.value : syncPending) +
+      backupErrorCount
+    const hasMobileBadgeError =
+      hasWorkspaceDetectionError.value ||
+      syncHasConflicts.value ||
+      syncHasError.value ||
+      backupErrorCount > 0
+    return {
+      items,
+      count: items.length,
+      syncing,
+      visible: items.length > 0 || syncing,
+      tone,
+      workspacePendingCount: pendingWorkspaceCount.value,
+      hasWorkspaceDetectionError: hasWorkspaceDetectionError.value,
+      syncPendingCount: syncPending,
+      syncUnresolvedConflictCount: syncUnresolvedConflictCount.value,
+      syncHasConflicts: syncHasConflicts.value,
+      syncHasError: syncHasError.value,
+      hasAutoBackupError: backupErrorCount > 0,
+      mobileBadgeCount,
+      hasMobileBadgeError,
+    }
+  })
+  const activeLibraryName = computed(() => {
+    if (desktopShell.value?.workspace?.name) return desktopShell.value.workspace.name
+    if (!desktopEdition) {
+      const trial = browserWorkspaceStore.active
+      if (trial && trial.scope === workspace.scope.value) return trial.name
+      return t('浏览器学习库')
+    }
+    return ''
+  })
+  const activeLibraryPath = computed(() => desktopShell.value?.workspace?.path ?? '')
+  const activeLibraryId = computed(() => desktopShell.value?.workspace?.id ?? '')
+  const recentLibraries = computed(() => desktopShell.value?.recent ?? [])
+  watch(navigation.tab, (page) => {
+    if (page !== 'settings') {
+      settingsTarget.value = undefined
+      settingsCategory.value = undefined
+    }
+    if (page !== 'plugins') detailsTarget.value = undefined
+  })
   watch(
     () =>
       navigation.modal.value !== null ||
@@ -210,6 +524,10 @@ export function createApplication() {
   watch(workspace.scope, () => {
     navigation.resetLibrary()
     editor.resetEditor()
+    settingsTarget.value = undefined
+    settingsCategory.value = undefined
+    detailsTarget.value = undefined
+    workspaceFocusPendingToken.value = 0
     clearNotifications()
     void plugins.initializePlugins(workspace.scope.value).catch(() => {})
   })
@@ -246,10 +564,30 @@ export function createApplication() {
     automationConsent,
     networkConsent,
     deviceSync,
-    pageTitle: computed(() =>
-      extensions.activePluginPage.value
-        ? t(extensions.activePluginPage.value.contribution.title)
-        : queries.pageTitle.value,
-    ),
+    syncBlockedReason,
+    attention,
+    attentionItems,
+    activeLibraryName,
+    activeLibraryPath,
+    activeLibraryId,
+    recentLibraries,
+    settingsTarget,
+    settingsCategory,
+    settingsCategoryToken,
+    detailsTarget,
+    workspaceFocusPendingToken,
+    configurePlugin,
+    configureSettings,
+    showPluginDetails,
+    openWorkspacePending,
+    openSyncSettings,
+    pageTitle: computed(() => {
+      if (extensions.activePluginPage.value) {
+        return t(extensions.activePluginPage.value.contribution.title)
+      }
+      if (navigation.tab.value === 'workspace') return t('学习库')
+      if (navigation.tab.value === 'data') return t('备份与恢复')
+      return queries.pageTitle.value
+    }),
   }
 }

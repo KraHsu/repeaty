@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { UiButton } from '../../components/ui'
+import { computed, shallowRef, watch } from 'vue'
+import UPopover from '@nuxt/ui/components/Popover.vue'
+import { AlertTriangle, ChevronDown, ChevronRight, Redo2, Terminal, Undo2 } from '@lucide/vue'
+import { UiButton, UiStatus } from '../../components/ui'
 import { t } from '../../i18n'
-import { Undo2, Redo2, Terminal } from '@lucide/vue'
 import { DraftWorkbench } from '@repeaty-platform'
 import { useOptionalLogs } from '../../logs'
 import { useApplication } from '../context'
+import type { AttentionItem } from '../createApplication'
+
 const props = withDefaults(defineProps<{ mobileShell?: boolean }>(), {
   mobileShell: false,
 })
@@ -20,8 +24,37 @@ const {
   canRedoAction,
   redoTitle,
   redoLastAction,
+  attention,
+  openSyncSettings,
 } = useApplication()
 const logs = useOptionalLogs()
+
+const attentionOpen = shallowRef(false)
+const attentionSummary = computed(() => attention?.value)
+const showAttentionChip = computed(
+  () => !mixed.value && !review.value && Boolean(attentionSummary.value?.visible),
+)
+const attentionChipText = computed(() => {
+  const summary = attentionSummary.value
+  if (!summary) return ''
+  if (summary.count > 0) return t('{count} 项需要处理', { count: summary.count })
+  return t('正在同步…')
+})
+
+watch(showAttentionChip, (visible) => {
+  if (!visible) attentionOpen.value = false
+})
+
+function runAttentionItem(item: AttentionItem) {
+  if (item.disabled) return
+  attentionOpen.value = false
+  void item.action()
+}
+
+function viewSyncProgress() {
+  attentionOpen.value = false
+  openSyncSettings?.()
+}
 </script>
 <template>
   <header v-if="!props.mobileShell" class="topbar">
@@ -29,6 +62,99 @@ const logs = useOptionalLogs()
       <strong v-if="mixed || review" class="topbar-session-title">{{
         mixed ? t('混合学习') : t('复习')
       }}</strong>
+      <UPopover
+        v-else-if="showAttentionChip && attentionSummary"
+        v-model:open="attentionOpen"
+        :modal="false"
+        :content="{ side: 'bottom', align: 'start', sideOffset: 6 }"
+        :ui="{ content: 'attention-popover' }"
+      >
+        <button
+          type="button"
+          class="topbar-attention-trigger"
+          :data-attention-tone="attentionSummary.tone"
+          :aria-label="attentionChipText"
+          :aria-expanded="attentionOpen"
+          aria-haspopup="dialog"
+        >
+          <UiStatus :tone="attentionSummary.tone" class="topbar-attention-chip">
+            <AlertTriangle
+              v-if="attentionSummary.tone === 'warning'"
+              :size="13"
+              aria-hidden="true"
+            />
+            <span>{{ attentionChipText }}</span>
+            <ChevronDown v-if="attentionSummary.count > 0" :size="13" aria-hidden="true" />
+          </UiStatus>
+        </button>
+        <template #content>
+          <div class="attention-panel" role="region" :aria-label="t('需要处理')">
+            <div class="attention-panel__header">{{ t('需要处理') }}</div>
+            <ul v-if="attentionSummary.items.length" class="attention-panel__list">
+              <li
+                v-for="item in attentionSummary.items"
+                :key="item.id"
+                class="attention-row"
+                :data-attention-kind="item.kind"
+              >
+                <div class="attention-row__copy">
+                  <div class="attention-row__line">
+                    <span class="attention-row__category">{{ item.category }}</span>
+                    <span
+                      class="attention-row__label"
+                      :class="{ 'attention-row__label--warning': item.severity === 'warning' }"
+                      >{{ item.label }}</span
+                    >
+                  </div>
+                  <span v-if="item.disabled && item.disabledReason" class="attention-row__hint">{{
+                    item.disabledReason
+                  }}</span>
+                </div>
+                <UiButton
+                  v-if="item.actionStyle === 'primary'"
+                  variant="primary"
+                  size="sm"
+                  type="button"
+                  class="attention-row__action"
+                  :disabled="Boolean(item.disabled)"
+                  :title="item.disabledReason"
+                  @click="runAttentionItem(item)"
+                >
+                  {{ item.actionLabel }}
+                </UiButton>
+                <UiButton
+                  v-else
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  class="attention-row__action"
+                  :disabled="Boolean(item.disabled)"
+                  @click="runAttentionItem(item)"
+                >
+                  {{ item.actionLabel }}<ChevronRight :size="14" aria-hidden="true" />
+                </UiButton>
+              </li>
+            </ul>
+            <div v-else class="attention-row" data-attention-kind="sync-busy">
+              <div class="attention-row__copy">
+                <div class="attention-row__line">
+                  <span class="attention-row__category">{{ t('同步') }}</span>
+                  <span class="attention-row__label">{{ t('正在同步学习库…') }}</span>
+                </div>
+              </div>
+              <UiButton
+                variant="ghost"
+                size="sm"
+                type="button"
+                class="attention-row__action"
+                @click="viewSyncProgress"
+              >
+                {{ t('查看') }}<ChevronRight :size="14" aria-hidden="true" />
+              </UiButton>
+            </div>
+          </div>
+        </template>
+      </UPopover>
     </div>
     <div class="topbar-tools">
       <UiButton
@@ -37,7 +163,7 @@ const logs = useOptionalLogs()
         type="button"
         class="topbar-action"
         :disabled="shortcutLocked || !canUndoAction"
-        :aria-label="t('撤销')"
+        :aria-label="undoTitle"
         :title="undoTitle"
         aria-keyshortcuts="Control+Z Meta+Z"
         @click="undoLastAction"
@@ -50,7 +176,7 @@ const logs = useOptionalLogs()
         type="button"
         class="topbar-action"
         :disabled="shortcutLocked || !canRedoAction"
-        :aria-label="t('重做')"
+        :aria-label="redoTitle"
         :title="redoTitle"
         aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
         @click="redoLastAction"

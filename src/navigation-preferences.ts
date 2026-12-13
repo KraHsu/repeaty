@@ -76,3 +76,17 @@ export function orderedNavigation<T extends { id: string }>(
       (ranking.get(b.id) ?? order.length + items.indexOf(b)),
   )
 }
+
+/** Reorders items within each navigation section so section headings stay intact under custom order. */
+export function orderedGroupedNavigation<T extends { id: string; group: G }, G extends string>(
+  items: readonly T[],
+  groups: readonly G[],
+  order: readonly string[] = state.order,
+): T[] {
+  return groups.flatMap((group) =>
+    orderedNavigation(
+      items.filter((item) => item.group === group),
+      order,
+    ),
+  )
+}
