@@ -251,7 +251,7 @@ test('failed storage refuses a batch, lost replies retain durable drafts, and de
   await queue.getByRole('button', { name: '关闭弹窗' }).click()
   await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
   expect(await query(page, 'repeaty_selected_excerpt')).toMatchObject({
     status: 'error',
     code: 'selection-unavailable',

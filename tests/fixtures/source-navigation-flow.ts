@@ -275,7 +275,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
     .click()
   await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
   await page.reload()
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: '导航原文' }).click()

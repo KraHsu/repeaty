@@ -8,7 +8,7 @@ export const test = base.extend<{ emptyWorkspace: void }>({
       await page.locator('.b-browse-deck').click()
       await page.getByRole('button', { name: /^(删除当前卡组|Delete current deck)$/ }).click()
       await page.getByRole('button', { name: /^(确认删除|Confirm delete)$/ }).click()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
       await use()
     },
     { auto: true },

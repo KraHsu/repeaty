@@ -208,7 +208,7 @@ test('cloze generation and daily new-card quotas work together', async ({ page }
   await expect(page.locator('tbody .tag').filter({ hasText: '挖空 2' })).toBeVisible()
   await page.getByRole('button', { name: '编辑当前卡组' }).click()
   await openDeckRules(page.getByRole('dialog'))
-  await page.getByLabel('每日上限 新卡片', { exact: true }).fill('1')
+  await page.getByRole('spinbutton', { name: '每日上限 新卡片', exact: true }).fill('1')
   await page.getByRole('switch', { name: '同笔记其他卡片暂缓至明天' }).uncheck()
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '复习', exact: true }).click()

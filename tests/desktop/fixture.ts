@@ -562,7 +562,7 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
       await page.locator('.b-browse-deck').click()
       await page.getByRole('button', { name: '删除当前卡组' }).click()
       await page.getByRole('button', { name: '确认删除', exact: true }).click()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
       const dismissButtons = page
         .locator('.notification-center')
         .getByRole('button', { name: '关闭提示', exact: true })
