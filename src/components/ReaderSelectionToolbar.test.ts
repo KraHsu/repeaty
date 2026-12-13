@@ -63,16 +63,20 @@ it('reuses a single hidden measurement mirror across repeated textarea measureme
   await nextTick()
 
   expect(popoverCapture.reference).toBeDefined()
+  let now = 1000
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
   const computedSpy = vi.spyOn(window, 'getComputedStyle')
 
-  // Repeated getBoundingClientRect() calls during a layout pass reuse the same mirror & cache styles.
+  // Repeated getBoundingClientRect() calls within the same frame reuse the cached rect, mirror & styles.
   const firstRect = popoverCapture.reference!.getBoundingClientRect()
+  now += 4
   const secondRect = popoverCapture.reference!.getBoundingClientRect()
   expect(secondRect).toBe(firstRect)
   expect(document.querySelectorAll('[data-selection-mirror]')).toHaveLength(1)
   expect(computedSpy).toHaveBeenCalledTimes(1)
 
   // Moving selection updates the mirror in place without creating another DOM mirror or re-reading styles.
+  now += 32
   area.setSelectionRange(0, 5)
   popoverCapture.reference!.getBoundingClientRect()
   expect(document.querySelectorAll('[data-selection-mirror]')).toHaveLength(1)
