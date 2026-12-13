@@ -1730,4 +1730,15 @@ export const en = {
   材料预览: 'Material preview',
   预览方式: 'Preview mode',
   渲染预览: 'Rendered preview',
+  管理卡组: 'Manage decks',
+  完成: 'Done',
+  调整卡组顺序: 'Reorder decks',
+  卡组顺序已更新: 'Deck order updated',
+  更多卡组操作: 'More deck actions',
+  '更多卡组操作 {p0}': 'More deck actions {p0}',
+  '上移 {p0}': 'Move up {p0}',
+  '下移 {p0}': 'Move down {p0}',
+  '删除卡组 {p0}': 'Delete deck {p0}',
+  '拖拽卡组或使用上下按钮调整顺序，修改会自动保存并支持撤销。':
+    'Drag decks or use the up/down buttons to reorder. Changes save automatically and support undo.',
 } as const

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { UiButton, UiCollapsible, UiStatus } from '../../components/ui'
 import AppPage from '../../components/AppPage.vue'
 import PluginWidgetSlot from '../../components/PluginWidgetSlot.vue'
+import DeckManageList from './DeckManageList.vue'
 import { locale, t } from '../../i18n'
 import { createCardViewReader } from '../../core/model'
 import { available, intervalLabel } from '../../core/scheduler'
@@ -16,7 +18,9 @@ import {
   ChevronRight,
   Ellipsis,
   Layers,
+  Pencil,
   Plus,
+  SlidersHorizontal,
 } from '@lucide/vue'
 import { useApplication } from '../context'
 import '../../styles/review-deck.css'
@@ -43,11 +47,14 @@ const {
   run,
   editDeck,
   editCard,
+  confirmDeleteDeck,
+  reorderDecks,
   startReview,
 } = useApplication()
 
 const { canReviewCard } = usePlugins()
 const readViews = createCardViewReader()
+const managingDecks = shallowRef(false)
 
 const todaySubtitle = computed(() =>
   new Intl.DateTimeFormat(locale.value, {
@@ -94,8 +101,57 @@ watch(
   },
   { immediate: true },
 )
+watch(
+  () => library.value.decks.length,
+  (count) => {
+    if (count === 0) managingDecks.value = false
+  },
+)
+const focusedDeckMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const deck = focusedDeck.value
+  if (!deck) return []
+  const primary: DropdownMenuItem[] = [
+    {
+      label: t('编辑卡组'),
+      icon: 'i-lucide-pencil',
+      disabled: busy.value,
+      onSelect: () => editDeck(deck),
+    },
+    {
+      label: t('浏览卡片'),
+      icon: 'i-lucide-files',
+      disabled: busy.value,
+      onSelect: () => openDeck(deck),
+    },
+    {
+      label: t('添加卡片'),
+      icon: 'i-lucide-plus',
+      disabled: busy.value,
+      onSelect: () => addToFocused(),
+    },
+  ]
+  if (!confirmDeleteDeck) return [primary]
+  return [
+    primary,
+    [
+      {
+        label: t('删除卡组'),
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        disabled: busy.value,
+        onSelect: () => confirmDeleteDeck(deck),
+      },
+    ],
+  ]
+})
 function focusDeck(id: string) {
   selectedDeck.value = id
+}
+function handleReorderDecks(ids: string[]) {
+  void reorderDecks?.(ids)
+}
+function handleDeleteDeck(deck: (typeof library.value.decks)[number]) {
+  confirmDeleteDeck?.(deck)
 }
 function reviewFocused() {
   if (!focusedDeck.value) return
@@ -120,16 +176,33 @@ function addToFocused() {
       <div class="b-stack-layer b-stack-near" aria-hidden="true" />
       <article class="b-focus-card">
         <div class="b-focus-top">
-          <UiButton
-            variant="ghost"
-            icon
-            :disabled="busy"
-            :aria-label="t('编辑卡组 {p0}', { p0: focusedDeck.name })"
-            :title="t('编辑当前卡组')"
-            @click="editDeck(focusedDeck)"
-          >
-            <Ellipsis :size="20" />
-          </UiButton>
+          <div class="b-focus-actions">
+            <UiButton
+              variant="ghost"
+              icon
+              :disabled="busy"
+              :aria-label="t('编辑卡组 {p0}', { p0: focusedDeck.name })"
+              :title="t('编辑当前卡组')"
+              @click="editDeck(focusedDeck)"
+            >
+              <Pencil :size="17" aria-hidden="true" />
+            </UiButton>
+            <UDropdownMenu
+              v-if="focusedDeckMenuItems.length"
+              :items="focusedDeckMenuItems"
+              :content="{ align: 'end', sideOffset: 6 }"
+            >
+              <UiButton
+                variant="ghost"
+                icon
+                :disabled="busy"
+                :aria-label="t('更多卡组操作 {p0}', { p0: focusedDeck.name })"
+                :title="t('更多卡组操作')"
+              >
+                <Ellipsis :size="19" aria-hidden="true" />
+              </UiButton>
+            </UDropdownMenu>
+          </div>
         </div>
         <h2>{{ focusedDeck.name }}</h2>
         <p v-if="focusedDeck.description" class="b-focus-description">
@@ -234,11 +307,34 @@ function addToFocused() {
         <h2>
           {{ t('我的卡组') }}<span>{{ library.decks.length }}</span>
         </h2>
-        <UiButton v-if="library.decks.length" variant="ghost" :disabled="busy" @click="editDeck()"
-          ><Plus :size="17" />{{ t('创建卡组') }}</UiButton
-        >
+        <div v-if="library.decks.length" class="b-deck-queue-actions">
+          <UiButton
+            :variant="managingDecks ? 'secondary' : 'ghost'"
+            :disabled="busy"
+            :aria-pressed="managingDecks"
+            @click="managingDecks = !managingDecks"
+          >
+            <Check v-if="managingDecks" :size="16" aria-hidden="true" />
+            <SlidersHorizontal v-else :size="16" aria-hidden="true" />
+            {{ managingDecks ? t('完成') : t('管理卡组') }}
+          </UiButton>
+          <UiButton variant="ghost" :disabled="busy" @click="editDeck()"
+            ><Plus :size="17" aria-hidden="true" />{{ t('创建卡组') }}</UiButton
+          >
+        </div>
       </div>
-      <div v-if="library.decks.length" class="deck-grid b-deck-grid">
+      <DeckManageList
+        v-if="library.decks.length && managingDecks"
+        :decks="library.decks"
+        :focused-deck-id="focusedDeck?.id"
+        :deck-cards="deckCards"
+        :busy="busy"
+        @reorder="handleReorderDecks"
+        @edit="editDeck"
+        @delete="handleDeleteDeck"
+        @select="focusDeck"
+      />
+      <div v-else-if="library.decks.length" class="deck-grid b-deck-grid">
         <UiButton
           v-for="deck in library.decks"
           :key="deck.id"

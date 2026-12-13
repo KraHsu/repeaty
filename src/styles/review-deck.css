@@ -54,10 +54,22 @@
     width: 100%;
     min-height: 1.75rem;
   }
-  .b-focus-top > .ui-button {
+  .b-focus-top > .ui-button,
+  .b-focus-actions {
     position: absolute;
     right: -0.5rem;
     top: 0;
+  }
+  .b-focus-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+  }
+  .b-deck-queue-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-wrap: wrap;
   }
   .b-focus-card h2 {
     margin: 0.5rem 0 0.375rem;
@@ -767,8 +779,11 @@
     width: auto;
     min-height: 44px;
   }
-  .app-layout:not(.desktop-window) .b-focus-top > .ui-button {
+  .app-layout:not(.desktop-window) .b-focus-top > .ui-button,
+  .app-layout:not(.desktop-window) .b-focus-actions {
     position: static;
+  }
+  .app-layout:not(.desktop-window) .b-focus-top .ui-button {
     width: 44px;
     min-width: 44px;
     height: 44px;
@@ -776,7 +791,7 @@
   }
   .app-layout:not(.desktop-window) .b-focus-card h2 {
     margin: 0;
-    padding-right: 44px;
+    padding-right: 92px;
     font-size: 1rem;
     line-height: 1.35;
     color: var(--ui-text-muted);

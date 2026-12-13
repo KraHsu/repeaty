@@ -52,6 +52,26 @@ export function createCollectionsCommands(context: LibraryContext) {
         { reason: '删除卡组前', undoLabel: '删除卡组' },
       )
     },
+    reorderDecks(ids: string[]) {
+      return context.commit(
+        (current) => {
+          if (ids.length !== current.decks.length)
+            throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
+          const byId = new Map(current.decks.map((deck) => [deck.id, deck]))
+          const seen = new Set<string>()
+          const ordered = ids.map((id) => {
+            const deck = byId.get(id)
+            if (!deck || seen.has(id))
+              throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
+            seen.add(id)
+            return deck
+          })
+          if (ordered.every((deck, index) => deck.id === current.decks[index]?.id)) return current
+          return { ...current, decks: ordered }
+        },
+        { undoLabel: '调整卡组顺序' },
+      )
+    },
     saveNote(input: NoteInput, id?: string, assets: MediaUpload[] = [], allowRemove = false) {
       return context.commit(
         async (current) => {

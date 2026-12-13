@@ -39,11 +39,13 @@ function mountDialogs(editingDeckId: string | null = null) {
     deckForm,
     modal: ref('deck'),
     editingId: ref(editingDeckId),
+    editingDeck: ref(editingDeckId ? library.decks[0] : undefined),
     busy: ref(false),
     retentionPercent,
     workspace: { scope: ref('local:test'), getMedia: vi.fn() },
     saveDeck: vi.fn(),
     saveCard: vi.fn(),
+    confirmDeleteDeck: vi.fn(),
     confirmAction: vi.fn(),
     importNotes: vi.fn(),
     importAnki: vi.fn(),
@@ -92,10 +94,22 @@ describe('EditorDialogs progressive disclosure for New Deck modal', () => {
     expect(trigger.textContent).toContain('每日 15 新卡 · 120 复习 · 保留率 92%')
   })
 
-  it('opens Study Rules automatically when editing an existing deck', async () => {
+  it('opens Study Rules automatically and exposes Delete Deck when editing an existing deck', async () => {
+    const createView = mountDialogs(null)
+    await nextTick()
+    expect(createView.host.querySelector('.deck-delete-action')).toBeNull()
+
     const { host } = mountDialogs('deck')
     await nextTick()
     const trigger = host.querySelector<HTMLButtonElement>('.deck-rules-trigger')!
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    const deleteBtn = host.querySelector<HTMLButtonElement>('.deck-delete-action')!
+    expect(deleteBtn).not.toBeNull()
+    expect(deleteBtn.textContent?.trim()).toBe('删除卡组')
+    deleteBtn.click()
+    await nextTick()
+    expect(context.application.confirmDeleteDeck).toHaveBeenCalledWith(
+      (context.application.editingDeck as ReturnType<typeof ref>).value,
+    )
   })
 })

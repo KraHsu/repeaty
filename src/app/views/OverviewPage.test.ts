@@ -110,6 +110,8 @@ function mountOverview(
     run: vi.fn(),
     editDeck: vi.fn(),
     editCard: vi.fn(),
+    confirmDeleteDeck: vi.fn(),
+    reorderDecks: vi.fn(),
     startReview,
   }
   const host = document.createElement('div')
@@ -218,5 +220,52 @@ describe('OverviewPage focused deck and mixed study scoping', () => {
       (btn) => btn.textContent?.trim() === '添加卡片',
     )
     expect(addButtons).toHaveLength(1)
+  })
+
+  it('supports deck management mode with move up/down reordering, edit, and direct delete actions', async () => {
+    const { host } = mountOverview()
+    const baseLibrary = context.application.library as ReturnType<
+      typeof ref<ReturnType<typeof fixture>>
+    >
+    const deck1 = baseLibrary.value!.decks[0]!
+    const deck2 = { ...deck1, id: 'deck-2', name: '概率论', color: 'blue' as const }
+    const deck3 = { ...deck1, id: 'deck-3', name: '数字信号处理', color: 'sand' as const }
+    baseLibrary.value = { ...baseLibrary.value!, decks: [deck1, deck2, deck3] }
+    await nextTick()
+
+    const manageBtn = [...host.querySelectorAll('button')].find(
+      (btn) => btn.textContent?.trim() === '管理卡组',
+    )!
+    expect(manageBtn).toBeTruthy()
+    manageBtn.click()
+    await nextTick()
+
+    const rows = host.querySelectorAll('.deck-manage-row')
+    expect(rows).toHaveLength(3)
+
+    const moveUpSecond = host.querySelector<HTMLButtonElement>('button[aria-label="上移 概率论"]')!
+    expect(moveUpSecond.disabled).toBe(false)
+    moveUpSecond.click()
+    await nextTick()
+    expect(context.application.reorderDecks).toHaveBeenCalledWith(['deck-2', 'deck-1', 'deck-3'])
+
+    const moveDownFirst = host.querySelector<HTMLButtonElement>('button[aria-label="下移 线性代数"]')!
+    moveDownFirst.click()
+    await nextTick()
+    expect(context.application.reorderDecks).toHaveBeenCalledWith(['deck-2', 'deck-1', 'deck-3'])
+
+    const deleteThird = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="删除卡组 数字信号处理"]',
+    )!
+    deleteThird.click()
+    await nextTick()
+    expect(context.application.confirmDeleteDeck).toHaveBeenCalledWith(deck3)
+
+    const doneBtn = [...host.querySelectorAll('button')].find(
+      (btn) => btn.textContent?.trim() === '完成',
+    )!
+    doneBtn.click()
+    await nextTick()
+    expect(host.querySelector('.deck-manage-list')).toBeNull()
   })
 })
