@@ -1,5 +1,6 @@
 import { LocalizedError, msg } from '../../i18n'
 import { variants, type Library, type Note, type NoteInput } from '../model'
+import { sha256Hex } from '../hash'
 import { ankiNoteId, MAX_ANKI_NOTES, type AnkiNote, type AnkiPackage } from './types'
 
 export type AnkiDifference =
@@ -72,14 +73,9 @@ export async function compareAnkiImport(
         const blob = incoming ? asset?.blob : await getMedia(id)
         signal?.throwIfAborted()
         if (!blob || blob.type !== meta.type || blob.size !== meta.size) throw invalid()
-        const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+        const hash = await sha256Hex(new Uint8Array(await blob.arrayBuffer()))
         signal?.throwIfAborted()
-        return JSON.stringify([
-          meta.name,
-          meta.type,
-          meta.size,
-          [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
-        ])
+        return JSON.stringify([meta.name, meta.type, meta.size, hash])
       })()
       fingerprints.set(key, cached)
     }

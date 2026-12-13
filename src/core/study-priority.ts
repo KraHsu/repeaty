@@ -91,9 +91,6 @@ export function createPriorityResolver(library: Library) {
 export function effectiveSourcePriority(source: Source, library: Library) {
   return createPriorityResolver(library).source(source)
 }
-export function effectiveCardPriority(card: Pick<CardView, 'noteId' | 'deckId'>, library: Library) {
-  return createPriorityResolver(library).card(card)
-}
 
 export function priorityWeight(priority: number, ratio = 5) {
   if (

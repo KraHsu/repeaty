@@ -16,6 +16,7 @@ pub mod sessions;
 pub mod sync;
 pub mod watch;
 
+mod db_util;
 mod retirement;
 
 mod working_media;

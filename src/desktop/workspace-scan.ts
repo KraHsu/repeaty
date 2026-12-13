@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { retiredSummarySchema } from './retirement'
+import { retiredSummarySchema } from '../core/retirement'
 export const documentSchema = z.object({
   kind: z.enum(['note', 'source']),
   id: z.string(),

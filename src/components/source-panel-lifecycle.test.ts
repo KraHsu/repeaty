@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref, type App } from 'vue'
-import type { CollectionHostApi } from '@repeaty/plugin-api'
+import type { CollectionHostApi } from '../application/collection-host'
 import SourcePanel from './SourcePanel.vue'
 import { emptyLibrary } from '../core/model'
 import { addSource, prepareSource, prepareSourceExcerpt, sourceExcerpt } from '../core/sources'

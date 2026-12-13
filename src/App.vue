@@ -17,6 +17,7 @@ import StudyDialogs from './app/views/StudyDialogs.vue'
 import AutomationDialog from './app/views/AutomationDialog.vue'
 import NetworkConsentDialog from './app/views/NetworkConsentDialog.vue'
 import { t, locale, connectSystemLanguage } from './i18n'
+import { desktopEdition } from './edition'
 import { Database, Repeat2 } from '@lucide/vue'
 import NotificationCenter from './components/NotificationCenter.vue'
 import LogPanel from './components/logs/LogPanel.vue'
@@ -204,7 +205,7 @@ watch([tab, review, mixed], () => {
               (!workspaceAvailable && tab !== 'settings' && tab !== 'plugins'))
           "
           :workspace="workspace"
-          :before-change="application.beforeLeave"
+          v-bind="desktopEdition ? {} : { beforeChange: application.beforeLeave }"
           @changed="refreshClock"
         />
         <SettingsPage

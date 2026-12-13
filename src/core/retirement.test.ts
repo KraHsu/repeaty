@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { fixture, input, now } from '../core/test-fixtures'
-import { reviewCard } from '../core/scheduler'
+import { fixture, input, now } from './test-fixtures'
+import { reviewCard } from './scheduler'
 import { noteLifecycle, type RetiredNote } from './retirement'
 import { registerWorkspaceNote, readWorkspaceMarkdown } from '../workspace/markdown'
 const empty = (): RetiredNote => ({

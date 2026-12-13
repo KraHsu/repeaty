@@ -18,7 +18,7 @@ import {
 } from '../core/practice-data'
 import type { Snapshot, AutoBackup, BackupSummary, CardPage } from '../core/storage'
 import { MAX_AUTO_BACKUPS } from '../core/storage'
-import { retiredNoteSchema, type RetiredNote } from '../desktop/retirement'
+import { retiredNoteSchema, type RetiredNote } from '../core/retirement'
 import {
   captureRetiredNote,
   retiredNoteIds,

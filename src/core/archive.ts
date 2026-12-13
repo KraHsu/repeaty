@@ -4,7 +4,7 @@ import { msg, LocalizedError } from '../i18n'
 import { emptyLibrary, librarySchema, MAX_BACKUP_BYTES, type Library } from './model'
 import { parseBackup, type BackupData } from './backups'
 import { hasAttemptBody, type Attempt } from './practice-data'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from './retirement'
 import {
   backupMedia,
   retiredRows,

@@ -1,8 +1,5 @@
-import type {
-  CollectionHostApi,
-  CollectionImportPlan,
-  MaterialImportCandidate,
-} from '@repeaty/plugin-api'
+import type { MaterialImportCandidate } from '@repeaty/plugin-api'
+import type { CollectionHostApi, CollectionImportPlan } from './collection-host'
 import { z } from 'zod'
 import type { LibraryContext } from './library-context'
 import {

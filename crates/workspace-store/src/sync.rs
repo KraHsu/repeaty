@@ -1,5 +1,6 @@
 //! Immutable transaction journal. Receiving does not modify the accepted learning projection.
 use crate::{
+    db_util,
     error::{Error, Result},
     records::STORES,
 };
@@ -49,12 +50,7 @@ pub fn schema(db: &Connection) -> Result<()> {
                 "CREATE TABLE sync_changes(store TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT,position INTEGER,before_position INTEGER,PRIMARY KEY(store,id));",
             ),
         ] {
-            let exists: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [table],
-                |r| r.get(0),
-            )?;
-            if !exists {
+            if !db_util::table_exists(db, table)? {
                 db.execute_batch(create_sql)?;
             }
         }
@@ -90,12 +86,7 @@ pub fn schema(db: &Connection) -> Result<()> {
             ),
             ("values_store", "'values:'||$namespace", "data", "0"),
         ] {
-            let exists: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [table],
-                |r| r.get(0),
-            )?;
-            if exists {
+            if db_util::table_exists(db, table)? {
                 trigger(
                     db,
                     table,
@@ -175,13 +166,7 @@ fn trigger(
             expression(store, prefix),
             expression(id, prefix)
         );
-        let existing: Option<String> = db
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
-                [&name],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let existing = db_util::schema_object_sql(db, "trigger", &name)?;
         if existing.as_deref() == Some(create_sql.as_str()) {
             continue;
         }
@@ -493,8 +478,7 @@ fn json_numbers_equal(left: &serde_json::Number, right: &serde_json::Number) -> 
     fn i64_eq_f64(i: i64, f: f64) -> bool {
         f.is_finite()
             && f.fract() == 0.0
-            && f >= -9_223_372_036_854_775_808.0
-            && f < 9_223_372_036_854_775_808.0
+            && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&f)
             && (f as i64) == i
     }
     match (left.as_u64(), left.as_i64(), right.as_u64(), right.as_i64()) {

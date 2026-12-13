@@ -404,11 +404,7 @@ fn summary(path: &Path, manifest: &Manifest, digest: String) -> Result<Summary> 
     })
 }
 fn counts(db: &Connection) -> Result<BTreeMap<String, u64>> {
-    let existing: HashSet<String> = {
-        let mut stmt = db.prepare("SELECT name FROM sqlite_master WHERE type='table'")?;
-        stmt.query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<_, _>>()?
-    };
+    let existing = crate::db_util::existing_tables(db)?;
     let mut result = BTreeMap::new();
     for table in crate::records::STORES.into_iter().chain([
         "retired_notes",

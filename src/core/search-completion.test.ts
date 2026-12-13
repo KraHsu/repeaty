@@ -82,4 +82,27 @@ describe('card search completion', () => {
     expect(complete('x'.repeat(1001))).toEqual([])
     expect(searchCompletions('tag:', 4, 4, { tags: [], decks: [] })).toEqual([])
   })
+
+  it('offers dynamic plugin type completions from vocabulary without hardcoding plugin IDs', () => {
+    expect(complete('type:le')).toEqual([])
+    const choices = searchCompletions('type:cu', 7, 7, {
+      tags: [],
+      decks: [],
+      plugins: [
+        { id: 'custom-quiz', label: 'Custom Quiz' },
+        { id: 'invalid id!', label: 'Ignored' },
+      ],
+    })
+    expect(choices).toEqual([
+      {
+        token: 'type:custom-quiz',
+        description: 'Custom Quiz',
+        query: 'type:custom-quiz ',
+        caret: 'type:custom-quiz '.length,
+      },
+    ])
+    expect(() =>
+      compileSearch([], { query: choices[0]!.query, state: 'all', deckId: '' }),
+    ).not.toThrow()
+  })
 })

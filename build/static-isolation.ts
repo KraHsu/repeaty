@@ -6,9 +6,6 @@ const FORBIDDEN_REPO_MODULES = [
   'src/collection-platform-desktop',
   'src/platform/desktop',
 ]
-// Pure domain lifecycle module historically located under src/desktop/ (no Tauri or desktop APIs).
-// Remove once relocated to src/core/retirement.ts.
-const ALLOWED_SHARED_DOMAIN_MODULES = new Set(['src/desktop/retirement.ts'])
 
 function normalizePath(value: string): string {
   return value
@@ -29,7 +26,6 @@ export function isForbiddenStaticModule(id: string, root: string): boolean {
   if (clean.startsWith(rootPrefix)) relative = clean.slice(rootPrefix.length)
   else if (!clean.startsWith('/') && !/^[a-z]:\//.test(clean)) relative = clean
   if (relative === null) return false
-  if (ALLOWED_SHARED_DOMAIN_MODULES.has(relative)) return false
   if (FORBIDDEN_REPO_PREFIXES.some((prefix) => relative.startsWith(prefix))) return true
   return FORBIDDEN_REPO_MODULES.some(
     (prefix) =>

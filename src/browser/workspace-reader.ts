@@ -6,7 +6,7 @@ import {
   workspaceLibrarySchema,
   type Library,
 } from '../core/model'
-import { retiredNoteSchema, type RetiredNote } from '../desktop/retirement'
+import { retiredNoteSchema, type RetiredNote } from '../core/retirement'
 import { parseOperationHistory, type OperationHistory } from '../core/operation-history'
 import { recordStores } from '../core/storage'
 import { sourceDraftSchema, type SourceDraft } from '../core/source-workbench'

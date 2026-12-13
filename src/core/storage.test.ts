@@ -9,7 +9,7 @@ import { reviewCard, undoReview } from './scheduler'
 import { createRepository, MAX_AUTO_BACKUPS } from './storage'
 import { CHUNK_SIZE, encodeBase64, sha256Hex } from '../browser/sync-crypto'
 import type { SyncEvent, SyncSnapshot } from '../sync/protocol'
-import { noteLifecycle } from '../desktop/retirement'
+import { noteLifecycle } from './retirement'
 
 function image(): MediaUpload {
   return prepareMedia(new File(['png-data'], 'picture.png', { type: 'image/png' }))

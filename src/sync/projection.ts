@@ -1,7 +1,7 @@
 import { emptyLibrary, recordSchemas, workspaceLibrarySchema, type Library } from '../core/model'
 import { attemptSchema, attemptSummarySchema } from '../core/practice-data'
 import { z } from 'zod'
-import { retiredNoteSchema, type RetiredNote } from '../desktop/retirement'
+import { retiredNoteSchema, type RetiredNote } from '../core/retirement'
 import { referencedSource } from '../core/source-data'
 import { materialLocatorMatches } from '../core/material-data'
 import {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { Archive, ArrowRight, Inbox, RotateCcw } from '@lucide/vue'
-import type { CollectionHostApi } from '@repeaty/plugin-api'
+import type { CollectionHostApi } from '../application/collection-host'
 import type { Source, SourceExcerpt } from '../core/source-data'
 import type { MaterialLocator } from '../core/material-data'
 import { sourceExcerpt } from '../core/sources'

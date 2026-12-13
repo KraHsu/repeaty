@@ -10,8 +10,8 @@ import {
   workspaceLibrarySchema,
   type Library,
   type NoteInput,
-} from '../core/model'
-import { attemptSchema, attemptSummarySchema, practiceSchema } from '../core/practice-data'
+} from './model'
+import { attemptSchema, attemptSummarySchema, practiceSchema } from './practice-data'
 import { LocalizedError, msg } from '../i18n'
 const documentSchema = z.object({
   kind: z.literal('note'),

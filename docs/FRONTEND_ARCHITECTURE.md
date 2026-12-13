@@ -2,7 +2,7 @@
 
 [开发文档](DEVELOPMENT.md) · [工作目录](WORKSPACE_MODE.md)
 
-桌面与在线版共用 Vue 界面和应用服务，构建入口选择不同的存储与平台适配器。统一界面组件保留快捷键、目录格式、学习行为和保存协议；产品版本仍为 0.27.0。
+桌面与在线版共用 Vue 界面和应用服务，构建入口选择不同的存储与平台适配器。统一界面组件保留快捷键、目录格式、学习行为和保存协议；当前产品版本为 0.29.0。
 
 插件另有独立构建边界：宿主只包含通用包管理、运行时、SDK 桥和基础卡片渲染；答题历史、LeetCode 与示例插件位于 `plugins/` 的独立项目。主程序构建从 `plugins/packages/` 复制固定的预构建包，不导入或编译这些项目的源码。[插件格式与开发流程](PLUGINS.md)。
 
@@ -59,7 +59,7 @@ main.ts → App.vue → app/createApplication.ts
 
 设置条目带有所有者、作用域和当前实例检查。字段 DOM 标识由宿主分配；异步保存的错误按注册身份隔离，切库、注销或重新注册后，旧响应不能进入新视图。配置组件随分类视图卸载，插件和应用的资源清理继续由原所有者负责。
 
-复杂编辑器使用 `UiInput` / `UiTextarea` 的薄适配，分别通过 `inputRef` / `textareaRef` 访问原生输入元素，保留选区、IME、表单提交、代码缩进和阅读位置。适配不接管草稿、评分、提交、关闭或资源生命周期；隐藏文件选择器继续使用原生 input，由统一按钮触发。旧 `vUiControl` / `vUiButton` 仅保留 SDK 导出兼容，本体与官方插件不再依赖其样式类。插件继续声明业务字段与保存逻辑，不复制宿主控件代码，也不改变应用、视图和插件作用域的所有者。详见[界面规范](DESIGN_SYSTEM.md)及[UI 依赖归属](third-party/nuxt-ui.md)。
+复杂编辑器使用 `UiInput` / `UiTextarea` 的薄适配，分别通过 `inputRef` / `textareaRef` 访问原生输入元素，保留选区、IME、表单提交、代码缩进和阅读位置。适配不接管草稿、评分、提交、关闭或资源生命周期；隐藏文件选择器继续使用原生 input，由统一按钮触发。旧 `vUiControl` / `vUiButton` 兼容指令已移除，本体与插件统一使用公开组件。插件继续声明业务字段与保存逻辑，不复制宿主控件代码，也不改变应用、视图和插件作用域的所有者。详见[界面规范](DESIGN_SYSTEM.md)及[UI 依赖归属](third-party/nuxt-ui.md)。
 
 组件外调用 `useLibrary()` 或其他 store 时显式传入所属 Pinia；测试也用 `createPinia()` 创建独立实例。应用卸载时调用 `disposePinia()`，释放该实例的服务。
 
@@ -108,4 +108,4 @@ npm run test:e2e
 npm run test:e2e:desktop
 ```
 
-Playwright 默认分别输出到 `test-results/web/`、`test-results/desktop/` 和 `test-results/server/`，不同套件不会互相清理 trace。同一套件的并行或分批运行仍应传入不同的 `--output`；本地日志与独立截图保存在这些套件目录之外。真实 Linux WebKit / Rust IPC 测试及前端资源打包步骤见[桌面本地验证](DESKTOP.md#本地验证)。浏览器测试和 Linux 结果不能代替 Windows / macOS GUI 验收。
+Playwright 默认分别输出到 `test-results/web/` 和 `test-results/desktop/`，不同套件不会互相清理 trace。同一套件的并行或分批运行仍应传入不同的 `--output`；本地日志与独立截图保存在这些套件目录之外。真实 Linux WebKit / Rust IPC 测试及前端资源打包步骤见[桌面本地验证](DESKTOP.md#本地验证)。浏览器测试和 Linux 结果不能代替 Windows / macOS GUI 验收。

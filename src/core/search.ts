@@ -82,10 +82,13 @@ export function compileSearch(
       test = (card) => card.tags.some((tag) => tag.toLocaleLowerCase() === value)
     else if (key === 'deck') test = (card) => decks.get(card.deckId) === value
     else if (key === 'type') {
-      if (!['basic', 'reversed', 'cloze', 'plugin', 'leetcode'].includes(value))
-        throw new LocalizedError(msg('type 支持 basic、reversed、cloze、plugin、leetcode。'))
-      test = (card) =>
-        card.type === value || (value === 'leetcode' && card.plugin?.id === 'leetcode')
+      const builtInTypes = ['basic', 'reversed', 'cloze', 'plugin']
+      const isPluginId = /^[a-z][a-z0-9-]{0,63}$/.test(value)
+      if (!builtInTypes.includes(value) && !isPluginId)
+        throw new LocalizedError(msg('请先修正搜索条件。'))
+      test = builtInTypes.includes(value)
+        ? (card) => card.type === value
+        : (card) => card.plugin?.id === value
     } else if (key === 'is') {
       const states: Record<string, (card: CardView) => boolean> = {
         new: (card) => card.schedule.state === 0,

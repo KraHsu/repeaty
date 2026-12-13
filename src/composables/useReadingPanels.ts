@@ -1,24 +1,28 @@
-import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
+import { computed, shallowRef, watch, type Ref } from 'vue'
 import { readSetting, writeSetting } from '../settings-store'
+import { useResizablePane } from './useResizablePane'
 
 const key = 'repeaty.reading-panels.v1'
+const LEFT_DEFAULT = 224
+const RIGHT_DEFAULT = 260
+const PANEL_MIN = 180
+const LEFT_MAX = 320
+const RIGHT_MAX = 380
+
 export function useReadingPanels(scope: Readonly<Ref<string>>) {
-  const left = ref(224),
-    right = ref(260)
-  const contextVisible = ref(true)
-  const organization = ref<'list' | 'tree'>('list')
-  let drag:
-    | { element: HTMLElement; id: number; side: 'left' | 'right'; x: number; value: number }
-    | undefined
+  const contextVisible = shallowRef(true)
+  const organization = shallowRef<'list' | 'tree'>('list')
+
   const bound = (value: number, side: 'left' | 'right') =>
-    Math.round(Math.max(180, Math.min(side === 'left' ? 320 : 380, value)))
+    Math.round(Math.max(PANEL_MIN, Math.min(side === 'left' ? LEFT_MAX : RIGHT_MAX, value)))
+
   function save() {
     try {
       writeSetting(
         key,
         JSON.stringify({
-          left: left.value,
-          right: right.value,
+          left: leftPane.size.value,
+          right: rightPane.size.value,
           contextOpen: contextVisible.value,
           organizationView: organization.value,
         }),
@@ -27,79 +31,65 @@ export function useReadingPanels(scope: Readonly<Ref<string>>) {
       /* Layout remains usable without preference storage. */
     }
   }
-  function finish(commit: boolean) {
-    const previous = drag
-    if (!previous) return
-    drag = undefined
-    if (!commit) (previous.side === 'left' ? left : right).value = previous.value
-    try {
-      previous.element.releasePointerCapture(previous.id)
-    } catch {
-      /* Already released. */
-    }
-    if (commit) save()
-  }
+
+  const leftPane = useResizablePane({
+    axis: 'x',
+    direction: 1,
+    min: PANEL_MIN,
+    max: LEFT_MAX,
+    defaultSize: LEFT_DEFAULT,
+    step: 8,
+    onCommit: save,
+  })
+  const rightPane = useResizablePane({
+    axis: 'x',
+    direction: -1,
+    min: PANEL_MIN,
+    max: RIGHT_MAX,
+    defaultSize: RIGHT_DEFAULT,
+    step: 8,
+    onCommit: save,
+  })
+
   function start(event: PointerEvent, side: 'left' | 'right') {
-    if (event.button !== 0 || !event.isPrimary || drag) return
-    const element = event.currentTarget as HTMLElement
-    try {
-      element.setPointerCapture(event.pointerId)
-    } catch {
-      return
-    }
-    event.preventDefault()
-    element.focus({ preventScroll: true })
-    drag = {
-      element,
-      id: event.pointerId,
-      side,
-      x: event.clientX,
-      value: (side === 'left' ? left : right).value,
-    }
+    if (leftPane.resizing.value || rightPane.resizing.value) return
+    ;(side === 'left' ? leftPane : rightPane).startResize(event)
   }
+
   function move(event: PointerEvent) {
-    if (!drag || drag.id !== event.pointerId) return
-    const delta = (event.clientX - drag.x) * (drag.side === 'left' ? 1 : -1)
-    ;(drag.side === 'left' ? left : right).value = bound(drag.value + delta, drag.side)
+    leftPane.moveResize(event)
+    rightPane.moveResize(event)
   }
+
   function end(event: PointerEvent) {
-    if (drag?.id === event.pointerId) finish(true)
+    leftPane.endResize(event)
+    rightPane.endResize(event)
   }
+
   function cancel(event: PointerEvent) {
-    if (drag?.id === event.pointerId) finish(false)
+    leftPane.cancelResize(event)
+    rightPane.cancelResize(event)
   }
+
   function keyboard(event: KeyboardEvent, side: 'left' | 'right') {
-    const value = side === 'left' ? left : right
-    const sign = side === 'left' ? 1 : -1
-    const next =
-      event.key === 'Home'
-        ? 180
-        : event.key === 'End'
-          ? side === 'left'
-            ? 320
-            : 380
-          : event.key === 'ArrowLeft'
-            ? value.value - 8 * sign
-            : event.key === 'ArrowRight'
-              ? value.value + 8 * sign
-              : undefined
-    if (next === undefined) return
-    event.preventDefault()
-    value.value = bound(next, side)
-    save()
+    if (leftPane.resizing.value || rightPane.resizing.value) return
+    ;(side === 'left' ? leftPane : rightPane).resizeWithKeyboard(event)
   }
+
   watch(
     scope,
     () => {
-      finish(false)
-      left.value = 224
-      right.value = 260
+      leftPane.cancel()
+      rightPane.cancel()
+      leftPane.preferredSize.value = LEFT_DEFAULT
+      rightPane.preferredSize.value = RIGHT_DEFAULT
       contextVisible.value = true
       organization.value = 'list'
       try {
         const stored = JSON.parse(readSetting(key) ?? '{}')
-        if (Number.isFinite(stored.left)) left.value = bound(stored.left, 'left')
-        if (Number.isFinite(stored.right)) right.value = bound(stored.right, 'right')
+        if (Number.isFinite(stored.left)) leftPane.preferredSize.value = bound(stored.left, 'left')
+        if (Number.isFinite(stored.right))
+          rightPane.preferredSize.value = bound(stored.right, 'right')
         if (typeof stored.contextOpen === 'boolean') contextVisible.value = stored.contextOpen
         if (stored.organizationView === 'tree') organization.value = 'tree'
       } catch {
@@ -108,10 +98,10 @@ export function useReadingPanels(scope: Readonly<Ref<string>>) {
     },
     { immediate: true, flush: 'sync' },
   )
-  onScopeDispose(() => finish(false))
+
   return {
-    left,
-    right,
+    left: leftPane.size,
+    right: rightPane.size,
     contextOpen: computed({
       get: () => contextVisible.value,
       set: (value: boolean) => {
@@ -127,8 +117,8 @@ export function useReadingPanels(scope: Readonly<Ref<string>>) {
       },
     }),
     style: computed(() => ({
-      '--reading-list-width': `${left.value}px`,
-      '--reading-context-width': `${right.value}px`,
+      '--reading-list-width': `${leftPane.size.value}px`,
+      '--reading-context-width': `${rightPane.size.value}px`,
     })),
     start,
     move,

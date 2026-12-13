@@ -13,6 +13,11 @@ export { default as UiSelect } from './UiSelect.vue'
 export { default as UiCheckbox } from '@nuxt/ui/components/Checkbox.vue'
 export { default as UiProgress } from '@nuxt/ui/components/Progress.vue'
 export { default as UiCollapsible } from '@nuxt/ui/components/Collapsible.vue'
-export { vUiControl, vUiButton } from './directives'
-export type { UiControlOptions, UiButtonVariant, UiButtonTone, UiButtonOptions } from './directives'
-export type { SettingFieldProps, SettingFieldType, SettingOption, SettingValue } from './types'
+export type {
+  SettingFieldProps,
+  SettingFieldType,
+  SettingOption,
+  SettingValue,
+  UiButtonVariant,
+  UiButtonTone,
+} from './types'

@@ -4,7 +4,7 @@ import { createApp, h, nextTick, shallowRef, type App } from 'vue'
 import SourceConnections from './SourceConnections.vue'
 import type { useSourceConnections } from '../app/useSourceConnections'
 import type { SourceConnectionApi } from '../application/library-connections'
-import type { CollectionHostApi } from '@repeaty/plugin-api'
+import type { CollectionHostApi } from '../application/collection-host'
 import type { SourceCandidate, SourceConnection } from '../core/collection-data'
 import { prepareSource } from '../core/sources'
 

@@ -844,7 +844,7 @@ mod tests {
             .workspace(
                 &h.attachment,
                 Workspace {
-                    scope: "server:account".into(),
+                    scope: "remote:workspace".into(),
                     ..workspace(4, 2, true)
                 },
             )

@@ -12,7 +12,7 @@ import type { TransferOptions } from '../core/archive'
 import { exportBackup, type BackupData } from '../core/backups'
 import { prepareBackupRestore } from '../core/backup-restore'
 import type { LibraryContext } from './library-context'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from '../core/retirement'
 export function createTransfersCommands(context: LibraryContext) {
   const snapshotRetired = new WeakMap<
     Library,
@@ -110,17 +110,17 @@ export function createTransfersCommands(context: LibraryContext) {
       expectedScope: string,
     ) {
       if (!expectedScope || expectedScope !== context.scope.value)
-        return Promise.reject(new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')))
+        return Promise.reject(new LocalizedError(msg('学习库内容已变化，请重新载入。')))
       return context.withExclusive(
         async ({ commit }) => {
           if (expectedScope !== context.scope.value)
-            throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+            throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
           const before = context.library.value
           const next = applyAnkiImportPlan(before, plan, selection, deckId)
           return commit(
             (current) => {
               if (expectedScope !== context.scope.value)
-                throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+                throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
               if (current !== before) throw staleAnkiPreview()
               return next.library
             },
@@ -132,7 +132,7 @@ export function createTransfersCommands(context: LibraryContext) {
           )
         },
         {
-          staleError: () => new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')),
+          staleError: () => new LocalizedError(msg('学习库内容已变化，请重新载入。')),
         },
       )
     },

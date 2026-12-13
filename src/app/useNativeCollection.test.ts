@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { computed, effectScope, ref } from 'vue'
-import type { CollectionHostApi } from '@repeaty/plugin-api'
+import type { CollectionHostApi } from '../application/collection-host'
 import type { CaptureEvent, CapturePayload } from '../desktop/collection'
 import type { useLibrary } from '../composables/useLibrary'
 import { setLocale, t } from '../i18n'

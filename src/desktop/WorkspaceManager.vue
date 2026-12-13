@@ -24,7 +24,7 @@ import { z } from 'zod'
 import AppModal from '../components/AppModal.vue'
 import AppPage from '../components/AppPage.vue'
 import WorkspaceRecovery from './WorkspaceRecovery.vue'
-import { noteLifecycle, retiredSummarySchema, type RetiredNote } from './retirement'
+import { noteLifecycle, retiredSummarySchema, type RetiredNote } from '../core/retirement'
 import {
   readWorkspaceMarkdown,
   registerWorkspaceNote,
@@ -54,7 +54,6 @@ import {
 } from './workspaces'
 const props = defineProps<{
   workspace: ReturnType<typeof useLibrary>
-  beforeChange?: () => boolean | Promise<boolean>
 }>()
 const emit = defineEmits<{ changed: [] }>()
 const inspector = createInspector()
