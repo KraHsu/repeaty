@@ -57,17 +57,19 @@ async function until(read, label) {
   throw Error(`Timed out: ${label}: ${last ?? ''}`)
 }
 const execute = (script, ...args) => command(`/session/${session}/execute/sync`, { script, args })
+const visibleButtonTextFn =
+  'const label=(el)=>{const clone=el.cloneNode(true);clone.querySelectorAll("[aria-hidden=\\"true\\"]").forEach(n=>n.remove());return clone.textContent.trim()};'
 const click = async (text) => {
   await until(
     () =>
       execute(
-        "return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length)",
+        `${visibleButtonTextFn}return [...document.querySelectorAll('button')].some(b=>label(b)===arguments[0]&&!b.disabled&&b.getClientRects().length)`,
         text,
       ),
     text,
   )
   return execute(
-    "const button=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length);if(!button)throw Error('Missing button '+arguments[0]);button.click()",
+    `${visibleButtonTextFn}const button=[...document.querySelectorAll('button')].find(b=>label(b)===arguments[0]&&!b.disabled&&b.getClientRects().length);if(!button)throw Error('Missing button '+arguments[0]);button.click()`,
     text,
   )
 }
@@ -75,14 +77,40 @@ const clickInDialog = async (text) => {
   await until(
     () =>
       execute(
-        'return [...document.querySelectorAll(\'[role="dialog"] button\')].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length)',
+        `${visibleButtonTextFn}return [...document.querySelectorAll('[role="dialog"] button')].some(b=>label(b)===arguments[0]&&!b.disabled&&b.getClientRects().length)`,
         text,
       ),
     `dialog button ${text}`,
   )
   return execute(
-    'const button=[...document.querySelectorAll(\'[role="dialog"] button\')].find(b=>b.textContent.trim()===arguments[0]&&!b.disabled&&b.getClientRects().length);if(!button)throw Error("Missing dialog button "+arguments[0]);button.click()',
+    `${visibleButtonTextFn}const button=[...document.querySelectorAll('[role="dialog"] button')].find(b=>label(b)===arguments[0]&&!b.disabled&&b.getClientRects().length);if(!button)throw Error("Missing dialog button "+arguments[0]);button.click()`,
     text,
+  )
+}
+const clickMenuAction = async (triggerLabel, itemLabel) => {
+  await until(
+    () =>
+      execute(
+        'return [...document.querySelectorAll("button")].some(b=>b.getAttribute("aria-label")===arguments[0]&&!b.disabled&&b.getClientRects().length)',
+        triggerLabel,
+      ),
+    `menu trigger ${triggerLabel}`,
+  )
+  await execute(
+    'const trigger=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")===arguments[0]&&!b.disabled&&b.getClientRects().length);if(!trigger)throw Error("Missing menu trigger "+arguments[0]);if(trigger.getAttribute("aria-expanded")!=="true")trigger.click()',
+    triggerLabel,
+  )
+  await until(
+    () =>
+      execute(
+        `${visibleButtonTextFn}return [...document.querySelectorAll('[role="menuitem"]')].some(i=>label(i)===arguments[0]&&i.getAttribute('aria-disabled')!=='true'&&i.getClientRects().length)`,
+        itemLabel,
+      ),
+    `menu item ${itemLabel}`,
+  )
+  return execute(
+    `${visibleButtonTextFn}const item=[...document.querySelectorAll('[role="menuitem"]')].find(i=>label(i)===arguments[0]&&i.getAttribute('aria-disabled')!=='true'&&i.getClientRects().length);if(!item)throw Error("Missing menu item "+arguments[0]);item.click()`,
+    itemLabel,
   )
 }
 const invoke = (name, args = {}) =>
@@ -558,7 +586,7 @@ try {
   assert.notEqual(changedSource.inlineMedia[0].mediaId, firstSource.inlineMedia[0].mediaId)
   await showSourceBody(changedBody)
   await showMedia('.source-markdown-preview', 1)
-  await click('历史版本')
+  await clickMenuAction('材料操作', '历史版本')
   await until(
     () => execute('return Boolean(document.querySelector(".source-version-list button"))'),
     'source version list',
