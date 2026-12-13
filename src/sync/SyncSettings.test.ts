@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createPinia, disposePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createApp, nextTick, shallowRef } from 'vue'
 import SyncSettings from './SyncSettings.vue'
 import { setLocale } from '../i18n'
@@ -205,6 +205,26 @@ it('allows clearing a saved access token when hasAccessToken is true', async () 
   })
 })
 
+it('forwards clearAccessToken on relay connection test and clears invite on unmount', async () => {
+  const secret =
+    '{"version":2,"groupId":"group-this","relayUrl":"https://relay.example.com","groupKey":"secret-key"}'
+  const { host, run } = await mount({ hasAccessToken: true, invite: secret })
+  await click('配置中继或添加设备')
+  const checkbox = host.querySelector<HTMLButtonElement>('#sync-clear-token')!
+  checkbox.click()
+  await nextTick()
+  await click('测试中继连接')
+  expect(run).toHaveBeenLastCalledWith({
+    type: 'check',
+    relayUrl: 'https://relay.example.com',
+    clearAccessToken: true,
+  })
+
+  unmount?.()
+  unmount = undefined
+  expect(run).toHaveBeenCalledWith({ type: 'clearInvite' })
+})
+
 it('blocks applying during study and requires a preview with no unresolved conflict', async () => {
   const { state, run } = await mount({ pending: 2, blockedReason: '请先结束当前复习。' })
   expect(button('确认合入学习库').disabled).toBe(true)
@@ -394,6 +414,7 @@ it('renders a semantic diagnostics summary and sends status notices as floating 
   unmount = () => {
     app.unmount()
     disposePinia(pinia)
+    setActivePinia(undefined)
   }
   await nextTick()
 
@@ -424,4 +445,36 @@ it('renders a semantic diagnostics summary and sends status notices as floating 
   await click('在日志面板查看')
   expect(logs.open.value).toBe(true)
   expect(logs.selectedId.value).toBe(logs.entries.value[0]!.id)
+})
+
+it('renders non-resolvable structure conflicts as read-only diagnostics with resetChoices action', async () => {
+  const { run } = await mount({
+    conflicts: [
+      {
+        id: 'struct-1',
+        store: 'library',
+        recordId: '',
+        label: '关联记录存在冲突',
+        fields: [],
+        kind: 'structure',
+        resolvable: false,
+        local: { eventIds: ['other:1'], state: 'aaa' },
+        remote: { state: 'bbb' },
+      },
+    ],
+  })
+  expect(document.body.textContent).toContain('学习库结构')
+  expect(document.body.textContent).toContain('关联记录存在冲突，当前无法合入；双方版本仍保留。')
+  await click('查看详情')
+  await vi.waitFor(() => expect(document.body.textContent).toContain('结构冲突详情'))
+  // Read-only diagnostic modal hides local/remote choice buttons
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')].map((b) =>
+    b.textContent?.trim(),
+  )
+  expect(buttons).not.toContain('使用本机版本')
+  expect(buttons).not.toContain('使用远端版本')
+  expect(buttons).toContain('重置冲突选择')
+
+  await click('重置冲突选择')
+  expect(run).toHaveBeenLastCalledWith({ type: 'resetChoices' })
 })

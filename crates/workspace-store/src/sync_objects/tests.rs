@@ -86,6 +86,43 @@ fn chunks_are_out_of_order_idempotent_and_resume_after_reopen_without_partial_re
         .sync_object_request("objects/finish", json!({"object":alias}))
         .unwrap();
     assert_eq!(count(&library), 2);
+    // Unreferenced staged assets are excluded from default inventory (preventing orphan uploads)
+    // and visible only when `includeStaged: true` (pre-apply verification).
+    assert_eq!(
+        library
+            .sync_object_request("objects/info", json!({}))
+            .unwrap()["objects"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    let staged_inventory = library
+        .sync_object_request("objects/info", json!({"includeStaged": true}))
+        .unwrap();
+    assert_eq!(staged_inventory["objects"].as_array().unwrap().len(), 2);
+    assert!(
+        !staged_inventory
+            .to_string()
+            .contains(directory.path().to_str().unwrap())
+    );
+    // Once referenced in `media` or `retired_media`, default inventory includes them.
+    library
+        .db
+        .connection
+        .execute(
+            "INSERT INTO media(id,data,position) VALUES('asset-a',?1,0)",
+            [json!({"id":"asset-a","name":"a.bin","type":item.mime,"size":content.len(),"createdAt":"2026-10-30T00:00:00.000Z"}).to_string()],
+        )
+        .unwrap();
+    library
+        .db
+        .connection
+        .execute(
+            "INSERT INTO retired_media(id,data) VALUES('asset-b',?1)",
+            [json!({"id":"asset-b","name":"b.bin","type":item.mime,"size":content.len(),"createdAt":"2026-10-30T00:00:00.000Z"}).to_string()],
+        )
+        .unwrap();
     let inventory = library
         .sync_object_request("objects/info", json!({}))
         .unwrap();
@@ -172,20 +209,56 @@ fn document_objects_transfer_separately_and_empty_documents_are_valid() {
         std::fs::read(directory.path().join(".repeaty/objects").join(hash)).unwrap(),
         content
     );
-    assert_eq!(
+    // Staged `sync_object_documents` are excluded from default inventory (preventing orphan uploads)
+    // and included only with `includeStaged: true`.
+    assert!(
         library
             .sync_object_request("objects/info", json!({}))
+            .unwrap()["objects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        library
+            .sync_object_request("objects/info", json!({"includeStaged": true}))
             .unwrap()["objects"][0]["hash"],
         item.hash
     );
     drop(library);
     let mut library = Library::open(directory.path()).unwrap();
-    assert_eq!(
+    assert!(
         library
             .sync_object_request("objects/info", json!({}))
+            .unwrap()["objects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        library
+            .sync_object_request("objects/info", json!({"includeStaged": true}))
             .unwrap()["objects"][0]["hash"],
         item.hash
     );
+    // Active `documents` must NOT appear in `object_inventory()` (note content already syncs via events).
+    library
+        .db
+        .connection
+        .execute(
+            "INSERT INTO documents VALUES('note','active-doc','notes/active.md',?1)",
+            [&item.hash],
+        )
+        .unwrap();
+    assert!(
+        library
+            .sync_object_request("objects/info", json!({}))
+            .unwrap()["objects"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    // `retired_documents` DO appear in default `object_inventory()`.
     library
         .db
         .connection
@@ -311,4 +384,73 @@ fn staged_directory_and_file_symlinks_are_rejected() {
     .unwrap();
     assert!(write(&mut library, &item, b"payload", 0).is_err());
     assert!(std::fs::read_dir(outside.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn publish_sync_assets_skips_text_mime_and_keeps_private_media_verified() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut library = Library::create(directory.path()).unwrap();
+    library.sync_bind_device("test-device").unwrap();
+    let group = uuid::Uuid::new_v4().to_string();
+    library
+        .sync_request("start", json!({"groupId":group}))
+        .unwrap();
+    let content = b"# Source text snapshot\n";
+    let text_object = Object {
+        kind: "media".into(),
+        id: "source-text".into(),
+        mime: "text/markdown".into(),
+        hash: files::digest(content),
+        size: content.len() as u64,
+    };
+    write(&mut library, &text_object, content, 0).unwrap();
+    library
+        .sync_object_request("objects/finish", json!({"object":text_object}))
+        .unwrap();
+    let working = directory
+        .path()
+        .join("assets")
+        .join(text_object.target().unwrap());
+    let private = directory
+        .path()
+        .join(".repeaty/media")
+        .join(text_object.target().unwrap());
+    assert!(private.exists());
+    assert!(!working.exists());
+    let metadata = json!({"id":"source-text","name":"snapshot.md","type":text_object.mime,"size":content.len(),"createdAt":"2026-10-30T00:00:00.000Z"});
+    library.sync_request("journal/receive",json!({"events":[{"protocol":1,"groupId":group,"deviceId":"remote","sequence":1,"id":"remote:1","clock":{"remote":0},"changes":[{"store":"media","id":"source-text","before":null,"after":metadata,"position":0}]}]})).unwrap();
+    let request:crate::library::Save=serde_json::from_value(json!({"operationId":uuid::Uuid::new_v4().to_string(),"expectedRevision":0,"patches":[{"store":"media","id":"source-text","value":metadata,"position":0}],"documents":[],"reason":null,"sync":{"expectedClock":{},"clock":{"remote":1},"appliedIds":["remote:1"],"values":{},"resolutions":[],"retiredMedia":{}},"consumeCardDraft":null})).unwrap();
+    library.save(request).unwrap();
+    // text/* media must NEVER be published into user-visible `assets/`
+    assert!(!working.exists());
+    assert!(private.exists());
+}
+
+#[test]
+fn finish_object_cleans_assembled_temp_file_on_publish_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut library = Library::create(directory.path()).unwrap();
+    let content = b"temporary assembly payload";
+    let item = object(content, "asset-clean");
+    write(&mut library, &item, content, 0).unwrap();
+    // Pre-create a conflicting directory at the target path so publish_new returns an error
+    let target = directory
+        .path()
+        .join(".repeaty/media")
+        .join(item.target().unwrap());
+    std::fs::create_dir(&target).unwrap();
+    let err = library
+        .sync_object_request("objects/finish", json!({"object":item}))
+        .unwrap_err();
+    assert_ne!(err.0, "");
+    let stage_dir = directory.path().join(".repeaty/staging").join(item.stage());
+    let leftover_assembled: Vec<_> = std::fs::read_dir(&stage_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".assembled"))
+        .collect();
+    assert!(
+        leftover_assembled.is_empty(),
+        "expected no .assembled temp files after publish failure"
+    );
 }

@@ -66,6 +66,8 @@ pub(super) struct RelayObjectEntry {
 pub(super) struct RelayObjectListResponse {
     pub chunk_size: u64,
     pub objects: Vec<RelayObjectEntry>,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -105,6 +107,25 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
     if trimmed.is_empty() || trimmed.len() > MAX_RELAY_URL_LEN {
         return Err("sync-invalid-relay-url".into());
     }
+    let Some(sep) = trimmed.find("://") else {
+        return Err("sync-invalid-relay-url".into());
+    };
+    let scheme_prefix = &trimmed[..sep];
+    if !scheme_prefix.eq_ignore_ascii_case("https") && !scheme_prefix.eq_ignore_ascii_case("http") {
+        return Err("sync-invalid-relay-url".into());
+    }
+    if trimmed.contains('?')
+        || trimmed.contains('#')
+        || trimmed
+            .chars()
+            .any(|c| c.is_whitespace() || (c as u32) < 0x20 || c == '\x7f')
+    {
+        return Err("sync-invalid-relay-url".into());
+    }
+    let authority = trimmed[sep + 3..].split('/').next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("sync-invalid-relay-url".into());
+    }
     let parsed = Url::parse(trimmed).map_err(|_| "sync-invalid-relay-url")?;
     if !parsed.username().is_empty()
         || parsed.password().is_some()
@@ -116,8 +137,8 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
     let host = parsed.host().ok_or("sync-invalid-relay-url")?;
     let is_loopback = match host {
         Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
-        Host::Ipv4(ip) => ip.is_loopback(),
-        Host::Ipv6(ip) => ip.is_loopback(),
+        Host::Ipv4(ip) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Host::Ipv6(ip) => ip == std::net::Ipv6Addr::LOCALHOST,
     };
     match parsed.scheme() {
         "https" => {}
@@ -130,11 +151,7 @@ pub(super) fn validate_relay_url(raw: &str) -> Result<String> {
 
 pub(super) fn validate_access_token(token: &str) -> Result<String> {
     let trimmed = token.trim();
-    if trimmed.len() > MAX_TOKEN_LEN
-        || trimmed
-            .bytes()
-            .any(|b| b < 0x21 || b == 0x7f || b == b'\r' || b == b'\n')
-    {
+    if trimmed.len() > MAX_TOKEN_LEN || trimmed.bytes().any(|b| b < 0x21 || b >= 0x7f) {
         return Err("sync-invalid-token".into());
     }
     Ok(trimmed.to_owned())
@@ -238,9 +255,45 @@ impl RelayClient {
         device_id: &str,
         cancel: &CancellationToken,
     ) -> Result<RelayObjectListResponse> {
-        let url = format!("{}/v1/groups/{}/objects", group.relay_url, group.group_id);
-        let req = self.group_request(Method::GET, &url, group, device_id)?;
-        self.send_json(req, MAX_BATCH_RESPONSE, cancel).await
+        let mut all_objects = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut chunk_size = None;
+        for _ in 0..200 {
+            let url = match &cursor {
+                Some(c) => format!(
+                    "{}/v1/groups/{}/objects?cursor={c}",
+                    group.relay_url, group.group_id
+                ),
+                None => format!("{}/v1/groups/{}/objects", group.relay_url, group.group_id),
+            };
+            let req = self.group_request(Method::GET, &url, group, device_id)?;
+            let page: RelayObjectListResponse =
+                self.send_json(req, MAX_BATCH_RESPONSE, cancel).await?;
+            match chunk_size {
+                None => chunk_size = Some(page.chunk_size),
+                Some(prev) if prev != page.chunk_size => {
+                    return Err("sync-invalid-message".into());
+                }
+                _ => {}
+            }
+            all_objects.extend(page.objects);
+            match page.next_cursor {
+                Some(next) if !next.is_empty() => {
+                    if cursor.as_ref().is_some_and(|prev| next <= *prev) {
+                        return Err("sync-invalid-message".into());
+                    }
+                    cursor = Some(next);
+                }
+                _ => {
+                    return Ok(RelayObjectListResponse {
+                        chunk_size: chunk_size.unwrap_or(0),
+                        objects: all_objects,
+                        next_cursor: None,
+                    });
+                }
+            }
+        }
+        Err("sync-message-limit".into())
     }
 
     pub(super) async fn init_object(

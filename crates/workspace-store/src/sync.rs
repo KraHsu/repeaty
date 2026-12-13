@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+const EVENT_SPLIT_TARGET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_EVENT_PLAINTEXT_BYTES: usize = 10 * 1024 * 1024;
+const MAX_LIST_BATCH_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CHANGES_PER_EVENT: usize = 10_000;
+
 pub type Clock = BTreeMap<String, u64>;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -23,63 +28,102 @@ fn fail(code: &'static str) -> Error {
     Error(code)
 }
 pub fn schema(db: &Connection) -> Result<()> {
-    crate::sync_objects::schema(db)?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS sync_state(id INTEGER PRIMARY KEY CHECK(id=1),group_id TEXT NOT NULL,clock TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS sync_events(cursor INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,device TEXT NOT NULL,sequence INTEGER NOT NULL,data TEXT NOT NULL,UNIQUE(device,sequence));
-        CREATE TABLE IF NOT EXISTS sync_archives(group_id TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(group_id,id));
-        CREATE TABLE IF NOT EXISTS sync_changes(store TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT,position INTEGER,before_position INTEGER,PRIMARY KEY(store,id));")?;
-    if !db
-        .prepare("SELECT name FROM pragma_table_info('sync_changes') WHERE name='before_position'")?
-        .exists([])?
-    {
-        db.execute_batch("ALTER TABLE sync_changes ADD COLUMN before_position INTEGER;")?;
-    }
-    for store in STORES {
-        trigger(
-            db,
-            store,
-            &format!("'{store}'"),
-            "id",
-            "data",
-            "position",
-            "1",
-        )?;
-    }
-    for (table, store, data, position) in [
-        ("retired_notes", "'retired:notes'", "data", "0"),
-        ("retired_cards", "'retired:cards'", "data", "0"),
-        ("retired_records", "'retired:'||$store", "data", "position"),
-        ("retired_media", "'retired:media'", "data", "0"),
-        (
-            "retired_documents",
-            "'retired:documents'",
-            "json_object('id',$id,'kind','note','path',$path,'hash',$hash)",
-            "0",
-        ),
-        ("values_store", "'values:'||$namespace", "data", "0"),
-    ] {
-        let exists: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [table],
-            |r| r.get(0),
-        )?;
-        if exists {
+    db.execute_batch("SAVEPOINT sync_schema;")?;
+    let res = (|| -> Result<()> {
+        crate::sync_objects::schema(db)?;
+        for (table, create_sql) in [
+            (
+                "sync_state",
+                "CREATE TABLE sync_state(id INTEGER PRIMARY KEY CHECK(id=1),group_id TEXT NOT NULL,clock TEXT NOT NULL);",
+            ),
+            (
+                "sync_events",
+                "CREATE TABLE sync_events(cursor INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,device TEXT NOT NULL,sequence INTEGER NOT NULL,data TEXT NOT NULL,UNIQUE(device,sequence));",
+            ),
+            (
+                "sync_archives",
+                "CREATE TABLE sync_archives(group_id TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(group_id,id));",
+            ),
+            (
+                "sync_changes",
+                "CREATE TABLE sync_changes(store TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT,position INTEGER,before_position INTEGER,PRIMARY KEY(store,id));",
+            ),
+        ] {
+            let exists: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )?;
+            if !exists {
+                db.execute_batch(create_sql)?;
+            }
+        }
+        if !db
+            .prepare(
+                "SELECT name FROM pragma_table_info('sync_changes') WHERE name='before_position'",
+            )?
+            .exists([])?
+        {
+            db.execute_batch("ALTER TABLE sync_changes ADD COLUMN before_position INTEGER;")?;
+        }
+        for store in STORES {
             trigger(
                 db,
-                table,
                 store,
+                &format!("'{store}'"),
                 "id",
-                data,
-                position,
-                if table == "values_store" {
-                    "($namespace LIKE 'plugin:%' OR ($namespace='settings' AND $id LIKE 'plugin:%'))"
-                } else {
-                    "1"
-                },
+                "data",
+                "position",
+                "1",
             )?;
         }
+        for (table, store, data, position) in [
+            ("retired_notes", "'retired:notes'", "data", "0"),
+            ("retired_cards", "'retired:cards'", "data", "0"),
+            ("retired_records", "'retired:'||$store", "data", "position"),
+            ("retired_media", "'retired:media'", "data", "0"),
+            (
+                "retired_documents",
+                "'retired:documents'",
+                "json_object('id',$id,'kind','note','path',$path,'hash',$hash)",
+                "0",
+            ),
+            ("values_store", "'values:'||$namespace", "data", "0"),
+        ] {
+            let exists: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )?;
+            if exists {
+                trigger(
+                    db,
+                    table,
+                    store,
+                    "id",
+                    data,
+                    position,
+                    if table == "values_store" {
+                        "($namespace LIKE 'plugin:%' OR ($namespace='settings' AND $id LIKE 'plugin:%'))"
+                    } else {
+                        "1"
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    })();
+    match res {
+        Ok(()) => {
+            db.execute_batch("RELEASE SAVEPOINT sync_schema;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = db
+                .execute_batch("ROLLBACK TO SAVEPOINT sync_schema; RELEASE SAVEPOINT sync_schema;");
+            Err(err)
+        }
     }
-    Ok(())
 }
 fn expression(raw: &str, prefix: &str) -> String {
     if raw.contains('$') {
@@ -100,6 +144,7 @@ fn trigger(
     filter: &str,
 ) -> Result<()> {
     for action in ["INSERT", "UPDATE", "DELETE"] {
+        let name = format!("{table}_sync_{action}");
         let prefix = if action == "DELETE" { "OLD" } else { "NEW" };
         let before = if action == "INSERT" {
             "NULL".into()
@@ -121,11 +166,26 @@ fn trigger(
         } else {
             expression(position, "OLD")
         };
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {table}_sync_{action}; CREATE TRIGGER {table}_sync_{action} AFTER {action} ON {table}
+        let create_sql = format!(
+            "CREATE TRIGGER {name} AFTER {action} ON {table}
             WHEN EXISTS(SELECT 1 FROM sync_state) AND {} BEGIN
             INSERT INTO sync_changes(store,id,before,after,position,before_position) VALUES({},{},{before},{after},{pos},{before_pos})
-            ON CONFLICT(store,id) DO UPDATE SET after=excluded.after,position=excluded.position; END;",
-            expression(filter,prefix),expression(store,prefix),expression(id,prefix)))?;
+            ON CONFLICT(store,id) DO UPDATE SET after=excluded.after,position=excluded.position; END",
+            expression(filter, prefix),
+            expression(store, prefix),
+            expression(id, prefix)
+        );
+        let existing: Option<String> = db
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
+                [&name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if existing.as_deref() == Some(create_sql.as_str()) {
+            continue;
+        }
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {name}; {create_sql};"))?;
     }
     Ok(())
 }
@@ -219,6 +279,15 @@ fn valid_device(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
+fn valid_plugin_id(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
 fn valid_change(change: &Value) -> bool {
     let Some(fields) = change.as_object() else {
         return false;
@@ -253,12 +322,9 @@ fn valid_change(change: &Value) -> bool {
             ]
             .contains(&s)
         })
-        || store.strip_prefix("values:plugin:").is_some_and(|s| {
-            !s.is_empty()
-                && s.len() <= 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
+        || store
+            .strip_prefix("values:plugin:")
+            .is_some_and(valid_plugin_id)
         || (store == "values:settings" && id.starts_with("plugin:"));
     valid_store
         && (change.get("position").is_none()
@@ -288,27 +354,33 @@ pub fn start(db: &mut Connection, group: &str, device: &str) -> Result<Value> {
             }
         }
     }
-    // Baselines are split by complete records, within the same transaction.
+    // Baselines are split by complete records within the same transaction.
+    append_chunked(&tx, device, changes)?;
+    tx.pragma_update(None, "user_version", 18)?;
+    tx.commit()?;
+    status(db)
+}
+fn append_chunked(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()> {
     let mut chunk = Vec::new();
-    let mut bytes = 0;
+    let mut bytes = 0usize;
     for change in changes {
         let size = change.to_string().len();
-        if size > 32 * 1024 * 1024 {
+        if size > MAX_EVENT_PLAINTEXT_BYTES {
             return Err(fail("sync-event-limit"));
         }
-        if !chunk.is_empty() && (bytes + size > 32 * 1024 * 1024 || chunk.len() >= 10_000) {
-            append(&tx, device, std::mem::take(&mut chunk))?;
+        if !chunk.is_empty()
+            && (bytes + size > EVENT_SPLIT_TARGET_BYTES || chunk.len() >= MAX_CHANGES_PER_EVENT)
+        {
+            append(tx, device, std::mem::take(&mut chunk))?;
             bytes = 0;
         }
         bytes += size;
         chunk.push(change);
     }
     if !chunk.is_empty() {
-        append(&tx, device, chunk)?;
+        append(tx, device, chunk)?;
     }
-    tx.pragma_update(None, "user_version", 18)?;
-    tx.commit()?;
-    status(db)
+    Ok(())
 }
 fn append(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()> {
     if changes.is_empty() {
@@ -333,12 +405,13 @@ fn append(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()>
         .ok_or_else(Error::invalid)?;
     let id = format!("{device}:{sequence}");
     let event = json!({"protocol":1,"groupId":group,"id":id,"deviceId":device,"sequence":sequence,"clock":clock,"changes":changes});
-    if event.to_string().len() > 64 * 1024 * 1024 {
+    let serialized = event.to_string();
+    if serialized.len() > MAX_EVENT_PLAINTEXT_BYTES {
         return Err(fail("sync-event-limit"));
     }
     tx.execute(
         "INSERT INTO sync_events(id,device,sequence,data) VALUES(?1,?2,?3,?4)",
-        params![id, device, sequence as i64, event.to_string()],
+        params![id, device, sequence as i64, serialized],
     )?;
     clock.insert(device.into(), sequence);
     tx.execute(
@@ -368,7 +441,7 @@ pub fn flush(tx: &Transaction<'_>, device: Option<&str>) -> Result<()> {
     }
     drop(stmt);
     if !changes.is_empty() {
-        append(tx, device.ok_or(fail("sync-device-required"))?, changes)?;
+        append_chunked(tx, device.ok_or(fail("sync-device-required"))?, changes)?;
     }
     tx.execute("DELETE FROM sync_changes", [])?;
     Ok(())
@@ -385,7 +458,7 @@ pub fn list(db: &Connection, clock: &Clock, limit: usize) -> Result<Value> {
     let mut bytes = 0;
     for row in rows {
         let raw = row?;
-        if bytes + raw.len() > 48 * 1024 * 1024 && !events.is_empty() {
+        if bytes + raw.len() > MAX_LIST_BATCH_BYTES && !events.is_empty() {
             break;
         }
         bytes += raw.len();
@@ -409,6 +482,55 @@ pub fn received_clock(db: &Connection) -> Result<Clock> {
     }
     Ok(clock)
 }
+fn json_numbers_equal(left: &serde_json::Number, right: &serde_json::Number) -> bool {
+    fn u64_eq_f64(u: u64, f: f64) -> bool {
+        f.is_finite()
+            && f >= 0.0
+            && f.fract() == 0.0
+            && f < 18_446_744_073_709_551_616.0
+            && (f as u64) == u
+    }
+    fn i64_eq_f64(i: i64, f: f64) -> bool {
+        f.is_finite()
+            && f.fract() == 0.0
+            && f >= -9_223_372_036_854_775_808.0
+            && f < 9_223_372_036_854_775_808.0
+            && (f as i64) == i
+    }
+    match (left.as_u64(), left.as_i64(), right.as_u64(), right.as_i64()) {
+        (Some(a), _, Some(b), _) => a == b,
+        (_, Some(a), _, Some(b)) => a == b,
+        (Some(a), _, None, Some(b)) => b >= 0 && a == b as u64,
+        (None, Some(a), Some(b), _) => a >= 0 && a as u64 == b,
+        (Some(a), _, None, None) => right.as_f64().is_some_and(|b| u64_eq_f64(a, b)),
+        (None, None, Some(b), _) => left.as_f64().is_some_and(|a| u64_eq_f64(b, a)),
+        (None, Some(a), None, None) => right.as_f64().is_some_and(|b| i64_eq_f64(a, b)),
+        (None, None, None, Some(b)) => left.as_f64().is_some_and(|a| i64_eq_f64(b, a)),
+        (None, None, None, None) => match (left.as_f64(), right.as_f64()) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        },
+    }
+}
+
+fn json_values_equal(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::String(a), Value::String(b)) => a == b,
+        (Value::Number(a), Value::Number(b)) => json_numbers_equal(a, b),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| json_values_equal(x, y))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, v)| b.get(k).is_some_and(|rv| json_values_equal(v, rv)))
+        }
+        _ => false,
+    }
+}
+
 pub fn receive(db: &mut Connection, events: &[Value]) -> Result<Value> {
     if events.len() > 256 || serde_json::to_vec(events)?.len() > 64 * 1024 * 1024 {
         return Err(fail("sync-event-limit"));
@@ -458,7 +580,7 @@ pub fn receive(db: &mut Connection, events: &[Value]) -> Result<Value> {
             })
             .optional()?;
         if let Some(prior) = prior {
-            if serde_json::from_str::<Value>(&prior)? != *event {
+            if !json_values_equal(&serde_json::from_str::<Value>(&prior)?, event) {
                 return Err(fail("sync-event-identity-conflict"));
             }
         } else {
@@ -504,11 +626,18 @@ pub fn apply(tx: &Transaction<'_>, request: &Apply, device: Option<&str>) -> Res
         tx.execute("INSERT INTO retired_media VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![id,value.to_string()])?;
     }
     for (namespace, rows) in request.values.as_object().ok_or_else(Error::invalid)? {
-        if namespace != "settings" && !namespace.starts_with("plugin:") {
+        let valid_namespace = namespace == "settings"
+            || namespace
+                .strip_prefix("plugin:")
+                .is_some_and(valid_plugin_id);
+        if !valid_namespace {
             return Err(Error::invalid());
         }
         for (id, row) in rows.as_object().ok_or_else(Error::invalid)? {
-            if namespace == "settings" && !id.starts_with("plugin:") {
+            if id.is_empty()
+                || id.len() > 512
+                || (namespace == "settings" && !id.starts_with("plugin:"))
+            {
                 return Err(Error::invalid());
             }
             if row.is_null() {
@@ -517,7 +646,11 @@ pub fn apply(tx: &Transaction<'_>, request: &Apply, device: Option<&str>) -> Res
                     params![namespace, id],
                 )?;
             } else {
-                tx.execute("INSERT INTO values_store VALUES(?1,?2,?3) ON CONFLICT(namespace,id) DO UPDATE SET data=excluded.data",params![namespace,id,row.to_string()])?;
+                let serialized = row.to_string();
+                if serialized.len() > 2 * 1024 * 1024 {
+                    return Err(Error::invalid());
+                }
+                tx.execute("INSERT INTO values_store VALUES(?1,?2,?3) ON CONFLICT(namespace,id) DO UPDATE SET data=excluded.data",params![namespace,id,serialized])?;
             }
         }
     }
@@ -529,7 +662,7 @@ pub fn apply(tx: &Transaction<'_>, request: &Apply, device: Option<&str>) -> Res
     // Imported projection writes are not new local edits. Only the explicit causal
     // resolution is authored here, including a no-op when the user chose the remote branch.
     if !request.resolutions.is_empty() {
-        append(
+        append_chunked(
             tx,
             device.ok_or(fail("sync-device-required"))?,
             request.resolutions.clone(),
@@ -558,9 +691,10 @@ impl crate::library::Library {
                 let tx = self.db.connection.transaction()?;
                 tx.execute("INSERT INTO sync_archives SELECT s.group_id,e.id,e.data FROM sync_events e CROSS JOIN sync_state s WHERE 1 ON CONFLICT(group_id,id) DO NOTHING",[])?;
                 tx.execute_batch(
-                    "DELETE FROM sync_changes;DELETE FROM sync_events;DELETE FROM sync_state;",
+                    "DELETE FROM sync_changes;DELETE FROM sync_events;DELETE FROM sync_state;DELETE FROM sync_object_documents;",
                 )?;
                 tx.commit()?;
+                crate::sync_objects::sweep_sync_staging(&self.anchor)?;
                 status(&self.db.connection)
             }
             "start" => start(
@@ -675,6 +809,17 @@ mod tests {
         let mut wrong = event;
         wrong["groupId"] = json!(uuid::Uuid::new_v4().to_string());
         assert!(receive(&mut lib.db.connection, &[wrong]).is_err());
+
+        // Cross-client numeric normalization: PosInt(1) == Float(1.0), NegInt(-2) == Float(-2.0), 0 == -0.0
+        let float_event = json!({"protocol":1,"groupId":group,"id":"remote:2","deviceId":"remote","sequence":2,"clock":{"remote":1},"changes":[{"store":"values:plugin:sample","id":"nums","before":null,"after":{"pos":1.0,"neg":-2.0,"zero":-0.0,"frac":0.5},"position":0}]});
+        let int_event = json!({"protocol":1,"groupId":group,"id":"remote:2","deviceId":"remote","sequence":2,"clock":{"remote":1},"changes":[{"store":"values:plugin:sample","id":"nums","before":null,"after":{"pos":1,"neg":-2,"zero":0,"frac":0.5},"position":0}]});
+        receive(&mut lib.db.connection, &[float_event]).unwrap();
+        receive(&mut lib.db.connection, &[int_event]).unwrap();
+        let diff_num = json!({"protocol":1,"groupId":group,"id":"remote:2","deviceId":"remote","sequence":2,"clock":{"remote":1},"changes":[{"store":"values:plugin:sample","id":"nums","before":null,"after":{"pos":2,"neg":-2,"zero":0,"frac":0.5},"position":0}]});
+        assert_eq!(
+            receive(&mut lib.db.connection, &[diff_num]).unwrap_err().0,
+            "sync-event-identity-conflict"
+        );
     }
     #[test]
     fn gaps_are_not_acknowledged_and_apply_is_causal_and_transactional() {
@@ -833,5 +978,212 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn event_and_batch_limits_split_at_4mib_cap_at_10mib_and_list_at_8mib() {
+        let (_dir, mut lib) = library();
+        let big_payload = "x".repeat(1_500_000);
+        // 4 baseline entries * 1.5 MiB = 6 MiB -> must split into 2 events under 4 MiB target
+        for idx in 0..4 {
+            value(&mut lib, &format!("base-{idx}"), json!(big_payload));
+        }
+        let group = uuid::Uuid::new_v4().to_string();
+        begin(&mut lib, &group);
+        let baseline_events = list(&lib.db.connection, &Clock::new(), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(baseline_events.len(), 2);
+        for ev in &baseline_events {
+            assert!(ev.to_string().len() <= EVENT_SPLIT_TARGET_BYTES + 4096);
+        }
+
+        // Single flush commit > 4 MiB also splits into chunks <= 4 MiB
+        {
+            let tx = lib.db.connection.transaction().unwrap();
+            for idx in 0..4 {
+                tx.execute(
+                    "INSERT INTO values_store VALUES('plugin:sample',?1,?2)",
+                    params![format!("flush-{idx}"), json!(big_payload).to_string()],
+                )
+                .unwrap();
+            }
+            flush(&tx, lib.db.sync_device.as_deref()).unwrap();
+            tx.commit().unwrap();
+        }
+        // Now total 4 events (~3 MiB each = ~12 MiB total). list() must cap batch at 8 MiB -> 2 events!
+        let first_page = list(&lib.db.connection, &Clock::new(), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(first_page.len(), 2);
+        let writer = lib.db.sync_device.clone().unwrap();
+        let second_page = list(&lib.db.connection, &Clock::from([(writer.clone(), 2)]), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(second_page.len(), 2);
+
+        // Single event between 8 MiB and 10 MiB is allowed and always returned by list() (>= 1 event)
+        let nine_mib = "y".repeat(9 * 1024 * 1024);
+        {
+            let tx = lib.db.connection.transaction().unwrap();
+            append(
+                &tx,
+                &writer,
+                vec![json!({"store":"values:plugin:sample","id":"large-ok","before":null,"after":nine_mib,"position":0})],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        let large_page = list(&lib.db.connection, &Clock::from([(writer.clone(), 4)]), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(large_page.len(), 1);
+        assert_eq!(large_page[0]["sequence"], 5);
+
+        // Single event > 10 MiB is rejected with sync-event-limit
+        let over_ten_mib = "z".repeat(MAX_EVENT_PLAINTEXT_BYTES + 1024);
+        {
+            let tx = lib.db.connection.transaction().unwrap();
+            let err = append(
+                &tx,
+                &writer,
+                vec![json!({"store":"values:plugin:sample","id":"too-big","before":null,"after":over_ten_mib,"position":0})],
+            )
+            .unwrap_err();
+            assert_eq!(err.0, "sync-event-limit");
+        }
+    }
+
+    #[test]
+    fn leave_clears_staged_documents_and_staging_dir_and_schema_is_idempotent() {
+        let (dir, mut lib) = library();
+        let schema_v1: i64 = lib
+            .db
+            .connection
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        schema(&lib.db.connection).unwrap();
+        let schema_v2: i64 = lib
+            .db
+            .connection
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            schema_v1, schema_v2,
+            "idempotent sync::schema must not recreate triggers"
+        );
+
+        let group_a = uuid::Uuid::new_v4().to_string();
+        begin(&mut lib, &group_a);
+        // Stage a document object & partial transfer in Group A
+        let body = b"# Group A secret";
+        let hash = crate::files::digest(body);
+        let doc = json!({"kind":"document","id":hash,"mime":"text/markdown","hash":hash,"size":body.len()});
+        lib.sync_object_request(
+            "objects/write",
+            json!({"object":doc,"offset":0,"data":base64::Engine::encode(&base64::engine::general_purpose::STANDARD, body),"chunkHash":hash}),
+        )
+        .unwrap();
+        lib.sync_object_request("objects/finish", json!({"object":doc}))
+            .unwrap();
+        let partial_body = b"partial bytes";
+        let partial_hash = crate::files::digest(partial_body);
+        let partial_obj = json!({"kind":"media","id":"partial-a","mime":"application/octet-stream","hash":partial_hash,"size":partial_body.len()});
+        lib.sync_object_request(
+            "objects/write",
+            json!({"object":partial_obj,"offset":0,"data":base64::Engine::encode(&base64::engine::general_purpose::STANDARD, partial_body),"chunkHash":partial_hash}),
+        )
+        .unwrap();
+        let partial_stage = dir
+            .path()
+            .join(".repeaty/staging")
+            .join(format!("sync-media-{partial_hash}"));
+        assert!(partial_stage.exists());
+        assert_eq!(
+            lib.db
+                .connection
+                .query_row("SELECT count(*) FROM sync_object_documents", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap(),
+            1
+        );
+
+        lib.sync_request("leave", Value::Null).unwrap();
+        assert_eq!(
+            lib.db
+                .connection
+                .query_row("SELECT count(*) FROM sync_object_documents", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap(),
+            0
+        );
+        assert!(!partial_stage.exists());
+    }
+
+    #[test]
+    fn plugin_namespace_regex_and_apply_values_validation() {
+        let (_dir, mut lib) = library();
+        let group = uuid::Uuid::new_v4().to_string();
+        begin(&mut lib, &group);
+
+        // valid_change must reject invalid plugin IDs (leading digit, leading dash, uppercase, >64 chars)
+        for bad_ns in [
+            "values:plugin:123",
+            "values:plugin:-bad",
+            "values:plugin:BadCase",
+            "values:plugin:bad_underscore",
+            &format!("values:plugin:a{}", "b".repeat(64)),
+        ] {
+            let ev = json!({"protocol":1,"groupId":group,"id":"remote:1","deviceId":"remote","sequence":1,"clock":{"remote":0},"changes":[{"store":bad_ns,"id":"k","before":null,"after":"v","position":0}]});
+            assert_eq!(
+                receive(&mut lib.db.connection, &[ev]).unwrap_err().0,
+                "sync-invalid-event",
+                "expected {bad_ns} to be rejected"
+            );
+        }
+
+        // Valid event so apply can be tested against values_store validation
+        let ok_ev = json!({"protocol":1,"groupId":group,"id":"remote:1","deviceId":"remote","sequence":1,"clock":{"remote":0},"changes":[]});
+        receive(&mut lib.db.connection, &[ok_ev]).unwrap();
+
+        let bad_cases = vec![
+            // Invalid namespace
+            json!({"other": {"k": "v"}}),
+            // Invalid plugin id in namespace
+            json!({"plugin:123bad": {"k": "v"}}),
+            // Non-plugin key in settings namespace
+            json!({"settings": {"not-plugin": "v"}}),
+            // Empty key
+            json!({"plugin:valid-1": {"": "v"}}),
+            // Key > 512 bytes
+            json!({"plugin:valid-1": {"k".repeat(513): "v"}}),
+            // Value > 2 MiB
+            json!({"plugin:valid-1": {"big": "x".repeat(2 * 1024 * 1024 + 10)}}),
+        ];
+        for bad_values in bad_cases {
+            let req = Apply {
+                expected_clock: Clock::new(),
+                clock: Clock::from([("remote".into(), 1)]),
+                applied_ids: vec!["remote:1".into()],
+                values: bad_values.clone(),
+                resolutions: vec![],
+                retired_media: BTreeMap::new(),
+            };
+            let tx = lib.db.connection.transaction().unwrap();
+            assert!(
+                apply(&tx, &req, lib.db.sync_device.as_deref()).is_err(),
+                "expected apply to reject {bad_values}"
+            );
+        }
     }
 }

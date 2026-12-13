@@ -125,6 +125,14 @@ function groupStorageKey(groupId: string): string {
   return `group:${groupId}`
 }
 
+function sameRelayOrigin(left: string, right: string): boolean {
+  try {
+    return new URL(left).origin === new URL(right).origin
+  } catch {
+    return false
+  }
+}
+
 function unavailableController(): DeviceSyncController {
   return {
     state: computed(() => emptySyncUiState()),
@@ -512,16 +520,28 @@ export async function createBrowserDeviceSync(
           typeof payload.accessToken === 'string' && payload.accessToken.trim()
             ? validateAccessToken(payload.accessToken)
             : ''
+        const wasUngrouped = journal.groupId === null
         await repository!.syncRequest('start', { groupId, deviceId })
-        const existing = await loadGroup(groupId)
-        const group: RelayGroupConfig = existing
-          ? {
-              ...existing,
-              relayUrl: relayUrl || existing.relayUrl,
-              accessToken: accessToken || existing.accessToken,
-            }
-          : { groupId, relayUrl, groupKey: generateGroupKey(), accessToken }
-        await saveGroup(group)
+        try {
+          const existing = await loadGroup(groupId)
+          const group: RelayGroupConfig = existing
+            ? {
+                ...existing,
+                relayUrl: relayUrl || existing.relayUrl,
+                accessToken:
+                  accessToken ||
+                  (relayUrl && existing.relayUrl && !sameRelayOrigin(existing.relayUrl, relayUrl)
+                    ? ''
+                    : existing.accessToken),
+              }
+            : { groupId, relayUrl, groupKey: generateGroupKey(), accessToken }
+          await saveGroup(group)
+        } catch (issue) {
+          if (wasUngrouped) {
+            await repository!.syncRequest('leave').catch(() => {})
+          }
+          throw issue
+        }
         activeGroupId = groupId
         paused = false
         errors = []
@@ -537,9 +557,11 @@ export async function createBrowserDeviceSync(
             : undefined
         const group = await loadGroup(activeGroupId)
         if (!group) throw new Error('sync-not-enabled')
+        const originChanged = Boolean(group.relayUrl) && !sameRelayOrigin(group.relayUrl, relayUrl)
         group.relayUrl = relayUrl
         if (clearAccessToken) group.accessToken = ''
         else if (accessToken !== undefined) group.accessToken = accessToken
+        else if (originChanged) group.accessToken = ''
         await saveGroup(group)
         cancelOperations()
         errors = []
@@ -555,10 +577,14 @@ export async function createBrowserDeviceSync(
         if (!url) throw new Error('sync-relay-required')
         const clearToken = payload.clearAccessToken === true
         const explicitToken =
-          typeof payload.accessToken === 'string' && payload.accessToken.trim()
+          !clearToken && typeof payload.accessToken === 'string' && payload.accessToken.trim()
             ? validateAccessToken(payload.accessToken)
             : ''
-        const token = clearToken ? '' : explicitToken || existing?.accessToken || ''
+        // Never leak a stored access token to a different relay URL (matches Rust device_sync.rs).
+        const canReuseStoredToken = !clearToken && (!explicitUrl || existing?.relayUrl === url)
+        const token = clearToken
+          ? ''
+          : explicitToken || (canReuseStoredToken ? existing?.accessToken || '' : '')
         try {
           return await relay.health(url, token, activeAbort.signal)
         } catch (issue) {
@@ -569,8 +595,16 @@ export async function createBrowserDeviceSync(
       }
       case 'join': {
         const group = validateInvitation(payload.invitation)
+        if (journal.groupId !== null) {
+          throw new Error('sync-already-grouped')
+        }
         await repository!.syncRequest('start', { groupId: group.groupId, deviceId })
-        await saveGroup(group)
+        try {
+          await saveGroup(group)
+        } catch (issue) {
+          await repository!.syncRequest('leave').catch(() => {})
+          throw issue
+        }
         cancelOperations()
         activeGroupId = group.groupId
         paused = false
@@ -592,9 +626,10 @@ export async function createBrowserDeviceSync(
         }
       }
       case 'leave': {
-        if (activeGroupId) {
-          await repository!.deleteSyncConfig(groupStorageKey(activeGroupId))
+        const leavingGroup = activeGroupId
+        if (leavingGroup) {
           await repository!.syncRequest('leave')
+          await repository!.deleteSyncConfig(groupStorageKey(leavingGroup))
         }
         cancelOperations()
         activeGroupId = null

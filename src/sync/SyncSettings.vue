@@ -45,6 +45,17 @@ const scope = computed(
 const conflict = computed(() =>
   state.value?.conflicts.find((entry) => entry.id === resolving.value),
 )
+const conflictReadOnly = computed(
+  () =>
+    conflict.value !== undefined &&
+    (conflict.value.resolvable === false || conflict.value.kind === 'structure'),
+)
+const hasNonResolvableConflict = computed(
+  () =>
+    state.value?.conflicts.some(
+      (entry) => entry.resolvable === false || entry.kind === 'structure',
+    ) ?? false,
+)
 
 function scheduleSummary(value: unknown) {
   if (!conflict.value?.fields.includes('schedule') || !value || typeof value !== 'object')
@@ -188,6 +199,11 @@ onUnmounted(() => {
   generation++
   invite.value = ''
   accessToken.value = ''
+  revealed.value = false
+  copied.value = false
+  if (controller?.state.value.invite) {
+    void controller.run({ type: 'clearInvite' }).catch(() => {})
+  }
 })
 
 async function run(action: SyncAction): Promise<boolean> {
@@ -273,9 +289,12 @@ async function checkRelay() {
     relayUrlError.value = '请先填写并保存公网中继地址。'
     return
   }
-  const token = accessToken.value.trim()
+  const token = clearAccessToken.value ? '' : accessToken.value.trim()
   const useStored =
-    Boolean(state.value?.groupId) && (!value || value === state.value?.relayUrl) && !token
+    Boolean(state.value?.groupId) &&
+    (!value || value === state.value?.relayUrl) &&
+    !token &&
+    !clearAccessToken.value
   if (useStored) {
     await run({ type: 'check' })
     return
@@ -283,7 +302,7 @@ async function checkRelay() {
   await run({
     type: 'check',
     relayUrl: value || state.value?.relayUrl || '',
-    ...(token ? { accessToken: token } : {}),
+    ...(clearAccessToken.value ? { clearAccessToken: true } : token ? { accessToken: token } : {}),
   })
 }
 
@@ -318,6 +337,10 @@ async function resolve(choice: 'local' | 'remote') {
     resolving.value = null
 }
 
+async function resetChoices() {
+  if (await run({ type: 'resetChoices' })) resolving.value = null
+}
+
 function display(value: unknown) {
   if (value === undefined) return t('此字段不存在')
   if (value === null) return t('此记录已删除')
@@ -330,6 +353,7 @@ function display(value: unknown) {
 }
 
 const stores: Record<string, string> = {
+  library: '学习库结构',
   notes: '笔记',
   cards: '卡片',
   decks: '卡组',
@@ -496,17 +520,27 @@ function fieldLabel(field: string) {
       <ul v-if="state?.conflicts.length" class="sync-list" :aria-label="t('待处理冲突')">
         <li v-for="entry in state.conflicts" :key="entry.id" class="sync-list-item">
           <div class="sync-entry">
-            <strong>{{ entry.label || entry.recordId.slice(0, 12) }}</strong
+            <strong>{{
+              entry.label || entry.recordId.slice(0, 12) || t('关联记录存在冲突')
+            }}</strong
             ><span class="sync-help"
               >{{ storeLabel(entry.store) }} ·
               {{ entry.fields.map(fieldLabel).join('、') || t('整个记录') }}</span
             >
           </div>
           <UiButton :disabled="unavailable" @click="resolving = entry.id">{{
-            t('查看并处理')
+            entry.resolvable === false || entry.kind === 'structure'
+              ? t('查看详情')
+              : t('查看并处理')
           }}</UiButton>
         </li>
       </ul>
+      <div v-if="hasNonResolvableConflict" class="sync-actions">
+        <UiNotice tone="warning">{{
+          t('关联记录存在冲突，当前无法合入；双方版本仍保留。')
+        }}</UiNotice>
+        <UiButton :disabled="unavailable" @click="resetChoices">{{ t('重置冲突选择') }}</UiButton>
+      </div>
       <p v-if="state?.preview" class="sync-preview" role="status">
         {{ t('将合入 {changes} 项内容与 {events} 条变更记录。', state.preview) }}
       </p>
@@ -731,24 +765,27 @@ function fieldLabel(field: string) {
 
     <AppModal
       v-if="conflict"
-      :title="t('处理同步冲突')"
+      :title="conflictReadOnly ? t('结构冲突详情') : t('处理同步冲突')"
       :busy="busy"
       wide
       @close="resolving = null"
     >
-      <p>{{ conflict.label || conflict.recordId.slice(0, 12) }}</p>
+      <p>{{ conflict.label || conflict.recordId.slice(0, 12) || t('关联记录存在冲突') }}</p>
       <p class="sync-help">
         {{ storeLabel(conflict.store) }} ·
         {{ conflict.fields.map(fieldLabel).join('、') || t('整个记录') }}
       </p>
-      <UiCollapsible>
+      <UiCollapsible v-if="conflict.recordId">
         <UiButton variant="ghost">{{ t('查看记录标识') }}</UiButton>
         <template #content
           ><p class="sync-id">{{ conflict.recordId }}</p></template
         >
       </UiCollapsible>
-      <p class="sync-help">{{ t('选择要使用的版本，再预览并确认合入。') }}</p>
-      <UiNotice v-if="versions.some((entry) => entry.schedule)" tone="info">{{
+      <UiNotice v-if="conflictReadOnly" tone="warning">{{
+        t('关联记录存在冲突，当前无法合入；双方版本仍保留。')
+      }}</UiNotice>
+      <p v-else class="sync-help">{{ t('选择要使用的版本，再预览并确认合入。') }}</p>
+      <UiNotice v-if="!conflictReadOnly && versions.some((entry) => entry.schedule)" tone="info">{{
         t('两边的评分历史都会保留。这里只选择之后使用的复习安排。')
       }}</UiNotice>
       <div class="sync-versions">
@@ -777,10 +814,19 @@ function fieldLabel(field: string) {
             </UiCollapsible>
           </template>
           <pre v-else class="sync-version-code">{{ display(version.value) }}</pre>
-          <UiButton :disabled="unavailable" @click="resolve(version.choice)">{{
-            t(version.button)
-          }}</UiButton>
+          <UiButton
+            v-if="!conflictReadOnly"
+            :disabled="unavailable"
+            @click="resolve(version.choice)"
+            >{{ t(version.button) }}</UiButton
+          >
         </section>
+      </div>
+      <div v-if="conflictReadOnly" class="sync-actions sync-modal-actions">
+        <UiButton :disabled="unavailable" @click="resetChoices">{{ t('重置冲突选择') }}</UiButton>
+        <UiButton variant="ghost" :disabled="busy" @click="resolving = null">{{
+          t('关闭')
+        }}</UiButton>
       </div>
     </AppModal>
   </div>

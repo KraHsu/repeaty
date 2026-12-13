@@ -58,12 +58,13 @@ export interface SyncIdentityConfig {
   id: string
 }
 
-export interface SyncGroupRecord {
-  groupId: string
-  relayUrl: string
-  groupKey: Uint8Array
-  accessToken: string
-}
+export const SYNC_EVENT_SPLIT_TARGET_BYTES = 4 * 1024 * 1024
+export const SYNC_EVENT_MAX_PLAINTEXT_BYTES = 10 * 1024 * 1024
+export const SYNC_LIST_BATCH_MAX_BYTES = 8 * 1024 * 1024
+export const SYNC_EVENT_MAX_CHANGES = 10_000
+export const SYNC_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024
+export const SYNC_TEXT_MEDIA_MAX_BYTES = 1024 * 1024
+export const SYNC_MEDIA_MAX_BYTES = 10 * 1024 * 1024
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DEVICE_RE = /^[A-Za-z0-9_-]{1,100}$/
@@ -113,6 +114,13 @@ export function objectStorageKey(meta: Pick<SyncObjectMeta, 'kind' | 'id' | 'has
   return `${meta.kind}:${meta.id}:${meta.hash}`
 }
 
+const LARGE_DOCUMENT_MIMES = new Set([
+  'application/pdf',
+  'application/epub+zip',
+  'text/html',
+  'application/octet-stream',
+])
+
 export function parseObjectMeta(raw: unknown): SyncObjectMeta {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('sync-invalid-object')
@@ -127,7 +135,7 @@ export function parseObjectMeta(raw: unknown): SyncObjectMeta {
     (kind !== 'media' && kind !== 'document') ||
     typeof id !== 'string' ||
     !id ||
-    id.length > 512 ||
+    id.length > 150 ||
     typeof mime !== 'string' ||
     !mime ||
     mime.length > 256 ||
@@ -141,11 +149,33 @@ export function parseObjectMeta(raw: unknown): SyncObjectMeta {
     throw new Error('sync-invalid-object')
   }
   if (kind === 'document') {
-    if (mime !== 'text/markdown' || id !== hash) throw new Error('sync-invalid-object')
+    if (mime !== 'text/markdown' || id !== hash || size > SYNC_DOCUMENT_MAX_BYTES) {
+      throw new Error('sync-invalid-object')
+    }
   } else {
     if (size <= 0 || !ALLOWED_MEDIA_MIMES.has(mime)) throw new Error('sync-invalid-object')
+    const limit = LARGE_DOCUMENT_MIMES.has(mime)
+      ? MAX_OBJECT_BYTES
+      : mime.startsWith('text/')
+        ? SYNC_TEXT_MEDIA_MAX_BYTES
+        : SYNC_MEDIA_MAX_BYTES
+    if (size > limit) throw new Error('sync-invalid-object')
   }
   return { kind, id, mime, hash, size }
+}
+
+/** Validates assembled object bytes against size and fatal UTF-8 rules for documents and text/* media. */
+export function validateObjectContent(meta: SyncObjectMeta, bytes: Uint8Array): void {
+  if (bytes.byteLength !== meta.size) {
+    throw new Error('sync-hash-mismatch')
+  }
+  if (meta.kind === 'document' || meta.mime.startsWith('text/')) {
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch {
+      throw new Error('sync-invalid-object')
+    }
+  }
 }
 
 export function chunkCountForSize(size: number): number {
@@ -279,7 +309,7 @@ export function buildLocalEvent(
     changes,
   }
   const serialized = canonicalSyncValue(event)
-  if (new TextEncoder().encode(serialized).byteLength > 64 * 1024 * 1024) {
+  if (new TextEncoder().encode(serialized).byteLength > SYNC_EVENT_MAX_PLAINTEXT_BYTES) {
     throw new Error('sync-event-limit')
   }
   const nextClock: SyncClock = { ...beforeClock, [deviceId]: sequence }
@@ -293,8 +323,11 @@ export function splitBaselineChanges(changes: SyncChange[]): SyncChange[][] {
   const encoder = new TextEncoder()
   for (const change of changes) {
     const size = encoder.encode(JSON.stringify(change)).byteLength
-    if (size > 32 * 1024 * 1024) throw new Error('sync-event-limit')
-    if (current.length && (bytes + size > 32 * 1024 * 1024 || current.length >= 10_000)) {
+    if (size > SYNC_EVENT_MAX_PLAINTEXT_BYTES) throw new Error('sync-event-limit')
+    if (
+      current.length &&
+      (bytes + size > SYNC_EVENT_SPLIT_TARGET_BYTES || current.length >= SYNC_EVENT_MAX_CHANGES)
+    ) {
       chunks.push(current)
       current = []
       bytes = 0
@@ -304,6 +337,24 @@ export function splitBaselineChanges(changes: SyncChange[]): SyncChange[][] {
   }
   if (current.length) chunks.push(current)
   return chunks
+}
+
+export function selectSyncEventsBatch(
+  events: readonly SyncEvent[],
+  limit: number,
+  maxBytes = SYNC_LIST_BATCH_MAX_BYTES,
+): SyncEvent[] {
+  const selected: SyncEvent[] = []
+  let bytes = 0
+  const encoder = new TextEncoder()
+  for (const event of events) {
+    if (selected.length >= limit) break
+    const size = encoder.encode(JSON.stringify(event)).byteLength
+    if (bytes + size > maxBytes && selected.length > 0) break
+    bytes += size
+    selected.push(event)
+  }
+  return selected
 }
 
 export function validateAppliedClock(

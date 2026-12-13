@@ -10,8 +10,9 @@ use windows_sys::Win32::{
     Security::{
         ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAceEx,
         Authorization::{SE_FILE_OBJECT, SetSecurityInfo},
-        DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation, InitializeAcl,
-        PROTECTED_DACL_SECURITY_INFORMATION, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation,
+        InitializeAcl, OBJECT_INHERIT_ACE, PROTECTED_DACL_SECURITY_INFORMATION, TOKEN_QUERY,
+        TOKEN_USER, TokenUser,
     },
     Storage::FileSystem::FILE_ALL_ACCESS,
     System::Threading::{GetCurrentProcess, OpenProcessToken},
@@ -65,9 +66,14 @@ pub(crate) fn restrict(file: &File) -> io::Result<()> {
         + unsafe { GetLengthSid(sid) } as usize;
     let mut buffer = vec![0u32; size.div_ceil(size_of::<u32>())];
     let acl = buffer.as_mut_ptr().cast::<ACL>();
+    let ace_flags = if file.metadata()?.is_dir() {
+        OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
+    } else {
+        0
+    };
     // SAFETY: the ACL buffer is aligned and has room for its header and one complete ACE.
     if unsafe { InitializeAcl(acl, size as u32, ACL_REVISION) } == 0
-        || unsafe { AddAccessAllowedAceEx(acl, ACL_REVISION, 0, FILE_ALL_ACCESS, sid) } == 0
+        || unsafe { AddAccessAllowedAceEx(acl, ACL_REVISION, ace_flags, FILE_ALL_ACCESS, sid) } == 0
     {
         return Err(io::Error::last_os_error());
     }
