@@ -32,12 +32,19 @@ vi.mock('../plugins', async () => {
 vi.mock('../plugins/manager', () => ({
   usePluginManager: () => ({ holdPluginRuntime: () => () => {} }),
 }))
+const dropdownCapture = vi.hoisted(() => ({
+  items: [] as { id?: string; label?: string }[],
+}))
 vi.mock('@nuxt/ui/components/DropdownMenu.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      setup(_, { slots }) {
-        return () => h('div', slots.default?.())
+      props: ['items'],
+      setup(props, { slots }) {
+        return () => {
+          dropdownCapture.items = (props.items ?? []) as { id?: string; label?: string }[]
+          return h('div', slots.default?.())
+        }
       },
     }),
   }
@@ -298,11 +305,18 @@ it('morphs the floating review dock in place and wires mobile meta, edit, and un
     expect(chrome.querySelector('.b-review-counter')?.textContent?.trim()).toBe('0 / 2')
     expect(chrome.querySelector('.review-menu')).not.toBeNull()
 
-    // Card status pill and deck name live in the card's own meta header for mobile.
-    const cardMeta = host.querySelector('.flashcard .b-card-mobile-meta')!
+    // Single semantic meta block: never duplicates status/deck in a second DOM node.
+    expect(host.querySelector('.b-card-mobile-meta')).toBeNull()
+    const cardMeta = host.querySelector('.review-context.b-card-meta')!
     expect(cardMeta).not.toBeNull()
     expect(cardMeta.querySelector('.b-card-state-badge')?.textContent?.trim()).toBe('新卡片')
     expect(cardMeta.querySelector('.b-card-deck-label')?.textContent?.trim()).toBe('Test')
+    expect(host.textContent?.match(/新卡片/g)).toHaveLength(1)
+
+    // Overflow menu omits duplicate undo while keeping Edit for narrow (<500px) viewports.
+    expect(dropdownCapture.items.some((item) => item.id === 'review.undo')).toBe(false)
+    expect(dropdownCapture.items.some((item) => item.label === '撤销上次评分')).toBe(false)
+    expect(dropdownCapture.items.some((item) => item.id === 'review.edit')).toBe(true)
 
     // Same-container morphing dock: before reveal shows undo, primary reveal, and edit.
     const dock = host.querySelector('.b-review-dock')!
@@ -317,11 +331,16 @@ it('morphs the floating review dock in place and wires mobile meta, edit, and un
     await flush()
     expect(onEdit).toHaveBeenCalledOnce()
 
-    // Revealing morphs in-place inside the exact same .b-review-dock container into 4 FSRS ratings.
+    // Revealing keeps undo and edit in the exact same fixed dock positions alongside 4 ratings.
     revealBtn.click()
     await flush()
     expect(host.querySelector('.b-review-dock')).toBe(dock)
     expect(dock.classList.contains('is-revealed')).toBe(true)
+    expect(dock.querySelector<HTMLButtonElement>('.b-dock-undo')).toBe(undoBtn)
+    expect(dock.querySelector<HTMLButtonElement>('.b-dock-edit')).toBe(editBtn)
+    editBtn.click()
+    await flush()
+    expect(onEdit).toHaveBeenCalledTimes(2)
     const ratingButtons = [...dock.querySelectorAll<HTMLButtonElement>('.grade-button')]
     expect(ratingButtons).toHaveLength(4)
     expect(ratingButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual([
@@ -331,11 +350,14 @@ it('morphs the floating review dock in place and wires mobile meta, edit, and un
       expect.stringMatching(/^简单.*4$/),
     ])
 
-    // Rating advances and enables dock undo; tapping dock undo restores the prior card.
+    // Rating advances and enables dock undo; tapping dock undo works while revealed too.
     ratingButtons[2]!.click()
     await flush()
     expect(props.submit).toHaveBeenCalledOnce()
     expect(dock.classList.contains('is-revealed')).toBe(false)
+    dock.querySelector<HTMLButtonElement>('.b-reveal-button')!.click()
+    await flush()
+    expect(dock.classList.contains('is-revealed')).toBe(true)
     const enabledUndo = dock.querySelector<HTMLButtonElement>('.b-dock-undo')!
     expect(enabledUndo.disabled).toBe(false)
     enabledUndo.click()
@@ -419,5 +441,21 @@ it('does not attach a duplicate window keydown dispatcher when inputCommands is 
   } finally {
     app.unmount()
     host.remove()
+  }
+})
+
+it('uses an h2 heading and explicit Back to overview CTA on review completion', async () => {
+  const test = await mountReview(false)
+  try {
+    await grade()
+    await grade()
+    const done = test.host.querySelector('.review-done')!
+    expect(done).not.toBeNull()
+    expect(done.querySelector('h1')).toBeNull()
+    expect(done.querySelector('h2')?.textContent?.trim()).toBe('本轮复习结束')
+    const primaryBtn = done.querySelector<HTMLButtonElement>('button[data-variant="primary"]')!
+    expect(primaryBtn.textContent?.trim()).toBe('回到学习概览')
+  } finally {
+    test.close()
   }
 })

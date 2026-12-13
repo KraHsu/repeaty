@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue'
-import { UiInput, UiTextarea, UiCheckbox, UiButton } from '../../components/ui'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { ChevronDown, ChevronUp } from '@lucide/vue'
+import { UiInput, UiTextarea, UiCheckbox, UiButton, UiCollapsible } from '../../components/ui'
 import URadioGroup from '@nuxt/ui/components/RadioGroup.vue'
 import { t } from '../../i18n'
 import AppModal from '../../components/AppModal.vue'
@@ -35,6 +36,21 @@ function dialogError(context: string) {
   const message = modalError?.(context)
   return message ? t(message) : undefined
 }
+const deckRulesOpen = shallowRef(false)
+watch(
+  [() => modal?.value, () => editingId?.value],
+  ([activeModal, id]) => {
+    if (activeModal === 'deck') deckRulesOpen.value = Boolean(id)
+  },
+  { immediate: true },
+)
+const deckRulesSummary = computed(() =>
+  t('每日 {newLimit} 新卡 · {reviewLimit} 复习 · 保留率 {retention}%', {
+    newLimit: deckForm.newLimit,
+    reviewLimit: deckForm.reviewLimit,
+    retention: retentionPercent.value,
+  }),
+)
 </script>
 <template>
   <AppModal
@@ -58,75 +74,9 @@ function dialogError(context: string) {
         id="deck-description"
         v-model.trim="deckForm.description"
         maxlength="300"
-        rows="3"
+        rows="2"
         :placeholder="t('卡组内容或用途')"
       />
-      <div class="limit-fields">
-        <label for="new-limit"
-          >{{ t('每日新卡上限')
-          }}<UiInput
-            id="new-limit"
-            v-model.number="deckForm.newLimit"
-            type="number"
-            min="0"
-            max="9999"
-            required /></label
-        ><label for="review-limit"
-          >{{ t('每日复习上限')
-          }}<UiInput
-            id="review-limit"
-            v-model.number="deckForm.reviewLimit"
-            type="number"
-            min="0"
-            max="9999"
-            required
-        /></label>
-      </div>
-      <p class="form-note">
-        {{ t('每日上限按本机日期重置。设为 0 则不安排该类卡片；学习和重学步骤不受此限制。') }}
-      </p>
-      <label class="check-line"
-        ><UiCheckbox v-model="deckForm.burySiblings" />{{
-          t('评分后自动暂缓同笔记的其他卡片至明天')
-        }}</label
-      >
-      <StudyPriorityField
-        id="deck-study-priority"
-        v-model="deckForm.studyPriority"
-        :inherited-value="studySettings(library).defaultPriority"
-        :inherited-from="t('默认学习优先级')"
-        :disabled="busy"
-      />
-      <div class="limit-fields">
-        <label for="leech-threshold"
-          >{{ t('顽固卡遗忘阈值')
-          }}<UiInput
-            id="leech-threshold"
-            v-model.number="deckForm.leechThreshold"
-            type="number"
-            min="0"
-            max="100"
-            required
-        /></label>
-        <label for="retention"
-          >{{ t('目标记忆保留率（%）')
-          }}<UiInput
-            id="retention"
-            v-model.number="retentionPercent"
-            type="number"
-            min="70"
-            max="97"
-            step="1"
-            required
-        /></label>
-      </div>
-      <p class="form-note">
-        {{
-          t(
-            '复习时遗忘达到指定次数，会标记为顽固卡；设为 0 关闭。目标保留率默认 90%，越高则复习越频繁。修改仅影响后续评分。',
-          )
-        }}
-      </p>
       <URadioGroup
         v-model="deckForm.color"
         :legend="t('卡组颜色')"
@@ -153,6 +103,92 @@ function dialogError(context: string) {
           </span>
         </template>
       </URadioGroup>
+      <UiCollapsible
+        v-model:open="deckRulesOpen"
+        :unmount-on-hide="false"
+        class="deck-rules-collapsible"
+      >
+        <template #default="{ open }">
+          <UiButton variant="ghost" type="button" class="deck-rules-trigger" :aria-expanded="open">
+            <span class="deck-rules-trigger-copy">
+              <span class="deck-rules-trigger-title">{{ t('学习规则（可稍后修改）') }}</span>
+              <span class="deck-rules-summary">{{ deckRulesSummary }}</span>
+            </span>
+            <ChevronUp v-if="open" :size="15" aria-hidden="true" />
+            <ChevronDown v-else :size="15" aria-hidden="true" />
+          </UiButton>
+        </template>
+        <template #content>
+          <div class="deck-rules-body">
+            <div class="limit-fields">
+              <label for="new-limit"
+                >{{ t('每日新卡上限')
+                }}<UiInput
+                  id="new-limit"
+                  v-model.number="deckForm.newLimit"
+                  type="number"
+                  min="0"
+                  max="9999"
+                  required /></label
+              ><label for="review-limit"
+                >{{ t('每日复习上限')
+                }}<UiInput
+                  id="review-limit"
+                  v-model.number="deckForm.reviewLimit"
+                  type="number"
+                  min="0"
+                  max="9999"
+                  required
+              /></label>
+            </div>
+            <p class="form-note">
+              {{ t('每日上限按本机日期重置。设为 0 则不安排该类卡片；学习和重学步骤不受此限制。') }}
+            </p>
+            <label class="check-line"
+              ><UiCheckbox v-model="deckForm.burySiblings" />{{
+                t('评分后自动暂缓同笔记的其他卡片至明天')
+              }}</label
+            >
+            <StudyPriorityField
+              id="deck-study-priority"
+              v-model="deckForm.studyPriority"
+              :inherited-value="studySettings(library).defaultPriority"
+              :inherited-from="t('默认学习优先级')"
+              :disabled="busy"
+            />
+            <div class="limit-fields">
+              <label for="leech-threshold"
+                >{{ t('顽固卡遗忘阈值')
+                }}<UiInput
+                  id="leech-threshold"
+                  v-model.number="deckForm.leechThreshold"
+                  type="number"
+                  min="0"
+                  max="100"
+                  required
+              /></label>
+              <label for="retention"
+                >{{ t('目标记忆保留率（%）')
+                }}<UiInput
+                  id="retention"
+                  v-model.number="retentionPercent"
+                  type="number"
+                  min="70"
+                  max="97"
+                  step="1"
+                  required
+              /></label>
+            </div>
+            <p class="form-note">
+              {{
+                t(
+                  '复习时遗忘达到指定次数，会标记为顽固卡；设为 0 关闭。目标保留率默认 90%，越高则复习越频繁。修改仅影响后续评分。',
+                )
+              }}
+            </p>
+          </div>
+        </template>
+      </UiCollapsible>
       <div class="form-actions">
         <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
           {{ t('取消') }}</UiButton
@@ -221,3 +257,45 @@ function dialogError(context: string) {
     </div></AppModal
   >
 </template>
+
+<style scoped>
+.deck-rules-collapsible {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--app-panel-mid);
+}
+.deck-rules-trigger {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  padding: 0.25rem;
+  text-align: left;
+  white-space: normal;
+}
+.deck-rules-trigger-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.deck-rules-trigger-title {
+  font-size: var(--font-size-control);
+  font-weight: var(--font-weight-medium);
+  color: var(--ui-text);
+}
+.deck-rules-summary {
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.deck-rules-body {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--ui-border-muted);
+}
+</style>

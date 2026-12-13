@@ -437,3 +437,42 @@ it('renders accessible compact mixed-session controls and closes cleanly after l
     host.remove()
   }
 })
+
+it('uses an h2 heading and explicit Back to overview CTA when mixed session ends', async () => {
+  setLocale('zh-CN')
+  const empty = fixture()
+  empty.notes = []
+  empty.cards = []
+  const onClose = vi.fn()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({
+    render: () =>
+      h(MixedSession, {
+        library: empty,
+        now,
+        scope: 'local:done',
+        busy: false,
+        cardsPerReading: 2,
+        leaveReading: async () => true,
+        undoCard: async () => true,
+        undoReading: async () => true,
+        canUndoReading: false,
+        onClose,
+      }),
+  })
+  app.use(createPinia()).mount(host)
+  await nextTick()
+  try {
+    const emptyState = host.querySelector('.empty-state')!
+    expect(emptyState.querySelector('h2')?.textContent?.trim()).toBe('本轮混合学习结束')
+    const backBtn = emptyState.querySelector<HTMLButtonElement>('button[data-variant="primary"]')!
+    expect(backBtn.textContent?.trim()).toBe('回到学习概览')
+    backBtn.click()
+    await nextTick()
+    expect(onClose).toHaveBeenCalledOnce()
+  } finally {
+    app.unmount()
+    host.remove()
+  }
+})

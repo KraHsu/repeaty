@@ -60,8 +60,11 @@ it('renders front, back, FSRS schedule metadata, tags, and emits card actions', 
 
   expect(host.textContent).toContain('What is FSRS stability?')
   expect(host.textContent).toContain('Days until recall probability drops to 90%.')
+  expect(host.textContent).toContain('复习安排详情')
   expect(host.textContent).toContain('14.3 天')
   expect(host.textContent).toContain('5.4')
+  expect(host.textContent).toContain('回忆概率降至 90% 前预计可保持的天数')
+  expect(host.textContent).toContain('1–10 分，数值越高表示越容易遗忘')
   expect(host.textContent).toContain('6 次复习 · 1 次遗忘')
   expect(host.textContent).toContain('fsrs')
   expect(host.textContent).toContain('memory')
@@ -78,7 +81,7 @@ it('renders front, back, FSRS schedule metadata, tags, and emits card actions', 
   expect(onHistory).toHaveBeenCalledWith(view)
 })
 
-it('shows an empty placeholder when no card is selected', () => {
+it('shows an empty placeholder without FSRS jargon when no card is selected', () => {
   const host = mountInspector({
     card: null,
     library: fixture(),
@@ -86,7 +89,8 @@ it('shows an empty placeholder when no card is selected', () => {
     busy: false,
     hasHistory: false,
   })
-  expect(host.textContent).toContain('选择左侧卡片查看正面、答案与 FSRS 调度详情。')
+  expect(host.textContent).toContain('选择左侧卡片查看正面、答案与复习安排。')
+  expect(host.textContent).not.toContain('FSRS 调度详情')
 })
 
 it('resolves plugin card labels from plugin registry metadata with plugin id fallback', () => {

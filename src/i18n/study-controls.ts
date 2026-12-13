@@ -84,4 +84,13 @@ export const studyControlMessages = {
   天: 'days',
   张: 'cards',
   份: 'readings',
+  浏览卡组: 'Browse deck',
+  '下一张约 {interval} 后到期': 'Next card due in about {interval}',
+  回到学习概览: 'Back to overview',
+  技术信息: 'Technical details',
+  '新建卡片 · 本次已添加 {count} 张': 'New card · {count} added this session',
+  更多选项: 'More options',
+  '学习规则（可稍后修改）': 'Study rules (editable later)',
+  '每日 {newLimit} 新卡 · {reviewLimit} 复习 · 保留率 {retention}%':
+    '{newLimit} new · {reviewLimit} reviews/day · {retention}% retention',
 } as const
