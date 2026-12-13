@@ -67,11 +67,9 @@ export const en = {
   '插件阅读器暂时无法显示，已切换到文本副本。':
     'The plugin reader could not display this material. Showing the text copy.',
   '正在读取原始文件…': 'Loading original file…',
-  材料命令: 'Material commands',
   插件材料搜索: 'Plugin material search',
   材料搜索提供方: 'Material search provider',
   '搜索材料内容…': 'Search material content…',
-  插件材料搜索词: 'Plugin material search query',
   材料搜索结果: 'Material search results',
   加载更多: 'Load more',
   '原始文件缺失，请从备份恢复。': 'The original file is missing. Restore it from a backup.',
@@ -88,10 +86,7 @@ export const en = {
   '待确认的导入过多，请先确认或取消。':
     'Too many imports are pending. Confirm or cancel them first.',
   '材料导入器已不可用。': 'The material importer is no longer available.',
-  '请选择非空的受支持文件；每批最多20个文件、64 MB，单文件最多10 MB。':
-    'Choose non-empty supported files: up to 20 files and 64 MB per batch, with 10 MB per file.',
   '材料导入器已变化。': 'The material importer has changed.',
-  '每批应包含1至100份材料。': 'Each batch must contain 1 to 100 materials.',
   '导入预览已过期，请重新选择文件。': 'The import preview has expired. Choose the files again.',
   '材料导入器已变化，请重新预览。': 'The material importer has changed. Preview the import again.',
   '材料检索请求无效。': 'Invalid material search request.',
@@ -102,8 +97,6 @@ export const en = {
   '插件任务进度无效。': 'Invalid plugin task progress.',
   '插件材料扩展定义无效。': 'Invalid plugin material contribution.',
   '插件已卸载或学习库已切换。': 'The plugin was unloaded or the library was switched.',
-  '网站发布功能已移除。已有插件数据会保留，可在插件页卸载。':
-    'Website publishing has been removed. Saved plugin data is retained; you can uninstall this package on the Plugins page.',
   '插件材料扩展标识重复。': 'Duplicate plugin material contribution ID.',
   '材料导入器定义无效。': 'Invalid material importer definition.',
   '材料阅读器定义无效。': 'Invalid material reader definition.',
@@ -119,10 +112,8 @@ export const en = {
   '材料搜索请求无效。': 'Invalid material search request.',
   '材料搜索结果无效。': 'Invalid material search result.',
   '当前环境不支持插件后台解析。': 'Plugin background parsing is not supported in this environment.',
-  '插件 Worker 定义无效或超过1 MB。': 'Invalid plugin Worker definition or source exceeds 1 MB.',
   展开侧栏: 'Expand sidebar',
   收起侧栏: 'Collapse sidebar',
-  学习与管理: 'Study and management',
   帮助: 'Help',
   '{p0} 个卡组 · {p1} 张卡片': '{p0} decks · {p1} cards',
   当前卡组: 'Current deck',
@@ -287,11 +278,7 @@ export const en = {
   编辑当前卡片: 'Edit current card',
   删除当前笔记: 'Delete current note',
   浏览卡片: 'Browse cards',
-  '浏览卡片 / 复习中暂缓': 'Browse cards / bury during review',
-  '显示答案 / 评分': 'Show answer / rate',
-  暂缓当前卡片: 'Bury current card',
   暂停当前卡片: 'Suspend current card',
-  '退出复习 / 关闭弹窗': 'End review / close dialog',
   '输入框保留文字撤销；学习库支持撤销当前会话最近 20 次修改。评分在重启后仍可撤销。':
     'Text fields keep text undo. Library undo covers the last 20 changes in this session; the latest rating can also be undone after restarting.',
   设置分类: 'Settings categories',
@@ -310,8 +297,6 @@ export const en = {
   重新加载页面: 'Reload page',
   重新加载组件: 'Reload widget',
   '管理软件和插件的偏好设置。': 'Manage preferences for the app and your plugins.',
-  '查看插件详情、使用说明，管理安装与权限。':
-    'View plugin details and guides, and manage installation and permissions.',
   通用: 'General',
   界面: 'Appearance',
   偏好语言: 'Preferred language',
@@ -320,19 +305,8 @@ export const en = {
   信息通知: 'Information',
   警告通知: 'Warnings',
   错误通知: 'Errors',
-  '界面、通知与插件。设置保存在当前浏览器或桌面应用中。':
-    'Appearance, notifications and plugins. Settings stay in this browser or desktop app.',
-  '关闭弹出后，通知改为在页面内显示。警告和错误仍需手动关闭。':
-    'When pop-ups are off, messages appear within the page. Warnings and errors still need to be dismissed.',
-  '保存成功和一般提示，5 秒后自动关闭。':
-    'Save confirmations and general messages. Dismissed after 5 seconds.',
-  '需要留意的情况，手动关闭。': 'Situations that need attention. Dismiss manually.',
-  '操作失败和保存错误，手动关闭。': 'Failed actions and save errors. Dismiss manually.',
   '设置已生效，但未能保存；下次打开时可能恢复默认设置。':
     'Settings applied, but could not be saved. Defaults may return next time.',
-  '管理此部署已安装的插件。': 'Manage plugins installed in this deployment.',
-  '关闭题目插件会暂停相关题目，关闭显示插件会隐藏其界面。内容和进度保留，开关仅影响当前浏览器。':
-    'Disabling a question plugin pauses its questions; disabling a display plugin hides its interface. Content and progress stay intact. Switches apply to this browser.',
   答题历史: 'Review history',
   复习热力图: 'Review heatmap',
   '在学习概览中以日历热力图展示最近 365 天的正式评分次数。':
@@ -341,8 +315,6 @@ export const en = {
     'Show recent ratings above the current card. A dashed circle marks this attempt.',
   当前卡片的答题历史: 'Review history for this card',
   本次作答: 'Current attempt',
-  显示最近几次评分: 'Number of recent ratings',
-  '可显示 1–50 次，仅统计当前卡片已保存的评分。': 'Show 1–50 ratings saved for this card.',
   翻面后才显示历史: 'Show history after revealing the answer',
   更多操作: 'More actions',
   编辑: 'Edit',
@@ -388,17 +360,13 @@ export const en = {
   本轮混合学习结束: 'Mixed study round complete',
   '已复习 {cards} 次 · 已处理 {sources} 篇':
     'Reviewed {cards} cards · Processed {sources} materials',
-  '每 {count} 张卡片穿插 1 篇材料。': 'Read one material after every {count} cards.',
   '本轮材料已处理完，当前没有可复习卡片。':
     'You have finished this round of materials. No cards are due right now.',
   返回学习概览: 'Back to overview',
   全库卡片与今日阅读材料交替学习:
     'Interleave due cards from all decks with today’s reading materials',
-  '按现有复习额度安排卡片，在其中穿插今天待阅读的材料。':
-    'Use your current review limits and include materials ready to read today.',
   '按现有复习额度安排全库各卡组卡片，在其中穿插今天待阅读的材料。':
     'Schedule due cards across all decks using your current review limits, interleaved with materials ready to read today.',
-  '每篇材料之间复习几张卡片？': 'How many cards between materials?',
   '其中一类处理完后继续另一类。结束或刷新页面后，下次重新开始一轮。':
     'Continue with the remaining type when one runs out. Ending or reloading starts a new round next time.',
   开始学习: 'Start study',
@@ -445,7 +413,6 @@ export const en = {
   '{originals} 篇原文 · {excerpts} 篇摘录': '{originals} originals · {excerpts} excerpts',
   开始今日阅读: 'Start today’s reading',
   管理学习材料: 'Manage sources',
-  撤销阅读安排前: 'Before undoing reading arrangements',
   '材料或阅读安排已变化，请重新选择。':
     'The materials or reading arrangements have changed. Select them again.',
   编辑材料信息: 'Edit source details',
@@ -493,8 +460,6 @@ export const en = {
   删除材料前: 'Before deleting a source',
   摘录制卡前: 'Before creating a card from an excerpt',
 
-  '学习材料和原文快照也包含在完整备份中。':
-    'Sources and their snapshots are included in full backups.',
   '还包含 {count} 份学习材料及其原文快照。': 'Also includes {count} sources and their snapshots.',
 
   关闭: 'Close',
@@ -512,9 +477,6 @@ export const en = {
   '已选 {count} 个字符': '{count} characters selected',
   材料正文: 'Source text',
   '阅读 Markdown 预览': 'Read Markdown preview',
-  返回原文选取摘录: 'Select from original text',
-  '选中原文中的文字，再点击「用摘录制卡」。每次最多 10000 个字符。':
-    'Select text, then choose “Create card from excerpt”. Up to 10,000 characters per excerpt.',
   '操作前会保存快照，可在「数据与备份」中恢复。':
     'A snapshot is saved first. Restore it from Data & backups.',
   '将删除「{title}」的原文快照，并解除 {count} 条笔记的来源关联。卡片内容和复习进度保留。':
@@ -606,8 +568,6 @@ export const en = {
   'Anki .apkg': 'Anki .apkg',
   导入格式: 'Import format',
   '选择 Anki 文件': 'Choose Anki file',
-  '支持 Basic、双向和 Cloze。导入为新卡，不保留 Anki 的复习进度。':
-    'Supports Basic, reversed, and Cloze notes. Imports as new cards without Anki review progress.',
   '内容转为 Markdown，图片和音频作为附件。模板样式不保留。':
     'Content is converted to Markdown, with images and audio as attachments. Template styling is not retained.',
   '正在读取 Anki 文件… {percent}%': 'Reading Anki file… {percent}%',
@@ -617,11 +577,8 @@ export const en = {
   '将添加 {cards} 张新卡和 {media} 个附件。': 'New cards: {cards} · Attachments: {media}',
   '文件含 {count} 条 Anki 复习记录，本次不会导入。':
     'Anki review records: {count}. These will not be imported.',
-  '相同 GUID 的笔记会跳过，保留 Repeaty 中已有的内容和进度。':
-    'Notes with the same GUID are skipped, keeping the content and progress already in Repeaty.',
   导入报告: 'Import report',
   下载报告: 'Download report',
-  查看内容预览: 'Preview content',
   '模板无法转换为问答、双向或挖空卡':
     'Template cannot be converted to a Basic, reversed, or Cloze note',
   字段数量或身份不正确: 'Invalid fields or note identity',
@@ -634,60 +591,28 @@ export const en = {
   已调整: 'Adjusted',
   '还有 {count} 项，完整列表见下载报告。':
     '{count} more items are included in the downloaded report.',
-  '没有可导入的新笔记。': 'No new notes to import.',
   'Anki 笔记导入完成': 'Anki notes imported',
-  导入完成前: 'Before importing',
   桌面版可离线使用本地学习库: 'The desktop app can use its local library offline',
-  '桌面版 · 本地学习库': 'Desktop · Local library',
-  保存在本机应用中: 'Stored on this device',
   '本地学习库保存在此设备。更换设备或卸载前，请先导出备份。':
     'Your local library stays on this device. Export a backup before switching devices or uninstalling.',
 
-  '请登录；用户名或密码错误时请重新输入。':
-    'Please sign in. If your username or password is incorrect, try again.',
   '登录账户已变更，请刷新页面后重试。':
     'The signed-in account has changed. Reload this page before continuing.',
-  '用户名已被使用。': 'This username is already taken.',
-  '用户名需为 3–32 位字母、数字、下划线或连字符。':
-    'Use 3–32 letters, numbers, underscores or hyphens for your username.',
-  '密码需为 12–128 字节。': 'Use a password of 12–128 bytes.',
-  '此服务已关闭注册，请联系部署者创建账户。':
-    'Registration is closed. Ask the server owner to create an account.',
-  '操作过于频繁，请稍后重试。': 'Too many attempts. Please try again later.',
-  创建账户: 'Create account',
   登录: 'Sign in',
   用户名: 'Username',
   密码: 'Password',
-  '已有账户，登录': 'Already have an account? Sign in',
-  修改密码: 'Change password',
-  退出登录: 'Sign out',
-  当前密码: 'Current password',
-  新密码: 'New password',
-  '修改后需在所有设备重新登录。': 'You will need to sign in again on every device.',
-  '本地插件 · 桌面版': 'Local plugin · Desktop',
   '此插件仅在桌面版可用。': 'This plugin is available in the desktop app.',
   'LeetCode 登录已过期或需要验证，请更新本机的登录信息。':
     'Your LeetCode session has expired or needs verification. Update the credentials on this device.',
   '无法连接 LeetCode，请稍后重试。': 'Cannot connect to LeetCode. Please try again later.',
   '无法读取本机插件状态，请重试。': 'Cannot read the local plugin status. Please try again.',
-  '本机已保存该站点的登录信息，提交时会验证登录是否仍然有效。':
-    'Credentials for this site are saved on this device. Their validity is checked when you submit.',
   '打开力扣网站并登录，不会自动连接 Repeaty。请将登录信息填入下方。':
     'Signing in on LeetCode does not connect Repeaty automatically. Enter your credentials below.',
   '填写 Cookie 的值。保存后立即生效；已保存的值不会回填。':
     'Paste the cookie values. Changes take effect immediately; saved values are never displayed.',
   '登录信息仅保存在本机，由桌面版直接连接力扣，不会发送给上游服务或包含在卡组导出中。':
     'Credentials stay on this device. The desktop app connects directly to LeetCode; credentials are never sent to your upstream server or included in exports.',
-  '请输入 HTTPS 服务地址；本机服务可使用 HTTP。地址不应包含路径、账号或参数。':
-    'Enter an HTTPS server address. Localhost may use HTTP. Do not include a path, credentials or query parameters.',
-  学习库存储: 'Library storage',
-  上游后端地址: 'Upstream server address',
   设置: 'Settings',
-  '留空使用本地学习库。连接后使用服务端账户的学习库，两者独立保留，不会自动合并。':
-    'Leave empty to use the local library. Connecting switches to your server account’s library. Both libraries stay separate and are not merged automatically.',
-  'LeetCode 登录信息始终保存在本机，不会发送给上游服务。':
-    'LeetCode credentials stay on this device and are never sent to the upstream server.',
-  保存并重新打开: 'Save and reload',
   保存: 'Save',
   重新比较: 'Compare again',
 
@@ -702,23 +627,17 @@ export const en = {
     'Public problems can be loaded. Add your credentials below to submit code.',
   更新登录信息: 'Update credentials',
   配置登录信息: 'Configure credentials',
-  '填写 Cookie 的值。保存后立即生效，无需重启服务；已保存的值不会回填。':
-    'Paste the cookie values. Changes take effect immediately without restarting the service. Saved values are never shown.',
   '粘贴 Cookie 值': 'Paste cookie value',
   保存登录信息: 'Save credentials',
   清除登录信息: 'Clear credentials',
   确认清除: 'Confirm clear',
   '清除后需重新填写登录信息才能提交判题。':
     'After clearing, add credentials again before submitting code.',
-  '登录信息保存在此服务器，仅用于所选站点的判题，不包含在卡组导出中。':
-    'Credentials stay on this server for the selected site and are excluded from deck exports.',
   '在哪里找到这两个值？': 'Where do I find these values?',
   '在对应的力扣站点登录，打开浏览器开发者工具 → 应用（Application）或存储（Storage）→ Cookie，复制 LEETCODE_SESSION 和 csrftoken 的值，粘贴到上方。登录过期后重新填写。':
     'Sign in to this LeetCode site, then open your browser’s developer tools → Application or Storage → Cookies. Copy the LEETCODE_SESSION and csrftoken values into the fields above. Replace them when your session expires.',
   '请填写两个 Cookie 的值，不要包含名称、空格或分号。':
     'Enter both cookie values without names, spaces, or semicolons.',
-  '登录信息已保存，后续提交立即使用新配置。':
-    'Credentials saved. New submissions will use this configuration.',
   '登录信息已清除。': 'Credentials cleared.',
   '登录信息已保存在本机。': 'Credentials saved on this device.',
   'LeetCode 登录': 'LeetCode session',
@@ -749,26 +668,10 @@ export const en = {
     'The operation could not be confirmed. Refresh the status before trying again.',
 
   '正在保存…': 'Saving…',
-  判题配置: 'Judge setup',
   状态读取失败: 'Could not read status',
-  已配置登录信息: 'Credentials configured',
   未配置登录信息: 'Credentials not configured',
   刷新状态: 'Refresh status',
-  '服务已保存该站点的登录信息，提交时会验证登录是否仍然有效。':
-    'The service has credentials for this site. Their validity is checked when you submit.',
-  '可读取公开题目。提交判题前，需要在 Repeaty 服务中配置该站点的登录信息。':
-    'Public problems can be loaded. To submit code, configure credentials for this site in the Repeaty service.',
-  '打开力扣网站并登录，不会自动连接 Repeaty。判题使用服务端配置的账号。':
-    'Signing in on the LeetCode website does not connect Repeaty. Submissions use the account configured on the server.',
   打开力扣网站: 'Open LeetCode website',
-  如何配置判题账号: 'How to configure the judge account',
-  '在对应的力扣站点登录，在浏览器开发者工具的 Cookie 中找到 LEETCODE_SESSION 和 csrftoken。':
-    'Sign in to this LeetCode site. In your browser’s developer tools, find the LEETCODE_SESSION and csrftoken cookies.',
-  '在 Repeaty 服务的环境变量中设置：': 'Set these environment variables for the Repeaty service:',
-  '重启 Repeaty 服务，然后点击「刷新状态」。登录过期后需要更新这两个值。':
-    'Restart the Repeaty service, then select “Refresh status”. Update both values when the session expires.',
-  '登录信息只放在服务的私密配置中，不要提交到 Git 或发到聊天中。':
-    'Keep credentials in private server configuration. Do not commit them to Git or send them in chat.',
   完整配置文档: 'Full setup guide',
 
   '创建自己的卡组，或添加入门卡组。': 'Create your own deck or add the starter deck.',
@@ -788,16 +691,12 @@ export const en = {
   新建卡组: 'New deck',
   暂无卡组: 'No decks yet',
   本地存储: 'Local storage',
-  仅限当前浏览器: 'This browser only',
   关闭提示: 'Dismiss notification',
   本地存储暂不可用: 'Local storage unavailable',
   '正在加载…': 'Loading…',
   卡片与间隔复习: 'Flashcards & spaced repetition',
   添加卡片: 'Add card',
   今日学习: 'Study today',
-  '{p0} 张到期卡片 · {p1} 张新卡片': 'Due: {p0} · New: {p1}',
-  '还有 {p0} 张卡片因每日上限未加入学习队列。': 'Cards excluded by daily limits: {p0}.',
-  '可在卡组设置中调整上限。': 'You can adjust the limits in deck settings.',
   开始复习: 'Start review',
   查看复习安排: 'View review schedule',
   '最近 7 天': 'Last 7 days',
@@ -807,22 +706,11 @@ export const en = {
   '{p0}：{p1} 次': '{p0}: reviews {p1}',
   '{p0} 次': 'Reviews: {p0}',
   今天: 'Today',
-  卡片总数: 'Total cards',
-  今日可复习: 'Due today',
-  今日可学新卡: 'New today',
-  今日复习次数: 'Reviewed today',
   创建卡组: 'Create deck',
   '打开卡组 {p0}': 'Open deck {p0}',
   '编辑卡组 {p0}': 'Edit deck {p0}',
   '{p0} 张卡片': 'Cards: {p0}',
-  '{p0} 张待学': '{p0} to study',
-  '复习卡组 {p0}': 'Review deck {p0}',
   还没有卡组: 'No decks yet',
-  '创建卡组后添加卡片，或加载 5 张示例卡片。':
-    'Create a deck and add cards, or load 5 sample cards.',
-  加载示例: 'Load sample cards',
-  '复习快捷键：空格显示答案，1–4 评分，Esc 退出。':
-    'Review shortcuts: Space to show the answer, 1–4 to rate, Esc to exit.',
   '搜索、编辑卡片，或批量调整卡组和标签。':
     'Search and edit cards, or change decks and tags in bulk.',
   编辑当前卡组: 'Edit current deck',
@@ -835,7 +723,6 @@ export const en = {
     'Data is stored in this browser and does not sync automatically. Clearing site data deletes your cards and review history. Export a backup before switching browsers or site addresses.',
   导出备份: 'Export backup',
   '{p0} 个卡组 · {p1} 张卡片 · {p2} 次复习': 'Decks: {p0} · Cards: {p1} · Reviews: {p2}',
-  '导出 JSON': 'Export JSON',
   恢复备份: 'Restore backup',
   导入备份文件: 'Import backup file',
   选择备份文件: 'Choose backup file',
@@ -847,8 +734,6 @@ export const en = {
   恢复此快照: 'Restore snapshot',
   '暂无快照。添加卡片后可手动创建，也会自动保存。':
     'No snapshots yet. Add cards to create one manually or wait for an automatic snapshot.',
-  '首次联网加载完成后，可离线打开、制卡和复习。已保存的图片和音频也可离线使用。':
-    'Once the app has loaded online, you can reopen it, add cards, and review offline. Saved images and audio are also available offline.',
   刷新以更新版本: 'Reload to update',
   '使用 FSRS 安排复习，数据保存在当前浏览器。':
     'Reviews are scheduled with FSRS. Data is stored in this browser.',
@@ -906,14 +791,7 @@ export const en = {
   筛选状态: 'Filter by status',
   全部状态: 'All statuses',
   复习: 'Review',
-  '高级搜索、常用筛选与专项练习': 'Advanced search, saved filters & focused practice',
-  '空格连接的条件需同时满足；双引号包围短语，减号排除条件。例如':
-    'All space-separated conditions must match. Use quotes for phrases and a minus to exclude. Example:',
-  'tag:英语 -is:suspended lapses:>=3': 'tag:English -is:suspended lapses:>=3',
-  '还支持 deck:"卡组名称"、type:cloze、is:leech、due:<=7（距今天的日历天数，负数表示逾期）。is:due 包含所有已到期卡片，不考虑额度。':
-    'Also supports deck:"Deck name", type:cloze, is:leech, and due:<=7 (calendar days from today; negative means overdue). is:due includes all due cards regardless of daily limits.',
   常用筛选: 'Saved filters',
-  选择已保存筛选: 'Choose a saved filter',
   筛选名称: 'Filter name',
   '例如：英语易忘卡': 'e.g. Tricky vocabulary',
   另存筛选: 'Save as new filter',
@@ -924,12 +802,6 @@ export const en = {
   评分并更新进度: 'Rate and update progress',
   卡片数量上限: 'Card limit',
   开始专项练习: 'Start focused practice',
-  '包含未到期卡片，不受每日上限限制。评分会更新下次复习时间，并计入今日学习。':
-    'Includes cards not yet due and ignores daily limits. Ratings update the next review date and count toward today’s study.',
-  '评分仅用于本轮练习，不改变到期时间、每日用量或统计。':
-    'Ratings apply only to this session. Due dates, daily counts, and statistics stay unchanged.',
-  '可练习 {p0} 张，已排除暂停和今日暂缓的卡片。每张卡片练习一次。{p1}':
-    'Available cards: {p0}. Suspended and buried cards are excluded. Each card is shown once. {p1}',
   '{p0} 张卡片 · 全库 {p1} 条笔记': 'Cards: {p0} · Total notes in library: {p1}',
   '已选 {p0} 张卡片（{p1} 条笔记）': 'Selected cards: {p0} · Notes: {p1}',
   删除所选笔记: 'Delete selected notes',
@@ -996,29 +868,20 @@ export const en = {
   内容格式: 'Content format',
   'Markdown / 数学公式': 'Markdown / Math',
   纯文本: 'Plain text',
-  '支持 **加粗**、列表、代码和 $行内公式$ / $$独立公式$$。图片可直接粘贴到问题或答案输入框。':
-    'Supports **bold**, lists, code, and $inline math$ / $$display math$$. Paste images directly into the question or answer field.',
   所属卡组: 'Deck',
   '正面 · 问题': 'Front · Question',
   '法国的首都是 {{c1::巴黎::城市}}。': 'The capital of France is {{c1::Paris::city}}.',
   输入问题: 'Enter the question',
   '选中文字挖空 · Ctrl / ⌘ + Shift + C': 'Cloze selection · Ctrl / ⌘ + Shift + C',
-  '使用 {{ c1::答案 }} 或 {{ c1::答案::提示 }}。同编号一起隐藏，不同编号各生成一张卡片；暂不支持嵌套挖空。':
-    'Use {{c1::answer}} or {{c1::answer::hint}}. Matching numbers hide together; different numbers generate separate cards. Nested clozes are not supported.',
   '正面图片 / 音频': 'Front images / audio',
   '移除 {p0}': 'Remove {p0}',
   '背面 · 答案': 'Back · Answer',
-  '可选，补充解释': 'Optional extra explanation',
   输入答案或补充说明: 'Enter the answer or additional notes',
   '背面图片 / 音频': 'Back images / audio',
   标签: 'Tags',
   '可选，用逗号分隔': 'Optional, comma-separated',
   '英语, 常用词': 'English, common words',
   '将生成 {p0} 张卡片 · 预览': 'Cards to generate: {p0} · Preview',
-  '同一笔记生成的卡片共用内容，分别记录复习进度。编辑后保留的卡片会继续沿用原进度。每个附件最大 10 MB。':
-    'Cards from one note share content but have separate review progress. Cards kept after editing retain their progress. Each attachment can be up to 10 MB.',
-  '确认移除不再生成的 {p0} 张卡片及其复习记录（会先保存快照）。':
-    'Confirm removal of obsolete cards ({p0}) and their review history. A snapshot will be saved first.',
   保存并继续: 'Save and add another',
   保存卡片: 'Save card',
   结束专项练习: 'End practice',
@@ -1039,7 +902,6 @@ export const en = {
   问题: 'Question',
   答案: 'Answer',
   显示答案: 'Show answer',
-  或按空格键: 'or press Space',
   根据回答情况评分: 'Rate your answer',
   不改进度: 'Progress unchanged',
   本轮练习结束: 'Practice session finished',
@@ -1131,22 +993,6 @@ export const en = {
   '笔记已不存在，请刷新页面。': 'This note no longer exists. Refresh the page.',
   '修改后部分卡片将不再生成，请确认移除这些卡片及其复习记录。':
     'Some cards will no longer be generated. Confirm removal of those cards and their review history.',
-  学习如何学习: 'Learning how to learn',
-  '5 张示例卡片，介绍制卡、评分和间隔复习。':
-    '5 sample cards about creating cards, rating answers, and spaced repetition.',
-  '什么是主动回忆？': 'What is active recall?',
-  '暂时不看答案，尝试从记忆中提取信息。比如，先回答卡片上的问题，再翻面核对。':
-    "Try to retrieve information from memory without looking at the answer. For example, answer a card's question before revealing the back.",
-  '为什么把复习分散到不同的时间？': 'Why space reviews over time?',
-  '在逐渐拉长的间隔中回想同一条知识，可以帮助巩固长期记忆。这就是间隔复习。':
-    'Recalling the same idea at gradually longer intervals can strengthen long-term memory. This is spaced repetition.',
-  '一张好的记忆卡片应该包含多少知识？': 'How much should a good flashcard test?',
-  '尽量只考一个明确的知识点。问题清楚、答案简短，才能准确判断自己是否记住了。':
-    'Aim for one clear idea. A precise question and a short answer make it easier to judge whether you remembered it.',
-  '忘记一张卡片时，该如何评分？': 'How should you rate a forgotten card?',
-  '怎样让每天的复习更容易坚持？': 'How can you make daily reviews easier to maintain?',
-  '从少量卡片开始，把复习放在一个固定的日常时刻。先处理到期卡片，再逐渐加入新内容。':
-    'Start with a few cards and review at a regular time each day. Review due cards first, then gradually add new material.',
   入门: 'Getting started',
   '卡片已不存在。': 'This card no longer exists.',
   '这张卡片尚未到期、已暂停或已达到今日额度。':
@@ -1163,7 +1009,6 @@ export const en = {
   '{p0} 数值超出范围。': '{p0} is out of range.',
   '减号后需要搜索条件。': 'Add a search condition after the minus sign.',
   '{p0} 后需要填写条件。': 'Add a condition after {p0}.',
-  'type 支持 basic、reversed、cloze。': 'type supports basic, reversed, and cloze.',
   'is 支持 new、due、review、learning、suspended、buried、leech。':
     'is supports new, due, review, learning, suspended, buried, and leech.',
   '筛选状态不正确。': 'Invalid filter status.',
@@ -1184,7 +1029,6 @@ export const en = {
     'Cannot read the local database. Allow storage for this site and refresh. Existing data will not be overwritten automatically.',
   '正在保存，请稍候。': 'Saving. Please wait.',
   '本地数据库尚未准备好。': 'The local database is not ready yet.',
-  '请检查必填字段。': 'Check the required fields.',
   '内容格式不正确：{p0}': 'Invalid content: {p0}',
   '浏览器存储空间不足，未保存本次修改。请先导出备份。':
     'Browser storage is full. Changes were not saved. Export a backup first.',
@@ -1209,7 +1053,6 @@ export const en = {
   删除卡组: 'Delete deck',
   删除笔记: 'Delete notes',
   已删除: 'Deleted',
-  包含媒体的完整备份已生成: 'Full backup with media created',
   快照已恢复: 'Snapshot restored',
   备份已恢复: 'Backup restored',
   '每一面最多添加 8 个媒体文件。': 'Add up to 8 media files per side.',
@@ -1267,7 +1110,6 @@ export const en = {
     'Offline startup unavailable. Use HTTPS or localhost.',
   '离线资源准备失败，请联网刷新重试': 'Offline setup failed. Connect to the internet and reload.',
   离线已就绪: 'Ready offline',
-  示例卡组已添加: 'Sample deck added',
   '快照已保存；未变化的数据不会重复备份': 'Snapshot saved; unchanged data is not backed up again',
   '[图片：{name} · 请使用附件]': '[Image: {name} · Use an attachment]',
   '备份包损坏、内容不完整或版本不兼容。':
@@ -1291,13 +1133,7 @@ export const en = {
     'Save large backups directly to a file to reduce memory use.',
   '复习记录已达到 50 万条上限，请先导出备份。':
     'The limit of 500,000 reviews has been reached. Export a backup first.',
-  '待学习 {count} 张': 'Cards to study: {count}',
   暂无待学习卡片: 'No cards ready to study',
-  尚未添加卡片: 'No cards added yet',
-  '添加卡片后即可开始学习。': 'Add cards to start studying.',
-  '可添加新卡片，或稍后查看复习安排。': 'Add new cards or check the review schedule later.',
-  '选择「重来」，这张卡片会在较短时间内再次出现。':
-    'Choose Again. The card will appear again after a short interval.',
   '挖空 {number}': 'Cloze {number}',
   '正面 → 背面': 'Front → Back',
   '背面 → 正面': 'Back → Front',
@@ -1380,16 +1216,10 @@ export const en = {
   '保存评分：{grade}': 'Save rating: {grade}',
   'type 支持 basic、reversed、cloze、plugin、leetcode。':
     'type supports basic, reversed, cloze, plugin, and leetcode.',
-  '有一次提交未取得编号，尝试次数可能不完整。本轮请手动评分，再次提交前请先检查 LeetCode 提交记录。':
-    'A submission ID was not received, so the attempt count may be incomplete. Use a manual rating this round and check your LeetCode history before resubmitting.',
   插件: 'Plugins',
-  '插件将在应用中执行代码。确认安装并启用 {name}？':
-    'Plugins run code inside the app. Install and enable {name}?',
   '插件将在应用中执行代码。确认启用 {name}？': 'Plugins run code inside the app. Enable {name}?',
   '卸载插件代码？题目、历史、设置和插件数据会保留。':
     'Remove plugin code? Questions, history, settings and plugin data will be kept.',
-  '插件独立安装和更新，无需重新编译 Repeaty。':
-    'Install and update plugins independently, without rebuilding Repeaty.',
   '插件代码保存在当前学习目录中，随目录移动。新设备首次启用时需确认，登录凭据留在设备上。':
     'Plugin code stays in the current library folder and moves with it. Confirm it before first use on a new device; credentials stay on the device.',
   '前端插件保存在此浏览器的独立副本中，不写入只读打开的原目录。':
@@ -1457,64 +1287,20 @@ export const en = {
   '添加图片 / 音频': 'Add image / audio',
   '每面最多 8 个附件，每个不超过 10 MB。': 'Up to 8 attachments per side, 10 MB each.',
   挖空: 'Cloze',
-  '开启或关闭此部署已安装的题目插件。': 'Enable or disable installed question plugins.',
-  '关闭插件后，相关题目暂停出现在复习队列中，内容和进度保留。开关仅影响当前浏览器。':
-    'Disabled plugins are excluded from review. Their content and progress are kept. These preferences apply to this browser.',
   '插件开关已生效，但未能保存；下次打开时可能恢复默认设置。':
     'The setting is active but could not be saved. It may reset next time.',
   '启用 {name}': 'Enable {name}',
   已安装: 'Installed',
   已开启: 'Enabled',
   已关闭: 'Disabled',
-  '此部署尚未安装题目插件。普通卡片可正常使用。':
-    'No question plugins are installed. Standard flashcards are available.',
   '请先在插件页面启用对应插件，再编辑或保存题目。':
     'Enable the matching plugin on the Plugins page before editing or saving this question.',
   纯前端插件: 'Frontend plugin',
-  需要后端: 'Requires backend',
-  '服务返回了无法读取的数据，请刷新后重试。':
-    'The service returned unreadable data. Reload and try again.',
-  '请输入正确的服务访问密钥。': 'Enter a valid service access key.',
-  '服务地址与后端配置不一致，请检查 REPEATY_ORIGIN。':
-    'The service URL does not match its configuration. Check REPEATY_ORIGIN.',
-  '数据已在另一个页面更新，请刷新页面后重试。':
-    'Data changed in another page. Reload before trying again.',
-  '服务拒绝了无效数据，本次修改未保存。':
-    'The service rejected invalid data. Your changes were not saved.',
-  '服务数据库操作失败，请检查后端日志。': 'The database operation failed. Check the server logs.',
-  '请求的数据已不存在，请刷新页面。': 'The requested data no longer exists. Reload the page.',
-  '无法连接服务，请检查后端是否正在运行。': 'Cannot connect. Check that the service is running.',
-  服务访问密钥: 'Service access key',
   连接服务: 'Connect',
-  '填写部署时设置的访问密钥。密钥仅保存在当前标签页会话中。':
-    'Enter the access key configured for this deployment. It is kept only for this tab session.',
-  'SQLite 存储': 'SQLite storage',
   后端版: 'Server edition',
-  无法连接服务: 'Service unavailable',
-  '导出、恢复备份，管理服务中的数据。': 'Export and restore backups of the data on your service.',
-  '保存在服务的 SQLite 数据库中': 'Stored in SQLite on your service',
-  '卡组、卡片、复习记录和附件保存在部署的服务中。定期导出备份，或备份服务器上的 SQLite 数据库。':
-    'Decks, cards, review history, and attachments are stored on your service. Export backups regularly or back up its SQLite database.',
-  '有数据变化时每 30 分钟保存快照；编辑、删除和恢复前也会保存。服务保留最近 10 份快照及其附件。':
-    'Snapshots are saved every 30 minutes when data changes, and before edits, deletion, or restoration. The service keeps the latest 10 snapshots and their attachments.',
-  '此版本需要连接服务才能读取和保存学习数据。需要离线使用时，可导出备份并导入静态版。':
-    'This edition requires a connection to read and save study data. For offline use, export a backup and import it into the static edition.',
-  '使用 FSRS 安排复习，数据保存在服务中。': 'Reviews use FSRS. Data is stored on your service.',
-  后端版需要连接服务: 'Server connection required',
   '请先在插件页面填写该站点的 LeetCode 登录信息。':
     'Add credentials for this LeetCode site on the Plugins page first.',
-  'LeetCode 登录已过期或需要验证，请部署者更新连接配置。':
-    'LeetCode sign-in expired or requires verification. Ask the deployer to update the connection.',
-  '服务无法连接 LeetCode，请稍后重试。': 'The service cannot connect to LeetCode. Try again later.',
-  'LeetCode 判题服务': 'LeetCode judge service',
-  '该站点已配置判题连接。': 'Judging is configured for this site.',
-  '该站点尚未配置登录信息。可读取公开题目，提交判题需要部署者完成配置。':
-    'Credentials are not configured for this site. Public problems can be loaded; submissions require configuration by the deployer.',
-  '无法读取连接状态，请检查服务。': 'Cannot read connection status. Check the service.',
   '正在读取连接状态…': 'Checking connection\u2026',
-  '提交使用部署者配置的 LeetCode 账号，并写入该账号的提交记录。登录信息只保留在服务端。':
-    'Code is submitted using the LeetCode account configured by the deployer and appears in that account\u2019s history. Credentials stay on the server.',
-  '后端未安装或未开启此插件。': 'This plugin is not installed or enabled on the service.',
   '练习记录已变化，请重新打开题目后重试。':
     'Practice data changed. Reopen the problem and try again.',
   '无法保存提交记录，请重试。': 'Cannot save the submission record. Try again.',
@@ -1533,8 +1319,6 @@ export const en = {
   尚未评分: 'Not rated',
   '暂无提交记录。': 'No submissions yet.',
   '第 {count} 次提交': 'Submission {count}',
-  '服务版本不兼容，请同时更新前端和后端。':
-    'Incompatible service version. Update both the frontend and backend.',
   当时的题目: 'Problem at submission',
   '无法读取该提交，请检查编号和当前 LeetCode 登录信息。':
     'Cannot read this submission. Check its ID and your current LeetCode credentials.',
@@ -1587,10 +1371,6 @@ export const en = {
     'One attempt has no confirmed submission ID, so automatic rating is unavailable. Check and link the attempt on LeetCode first.',
   桌面设置: 'Desktop settings',
   'MCP 连接': 'MCP connection',
-  '允许本机的 AI 客户端查询待复习题目、学习统计和练习摘要。连接仅提供读取权限。':
-    'Let an AI client on this computer read due questions, study statistics, and practice summaries. Access is read-only.',
-  '仅支持本地学习库。退出应用或切换学习库后连接关闭，需要重新开启并更新客户端配置。':
-    'Available for the local library. Quitting the app or switching libraries closes the connection. Enable it again and update your client configuration to reconnect.',
   '学习库正在处理数据，查询暂不可用。':
     'The library is processing data. Queries are temporarily unavailable.',
   '开启 MCP': 'Enable MCP',
@@ -1605,7 +1385,6 @@ export const en = {
   'MCP 连接不可用，请重新打开应用。': 'MCP is unavailable. Please reopen the app.',
   '无法读取 MCP 状态，请重新打开设置。': 'Cannot read MCP status. Please reopen settings.',
   '无法更新 MCP 连接，请重试。': 'Cannot update the MCP connection. Please try again.',
-  'MCP 连接已关闭，请重新开启。': 'The MCP connection is closed. Enable it to reconnect.',
   '未能复制，请选中配置后手动复制。': 'Copy failed. Select the configuration and copy it manually.',
   '可查询待复习题目、学习统计和练习摘要。在材料中分享摘录后，还可接收制卡草稿。':
     'Use read-only queries for due questions, study statistics, and practice summaries. Share an excerpt from Materials to receive card drafts.',
@@ -1663,7 +1442,6 @@ export const en = {
   保存阅读位置: 'Save reading position',
   从头阅读: 'Read from beginning',
   '学习库已变化，阅读安排未保存。': 'The library has changed. Your reading schedule was not saved.',
-  '请选择有效的阅读日期。': 'Choose a valid reading date.',
   '请选择今天之后的阅读日期。': 'Choose a date after today.',
   更改阅读安排前: 'Before changing the reading schedule',
   阅读安排已保存: 'Reading schedule saved',
@@ -1700,7 +1478,6 @@ export const en = {
   选择一篇材料开始阅读: 'Choose something to read',
   '当前列表为空。': 'This list is empty.',
   '学习库已变化，摘录未保存。': 'The library has changed. Your excerpt was not saved.',
-  '请从原文保存摘录。': 'Save excerpts from the original material.',
   保存摘录前: 'Before saving an excerpt',
   '摘录与来源不匹配。': 'The excerpt does not match its source.',
   摘录: 'Excerpt',
@@ -1717,8 +1494,6 @@ export const en = {
   '原文已删除，摘录内容仍保留。': 'The original was deleted. This excerpt is still available.',
   '由此保存的摘录仍保留，出处关联会解除。':
     'Saved excerpts will remain, with their links to this original removed.',
-  '选中原文中的文字，保存为摘录或直接制卡。每次最多 10000 个字符。':
-    'Select text to save an excerpt or make a card. Up to 10,000 characters per selection.',
   本篇摘录: 'Excerpts from this source',
   '本篇摘录（{count}）': 'Excerpts from this source ({count})',
   '按原文位置排列，包含稍后阅读和已归档的摘录。':
@@ -1736,17 +1511,12 @@ export const en = {
   工作目录: 'Workspace',
   预览: 'Preview',
   打开目录: 'Open folder',
-  创建预览目录: 'Create preview folder',
   重新扫描: 'Rescan',
   关闭目录: 'Close folder',
-  当前预览目录: 'Current preview folder',
   目录文件: 'Workspace files',
   查找文件: 'Find a file',
   文件路径: 'File path',
-  '{p0} 个文件': '{p0} files',
   最近打开: 'Recently opened',
-  文件版本: 'File version',
-  文件原文: 'Working file',
   已接受版本: 'Accepted version',
   差异对比: 'Diff',
   待处理: 'Pending',
@@ -1757,66 +1527,12 @@ export const en = {
   文件已改名: 'Renamed',
   改名并修改: 'Renamed and modified',
   尚未接受: 'Not yet accepted',
-  '普通 Markdown': 'Plain Markdown file',
   '待添加 · Markdown': 'To add · Markdown',
   缺少身份: 'Missing identity',
   需要检查: 'Needs attention',
   存在冲突: 'Conflict',
   文件缺失: 'Missing file',
-  '查看外部 Markdown 与已接受版本。当前学习库不会随预览切换。':
-    'Inspect external Markdown and accepted versions. Your study library stays separate.',
-  '此预览使用独立的实验目录，尚不用于日常复习。旧库迁移与自动接收文件修改尚未开放。':
-    'This preview uses a separate experimental folder. Daily study, migration, and automatic acceptance of file changes are not available here yet.',
   '正在读取工作目录…': 'Reading workspace…',
-  '扫描未完成。缺失文件不会据此认定为已删除。':
-    'The scan is incomplete. Missing files will not be treated as deleted.',
-  '没有匹配的文件。': 'No matching files.',
-  '目录中还没有 Markdown 文件。': 'There are no Markdown files in this folder yet.',
-  '文件内容为空。': 'The file is empty.',
-  '没有可预览的正文。': 'No text is available to preview.',
-  '选择文件查看原文。预览不会执行 HTML 或插件。':
-    'Select a file to read its text. The preview does not execute HTML or plugins.',
-  '请选择一个空文件夹。目录中已有的文件不会被覆盖。':
-    'Choose an empty folder. Existing files will be kept.',
-  '暂不支持这个目录格式。请选择由工作目录预览创建的文件夹。':
-    'This folder format is not supported yet. Choose a folder created by Workspace Preview.',
-  '这个工作目录已在使用中。请先关闭另一会话，再重新打开。':
-    'This workspace is already open. Close the other session before opening it here.',
-  '目录已被移动或替换。请通过“打开目录”重新选择。':
-    'The folder was moved or replaced. Use “Open folder” to select it again.',
-  '找不到目录或必要文件。请检查位置，再重新打开。':
-    'The folder or a required file could not be found. Check its location and open it again.',
-  '目录会话已变化。请重新扫描或打开目录。':
-    'The workspace session changed. Rescan or open the folder again.',
-  '无法访问这个目录。请检查文件夹权限。': 'This folder cannot be accessed. Check its permissions.',
-  '文件数量或总大小超出本次预览范围，扫描结果不完整。':
-    'The file count or total size exceeds the preview limit. The scan is incomplete.',
-  '文件不是有效的 UTF-8 文本。请保留原文件，检查编码后重新扫描。':
-    'This file is not valid UTF-8. Keep the original, check its encoding, and rescan.',
-  '文件超过 2 MiB，未读取其正文。': 'The file exceeds 2 MiB. Its text was not read.',
-  '读取期间文件发生变化。请保存后重新扫描。':
-    'The file changed while being read. Save it and rescan.',
-  '已跳过链接或不支持的文件。扫描结果不完整。':
-    'Links or unsupported files were skipped. The scan is incomplete.',
-  '暂时无法读取工作目录。请检查文件和权限后重试。':
-    'The workspace could not be read. Check its files and permissions, then try again.',
-  '多个文件使用了同一个身份。请保留各份内容，检查后再处理。':
-    'Several files share the same identity. Keep every copy and review them before proceeding.',
-  '文件名存在大小写或 Unicode 冲突。请分别保留并检查。':
-    'File names conflict by case or Unicode spelling. Keep each file and review the names.',
-  '这个位置的笔记身份已变化。原已接受版本仍保留。':
-    'The note identity at this path changed. The original accepted version is retained.',
-  '工作文件暂时缺失，已接受的正文仍保留。':
-    'The working file is missing. Its accepted text is retained.',
-  '文件内容尚未通过校验。请检查元数据、题面与答案分隔，再重新扫描。':
-    'The file has not passed validation. Check its metadata and question/answer separator, then rescan.',
-  '浏览目录中的 Markdown 与已接受版本。': 'Browse Markdown files and accepted versions.',
-  '预览目录独立于当前学习库，暂不用于复习或旧库迁移。':
-    'Preview folders stay separate from your study library. Study and migration are not available here yet.',
-  '文件：{p0}': 'Files: {p0}',
-  文件分页: 'File pages',
-  '最近记录已变化。请通过“打开目录”重新选择。':
-    'Recent folders changed. Use “Open folder” to choose it again.',
   '请先创建或打开工作目录。': 'Create or open a workspace first.',
   '请选择空文件夹。已有文件不会被覆盖。': 'Choose an empty folder. Existing files will be kept.',
   '所选文件夹不是 Repeaty 学习库。请选择空文件夹，或包含 workspace.json 的学习库文件夹。':
@@ -1849,10 +1565,6 @@ export const en = {
     'To open an existing workspace, choose the folder containing workspace.json.',
   '部分正文文件需要检查。已保存的学习进度仍保留在当前目录。':
     'Some content files need attention. Your saved study progress remains in this workspace.',
-  '卡片方向或挖空编号已变化，请在应用内编辑确认。':
-    'Card directions or cloze numbers changed. Edit the note in the app to confirm these changes.',
-  '材料快照的外部修改暂不自动接受，原有摘录与出处保持不变。':
-    'External changes to source snapshots are not accepted automatically. Existing excerpts and references are preserved.',
   接受修改: 'Accept changes',
   '在侧边栏“工作目录”中创建、打开或关闭学习库。':
     'Use Workspace in the sidebar to create, open or close a workspace.',
@@ -1865,7 +1577,6 @@ export const en = {
     'Cannot access the plugin files. Check the folder permissions.',
   '无法读写插件文件，请检查磁盘空间和文件权限。':
     'Cannot read or write the plugin files. Check free space and folder permissions.',
-  插件管理: 'Plugin management',
   插件说明: 'Plugin documentation',
   介绍与使用: 'Overview and usage',
   '此插件包尚未提供使用说明。': 'This plugin package has no usage guide yet.',
@@ -1875,10 +1586,8 @@ export const en = {
   资料与管理: 'Library & Data',
   今日: 'Today',
   通知: 'Notifications',
-  控件示例: 'Control examples',
   '设置分类路径无效。': 'The settings category path is invalid.',
   '设置分类标题无效。': 'The settings category title is invalid.',
-  '按分类调整软件与插件提供的选项。': 'Configure application and plugin options by category.',
   '此分类暂时没有可配置的选项。': 'There are no settings in this category.',
   插件设置: 'Plugin settings',
   '插件设置定义无效。': 'The plugin settings definition is invalid.',
@@ -1897,17 +1606,12 @@ export const en = {
   插件标识: 'Plugin ID',
   安装位置: 'Installed in',
   浏览器副本: 'Browser copy',
-  '已启用插件提供的配置，统一在这里调整。': 'Configure your enabled plugins in one place.',
-  '当前没有可配置的插件。启用提供设置的插件后，配置会出现在这里。':
-    'No plugin settings are available. Enable a plugin that provides settings to see them here.',
   '无法保存插件设置，请重试。': 'Could not save plugin settings. Try again.',
-  '安装、更新与管理当前学习库的插件。': 'Install, update and manage plugins for this workspace.',
   插件安装与存储: 'Installation and storage',
   运行环境: 'Availability',
   访问权限: 'Permissions',
   桌面应用: 'Desktop app',
   桌面与网页: 'Desktop and web',
-  '关闭插件会保留题目、历史和设置。': 'Disabling keeps your questions, history and settings.',
   保存筛选: 'Save filter',
   搜索语法: 'Search syntax',
   专项练习: 'Focused practice',
@@ -1938,10 +1642,7 @@ export const en = {
   '1–500 张，每张练习一次': '1–500 cards, once each',
   '本轮 {count} 张': '{count} cards this session',
   安装并启用: 'Install and enable',
-  更新并启用: 'Update and enable',
   已安装较新版本: 'Newer version installed',
-  '选择要安装的官方插件，仅修改所选插件。安装后会自动启用。':
-    'Choose an official plugin. Only that plugin will be installed or updated, then enabled.',
   '暂无可安装的官方插件。': 'No official plugins are available.',
   '插件工具暂时无法显示，请重试或检查插件是否已启用。':
     'The plugin tool could not be displayed. Try again or check that the plugin is enabled.',
