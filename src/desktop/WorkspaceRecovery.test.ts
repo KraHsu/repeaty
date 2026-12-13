@@ -125,12 +125,13 @@ it('restores a backup without first opening or creating a learning library', asy
   expect(bridge.list).not.toHaveBeenCalled()
   expect(host.querySelector('[data-attachment-fixture]')).toBeNull()
   expect(host.textContent).not.toContain('立即备份')
-  expect(host.textContent).not.toContain('数据库检查与空间整理')
+  expect(host.textContent).not.toContain('高级维护')
+  expect(host.textContent).not.toContain('学习库检查与空间释放')
   const dialog = await openPreview(host)
-  button('恢复为新工作目录', dialog).click()
+  button('恢复为新学习库（不覆盖当前库）', dialog).click()
   await vi.waitFor(() => expect(dialog.textContent).toContain('D:/restore-parent/Recovered'))
   expect(bridge.restore).toHaveBeenCalledWith(expect.any(String), expect.any(String), undefined)
-  button('打开恢复的工作目录', dialog).click()
+  button('打开恢复的学习库', dialog).click()
   await vi.waitFor(() =>
     expect(recentWorkspace).toHaveBeenCalledWith('D:/restore-parent/Recovered', restoredId),
   )
@@ -144,7 +145,7 @@ it('shows an explicit empty search result and cancelled restore never invents su
     .querySelector('form')!
     .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   await vi.waitFor(() => expect(dialog.textContent).toContain('此备份中没有匹配的内容。'))
-  button('恢复为新工作目录', dialog).click()
+  button('恢复为新学习库（不覆盖当前库）', dialog).click()
   await vi.waitFor(() => expect(bridge.restore).toHaveBeenCalledOnce())
   expect(dialog.querySelector('.recovery-result')).toBeNull()
 })
@@ -187,6 +188,8 @@ it('requires verified preview bytes and restores the selected version key instea
 
 it('preserves unsaved retention settings through refresh and backup until explicitly saved', async () => {
   const host = await mount()
+  button('备份频率与保留规则', host).click()
+  await nextTick()
   const input = host.querySelector<HTMLInputElement>('input[type="number"]')!
   input.value = '90'
   input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -203,6 +206,68 @@ it('preserves unsaved retention settings through refresh and backup until explic
     expect(bridge.policy).toHaveBeenCalledWith({ ...policy, intervalMinutes: 90 }),
   )
   await vi.waitFor(() => expect(host.textContent).not.toContain('规则有未保存的更改'))
+})
+
+it('organizes backup, restore, and advanced maintenance with plain copy and a single primary CTA', async () => {
+  bridge.list.mockResolvedValue({ entries: [entry()], errors: [] })
+  bridge.maintenance.mockResolvedValue({
+    integrity: 'ok',
+    databaseBytes: 2 * 1024 * 1024,
+    reclaimableBytes: 512 * 1024,
+  })
+  const host = await mount()
+
+  expect(host.textContent).toContain('保护（备份）')
+  expect(host.textContent).toContain('恢复（备份与快照）')
+  expect(host.textContent).toContain('完整备份（推荐）')
+  expect(host.textContent).toContain('恢复为新学习库（不覆盖当前库）')
+  expect(host.textContent).not.toContain('退役')
+  expect(host.textContent).not.toContain('空闲页')
+
+  // Only one primary button on the main page (立即备份)
+  const primaries = host.querySelectorAll('button[data-variant="primary"]')
+  expect(primaries).toHaveLength(1)
+  expect(primaries[0]?.textContent?.trim()).toBe('立即备份')
+
+  // Advanced maintenance is tucked inside a collapsible section
+  const advancedTrigger = [...host.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes('高级维护'),
+  )!
+  expect(advancedTrigger.getAttribute('aria-expanded')).toBe('false')
+  advancedTrigger.click()
+  await nextTick()
+  expect(advancedTrigger.getAttribute('aria-expanded')).toBe('true')
+  expect(host.querySelector('[data-attachment-fixture]')).not.toBeNull()
+
+  button('检查学习库是否完好', host).click()
+  await vi.waitFor(() =>
+    expect(host.querySelector('.recovery-diagnostics')?.textContent).toContain('完好'),
+  )
+  await vi.waitFor(() => expect(button('释放磁盘空间', host).disabled).toBe(false))
+  button('释放磁盘空间', host).click()
+  await vi.waitFor(() => expect(bridge.maintenance).toHaveBeenCalledWith(true))
+  await vi.waitFor(() => expect(button('打开完整备份', host).disabled).toBe(false))
+
+  // Preview retired hits use 已停用 instead of 已退役
+  bridge.search.mockResolvedValueOnce([
+    {
+      store: 'retired.notes',
+      id: 'retired-1',
+      title: 'Old card',
+      excerpt: 'body',
+      path: 'notes/old.md',
+      restoreKey: 'retired:1',
+      retired: true,
+    },
+  ])
+  const dialog = await openPreview(host)
+  expect(dialog.textContent).toContain('已停用笔记')
+  expect(dialog.textContent).not.toContain('退役')
+  dialog
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await vi.waitFor(() => expect(dialog.textContent).toContain('已停用'))
+  expect(dialog.textContent).not.toContain('已退役')
 })
 
 it('ignores a late standalone inspection when session epoch changes', async () => {

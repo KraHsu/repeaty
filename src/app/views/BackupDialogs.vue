@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiButton } from '../../components/ui'
+import { UiButton, UiNotice } from '../../components/ui'
 import { t } from '../../i18n'
 import AppModal from '../../components/AppModal.vue'
 import { useApplication } from '../context'
@@ -17,7 +17,8 @@ function dialogError(context: string) {
     :busy="busy"
     :error="dialogError('modal:snapshot')"
     @close="modal = null"
-    ><p class="confirmation-text">
+  >
+    <p class="confirmation-text">
       {{
         t('包含 {p0} 条笔记、{p1} 张卡片。恢复会替换当前数据。操作前会保存当前数据的快照。', {
           p0: pendingSnapshot.notes.length,
@@ -28,21 +29,26 @@ function dialogError(context: string) {
     <p v-if="pendingSnapshot.sources.length" class="confirmation-text">
       {{ t('还包含 {count} 份学习材料及其原文快照。', { count: pendingSnapshot.sources.length }) }}
     </p>
+    <UiNotice tone="warning">
+      {{ t('恢复会替换当前学习库的数据；操作前会先自动创建一份当前数据的安全快照。') }}
+    </UiNotice>
     <div class="form-actions">
-      <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
-        {{ t('取消') }}</UiButton
-      ><UiButton variant="primary" type="button" :disabled="busy" @click="restoreSnapshot">
+      <UiButton variant="secondary" :disabled="busy" @click="modal = null">
+        {{ t('取消') }}
+      </UiButton>
+      <UiButton variant="danger" :disabled="busy" @click="restoreSnapshot">
         {{ t('确认恢复快照') }}
       </UiButton>
-    </div></AppModal
-  >
+    </div>
+  </AppModal>
   <AppModal
-    :error="dialogError('modal:import')"
     v-if="modal === 'import' && pendingBackup"
     :title="t('恢复此备份？')"
     :busy="busy"
+    :error="dialogError('modal:import')"
     @close="modal = null"
-    ><p class="confirmation-text">
+  >
+    <p class="confirmation-text">
       {{
         t('备份包含 {p0} 个卡组、{p1} 张卡片和 {p2} 条复习记录。', {
           p0: pendingBackup.library.decks.length,
@@ -58,15 +64,16 @@ function dialogError(context: string) {
         })
       }}
     </p>
-    <p class="import-warning">
+    <UiNotice tone="warning">
       {{ t('恢复会替换当前所有卡组、卡片和复习进度。建议先导出当前数据作为备份。') }}
-    </p>
+    </UiNotice>
     <div class="form-actions">
-      <UiButton variant="secondary" type="button" :disabled="busy" @click="modal = null">
-        {{ t('取消') }}</UiButton
-      ><UiButton variant="primary" type="button" :disabled="busy" @click="restoreBackup">
+      <UiButton variant="secondary" :disabled="busy" @click="modal = null">
+        {{ t('取消') }}
+      </UiButton>
+      <UiButton variant="danger" :disabled="busy" @click="restoreBackup">
         {{ t('替换并恢复') }}
       </UiButton>
-    </div></AppModal
-  >
+    </div>
+  </AppModal>
 </template>

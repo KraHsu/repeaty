@@ -177,16 +177,10 @@ onUnmounted(() => {
     :description="t('查看本地卡片、材料和学习记录，无需上传或连接服务器。')"
   >
     <template #actions>
-      <UiButton variant="primary" type="submit" :disabled="locked" @click="choose">
+      <UiButton variant="primary" :disabled="locked" @click="choose">
         <FolderOpen :size="19" />{{ t('打开本地工作目录') }}
       </UiButton>
-      <UiButton
-        variant="secondary"
-        type="submit"
-        v-if="picker"
-        :disabled="locked"
-        @click="folderInput?.click()"
-      >
+      <UiButton variant="secondary" v-if="picker" :disabled="locked" @click="folderInput?.click()">
         {{ t('使用文件夹选择') }}
       </UiButton>
     </template>
@@ -211,9 +205,7 @@ onUnmounted(() => {
         ><span class="workspace-progress-pct">{{ progress }}%</span>
       </div>
       <UiProgress :model-value="progress" :max="100" :aria-label="t('正在读取工作目录…')" />
-      <UiButton variant="secondary" type="submit" @click="cancel"
-        ><X :size="17" />{{ t('取消') }}</UiButton
-      >
+      <UiButton variant="secondary" @click="cancel"><X :size="17" />{{ t('取消') }}</UiButton>
     </div>
     <section v-if="candidate" class="workspace-preview" :aria-label="t('工作目录预览')">
       <div class="workspace-preview-heading">
@@ -240,10 +232,10 @@ onUnmounted(() => {
       </dl>
       <p>{{ t('使用桌面已接受的内容；尚未接受的外部编辑不会用于本次试用。') }}</p>
       <div class="workspace-actions">
-        <UiButton variant="primary" type="submit" :disabled="locked" @click="activate()">
+        <UiButton variant="primary" :disabled="locked" @click="activate()">
           {{ t('开始试用') }}
         </UiButton>
-        <UiButton variant="secondary" type="submit" :disabled="locked" @click="cancel">
+        <UiButton variant="secondary" :disabled="locked" @click="cancel">
           {{ t('取消') }}
         </UiButton>
       </div>
@@ -257,7 +249,7 @@ onUnmounted(() => {
       <p>{{ t('可以从侧栏进入卡片和材料。离开前，可在「数据与备份」中导出试用副本。') }}</p>
       <p>{{ t('文件更新、接受外部修改和自动检测请使用桌面版。') }}</p>
       <div class="workspace-actions">
-        <UiButton variant="secondary" type="submit" :disabled="locked" @click="finish()">
+        <UiButton variant="secondary" :disabled="locked" @click="finish()">
           {{ t('返回浏览器学习库') }}
         </UiButton>
       </div>
@@ -267,7 +259,7 @@ onUnmounted(() => {
       <ul class="workspace-guide-list">
         <li>
           <p class="workspace-folder-help">
-            {{ t('先在桌面版中关闭学习库，再选择包含 workspace.json 的整个文件夹。') }}
+            {{ t('先在桌面版中关闭学习库，再选择之前用 Repeaty 创建过的学习库文件夹。') }}
           </p>
         </li>
         <li>
@@ -278,7 +270,7 @@ onUnmounted(() => {
       </ul>
     </section>
     <p v-else class="workspace-folder-help">
-      {{ t('先在桌面版中关闭学习库，再选择包含 workspace.json 的整个文件夹。') }}
+      {{ t('先在桌面版中关闭学习库，再选择之前用 Repeaty 创建过的学习库文件夹。') }}
     </p>
     <AppModal v-if="confirm" :title="t('结束当前试用')" :busy="locked" @close="confirm = undefined">
       <p>
@@ -287,12 +279,11 @@ onUnmounted(() => {
         }}
       </p>
       <div class="workspace-actions">
-        <UiButton variant="secondary" type="submit" :disabled="locked" @click="confirm = undefined">
+        <UiButton variant="secondary" :disabled="locked" @click="confirm = undefined">
           {{ t('继续试用') }}
         </UiButton>
         <UiButton
           variant="primary"
-          type="submit"
           :disabled="locked"
           @click="confirm === 'replace' ? activate(true) : finish(true)"
         >
