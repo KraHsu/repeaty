@@ -215,6 +215,8 @@ describe('untrusted and incomplete workspace documents', () => {
     [header + '---\nQ\nA', 'missing-answer-boundary'],
     [header + faces + '\n<!-- repeaty:answer -->\nX', 'ambiguous-answer-boundary'],
     [header + '---\nQ\n<!-- repeaty:answer -->\r\nA', 'mixed-boundary-line-endings'],
+    [header + '---\nQ\r\n<!-- repeaty:answer -->\nA', 'mixed-boundary-line-endings'],
+    [header + 'tags: ["   "]\n' + faces, 'invalid-tags'],
     [header + '---\nQ\n<!-- repeaty:answer -->\n', 'empty-answer'],
     [header.replace('version: 1', 'version: 9') + faces, 'invalid-repeaty-metadata'],
   ])('keeps invalid input pending (%j)', (raw, reason) => {

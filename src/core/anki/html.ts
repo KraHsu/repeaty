@@ -45,7 +45,17 @@ function textWithMath(text: string): string {
     position = 0
   for (const match of text.matchAll(/\\\(([^]*?)\\\)|\\\[([^]*?)\\\]/g)) {
     result += escape(text.slice(position, match.index))
-    result += match[1] !== undefined ? `$${match[1]}$` : `\n\n$$${match[2]}$$\n\n`
+    if (match[1] !== undefined) {
+      const inner = match[1].trim()
+      const trailingOddBackslash = /(?:^|[^\\])(?:\\\\)*\\$/.test(inner)
+      result +=
+        !inner || inner.includes('\n') || inner.includes('$') || trailingOddBackslash
+          ? `\\(${match[1]}\\)`
+          : `$${inner}$`
+    } else {
+      const block = match[2]!
+      result += block.includes('$$') ? `\n\n\\[${block}\\]\n\n` : `\n\n$$${block}$$\n\n`
+    }
     position = match.index + match[0].length
   }
   return result + escape(text.slice(position))

@@ -189,6 +189,18 @@ describe('stable file snapshots', () => {
     )
     expect(result.map((item) => item.reason)).toEqual(['duplicate-path', 'duplicate-path'])
   })
+  it('accepts uppercase root directories under case-insensitive workspace scanning', () => {
+    const result = classifyWorkspaceChanges([], [{ path: 'Notes/Card.md', raw: raw('a') }], {
+      completeScan: true,
+      caseSensitive: false,
+    })
+    expect(result).toMatchObject([{ path: 'Notes/Card.md', status: 'new' }])
+    const sensitive = classifyWorkspaceChanges([], [{ path: 'Notes/Card.md', raw: raw('a') }], {
+      completeScan: true,
+      caseSensitive: true,
+    })
+    expect(sensitive).toMatchObject([{ status: 'pending', reason: 'invalid-managed-location' }])
+  })
   it.each([
     '/notes/a.md',
     'notes/../outside.md',

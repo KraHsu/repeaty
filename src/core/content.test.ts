@@ -35,6 +35,19 @@ describe('Markdown and math rendering', () => {
     expect(renderMarkdown('```tex\n\\[x\\]\n```')).not.toContain('class="katex-display"')
     expect(renderMarkdown('\\\\(x\\\\)')).not.toContain('class="katex"')
     expect(renderMarkdown('\\[unclosed')).not.toContain('class="katex"')
+    const prose = renderMarkdown('$$a$$ and prose\n\nMiddle paragraph\n\n$$b$$')
+    expect(prose).toContain('and prose')
+    expect(prose).toContain('<p>Middle paragraph</p>')
+    expect(prose.match(/class="katex-display"/g)).toHaveLength(2)
+    const dual = renderMarkdown('$$a$$ text $$b$$')
+    expect(dual).toContain('text')
+    expect(dual).not.toContain('katex-error')
+    expect(dual.match(/class="katex-display"/g)).toHaveLength(2)
+    const dualBrackets = renderMarkdown('\\[a\\] text \\[b\\]')
+    expect(dualBrackets).toContain('text')
+    expect(dualBrackets).not.toContain('katex-error')
+    expect(dualBrackets.match(/class="katex-display"/g)).toHaveLength(2)
+    expect(renderMarkdown('$$')).not.toContain('class="katex"')
     const source = 'First\n\n\\[\nx^2\n\\]\n\nLast'
     expect(renderReadingMarkdown(source)).toContain(
       `data-reading-offset="${source.indexOf('Last')}"`,
