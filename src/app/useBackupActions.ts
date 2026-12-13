@@ -69,8 +69,11 @@ export function useBackupActions({
     // second click during it must not start a parallel export that shares this state.
     const owner = new AbortController()
     const generation = (transferGeneration += 1)
+    const expectedScope = workspace.scope.value
     transferController = owner
     transfer.value = { label: '正在准备备份…', percent: 0 }
+    const isStale = () =>
+      generation !== transferGeneration || workspace.scope.value !== expectedScope
     try {
       if (createExportFile) writable = await createExportFile(filename)
       else if (format === 'file' && filePicker) {
@@ -78,9 +81,19 @@ export function useBackupActions({
           suggestedName: filename,
           types: [{ description: 'Repeaty backup', accept: { 'application/zip': ['.repeaty'] } }],
         })
+        if (isStale()) return
+        if (owner.signal.aborted)
+          throw owner.signal.reason ?? new DOMException('Canceled', 'AbortError')
         writable = await handle.createWritable()
       }
-      if (generation === transferGeneration) transfer.value = { label: '正在导出备份…', percent: 0 }
+      if (isStale()) {
+        await writable?.abort().catch(() => {})
+        writable = undefined
+        return
+      }
+      if (owner.signal.aborted)
+        throw owner.signal.reason ?? new DOMException('Canceled', 'AbortError')
+      transfer.value = { label: '正在导出备份…', percent: 0 }
       const blob =
         format === 'json'
           ? new Blob([await workspace.exportData()], { type: 'application/json' })
@@ -92,6 +105,13 @@ export function useBackupActions({
                   transfer.value.percent = percent
               },
             })
+      if (isStale()) {
+        await writable?.abort().catch(() => {})
+        writable = undefined
+        return
+      }
+      if (owner.signal.aborted)
+        throw owner.signal.reason ?? new DOMException('Canceled', 'AbortError')
       if (blob && writable) await blob.stream().pipeTo(writable)
       else if (blob) {
         const url = URL.createObjectURL(blob),
@@ -101,7 +121,7 @@ export function useBackupActions({
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 60_000)
       }
-      if (generation === transferGeneration) {
+      if (generation === transferGeneration && workspace.scope.value === expectedScope) {
         notice.value = { text: '学习库与媒体已导出', error: false }
       }
     } catch (error) {

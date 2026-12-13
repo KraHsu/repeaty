@@ -1,16 +1,25 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fixture } from '../core/test-fixtures'
+import { compareAnkiImport } from '../core/anki/changes'
+import { ankiNoteId } from '../core/anki/types'
 import { createTransfersCommands } from './library-transfers'
 import type { LibraryContext } from './library-context'
 
 function context() {
   const target = { retiredNotes: async () => [] },
-    commit = vi.fn(async () => {})
+    library = { value: fixture() },
+    commit = vi.fn(async (update?: (current: ReturnType<typeof fixture>) => unknown) => {
+      if (typeof update === 'function') await update(library.value)
+    })
   const value = {
     repository: target,
+    library,
     scope: { value: 'first-library' },
     revision: 7,
     commit,
+    withExclusive: vi.fn(async (task: (tx: { commit: typeof commit }) => Promise<unknown>) =>
+      task({ commit }),
+    ),
     readingUndo: { value: {} },
   }
   return { value, commit, commands: createTransfersCommands(value as unknown as LibraryContext) }
@@ -51,5 +60,57 @@ describe('asynchronous portable restore preflight', () => {
       expect.objectContaining({ retired: [], undoBarrier: true }),
     )
     expect(env.value.readingUndo.value).toBeUndefined()
+  })
+  it('computes Anki import inside the exclusive lock and rejects stale snapshots or switched scopes', async () => {
+    const env = context()
+    const base = env.value.library.value
+    const guid = 'anki-guid-1'
+    const plan = await compareAnkiImport(
+      base,
+      {
+        notes: [
+          {
+            id: ankiNoteId(guid),
+            guid,
+            modelName: 'Basic',
+            deckName: 'Default',
+            input: {
+              deckId: base.decks[0]!.id,
+              type: 'basic',
+              front: 'Question',
+              back: 'Answer',
+              tags: [],
+              frontMedia: [],
+              backMedia: [],
+            },
+          },
+        ],
+        assets: [],
+        skipped: [],
+      },
+      async () => undefined,
+    )
+    const selection = { ids: plan.changes.map((c) => c.incoming.id), confirmCardChanges: true }
+
+    // Mutate library right as the exclusive lock is acquired -> must reject stale preview!
+    env.value.withExclusive.mockImplementationOnce(async (task) => {
+      env.value.library.value = { ...base, decks: [...base.decks] }
+      return task({ commit: env.commit })
+    })
+    await expect(
+      env.commands.importAnki(plan, selection, base.decks[0]!.id, 'first-library'),
+    ).rejects.toThrow()
+    expect(env.commit).not.toHaveBeenCalled()
+
+    // Scope changes right as lock is acquired -> must reject!
+    env.value.library.value = base
+    env.value.withExclusive.mockImplementationOnce(async (task) => {
+      env.value.scope.value = 'second-library'
+      return task({ commit: env.commit })
+    })
+    await expect(
+      env.commands.importAnki(plan, selection, base.decks[0]!.id, 'first-library'),
+    ).rejects.toThrow('登录账户已变更')
+    expect(env.commit).not.toHaveBeenCalled()
   })
 })

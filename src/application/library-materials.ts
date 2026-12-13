@@ -194,6 +194,8 @@ type PlannedSource = {
   importKey: string
   duplicateId?: string
 }
+const PLAN_TTL_MS = 15 * 60_000
+const MAX_COMMITTED_PLANS = 32
 type ImportPlan = {
   public: MaterialImportPlan
   fingerprint: string
@@ -201,6 +203,12 @@ type ImportPlan = {
   importer: MaterialImporterContribution
   expiresAt: number
   release: () => void
+  timer?: ReturnType<typeof setTimeout>
+}
+type CommittedImportPlan = {
+  fingerprint: string
+  importer: MaterialImporterContribution
+  expiresAt: number
 }
 
 /** Library-owned transaction facade. Views and plugins never acquire the repository write port. */
@@ -214,12 +222,36 @@ export function createMaterialCommands(context: LibraryContext) {
       const existing = apis.get(plugin.signal)
       if (existing) return existing
       const plans = new Map<string, ImportPlan>()
+      const committedPlans = new Map<string, CommittedImportPlan>()
+      const pruneCommitted = (now = Date.now()) => {
+        for (const [id, entry] of committedPlans)
+          if (entry.expiresAt < now) committedPlans.delete(id)
+        while (committedPlans.size > MAX_COMMITTED_PLANS) {
+          const oldest = committedPlans.keys().next().value
+          if (oldest === undefined) break
+          committedPlans.delete(oldest)
+        }
+      }
+      const removePlan = (id: string) => {
+        const plan = plans.get(id)
+        if (!plan) return
+        clearTimeout(plan.timer)
+        plans.delete(id)
+        plan.release()
+      }
+      const retireCommitted = (id: string, plan: ImportPlan) => {
+        clearTimeout(plan.timer)
+        plans.delete(id)
+        plan.release()
+        pruneCommitted()
+        committedPlans.set(id, {
+          fingerprint: plan.fingerprint,
+          importer: plan.importer,
+          expiresAt: plan.expiresAt,
+        })
+      }
       const checkPlanCapacity = () => {
-        for (const [id, plan] of plans)
-          if (plan.expiresAt < Date.now()) {
-            plan.release()
-            plans.delete(id)
-          }
+        for (const [id, plan] of plans) if (plan.expiresAt < Date.now()) removePlan(id)
         if (plans.size >= 4) throw new Error('待确认的导入过多，请先确认或取消。')
       }
       let target: LibraryContext['repository'] | undefined
@@ -316,8 +348,8 @@ export function createMaterialCommands(context: LibraryContext) {
         return { ...data, excerpt: { ...excerpt, locator } }
       }
       const clear = () => {
-        for (const plan of plans.values()) plan.release()
-        plans.clear()
+        for (const id of [...plans.keys()]) removePlan(id)
+        committedPlans.clear()
       }
       plugin.signal.addEventListener('abort', clear, { once: true })
       const api: MaterialHostApi = {
@@ -731,14 +763,19 @@ export function createMaterialCommands(context: LibraryContext) {
                 task.signal.throwIfAborted()
                 // Other preparations may have finished while this parser or digest was pending.
                 checkPlanCapacity()
-                plans.set(id, {
+                const expiresAt = Date.now() + PLAN_TTL_MS
+                const plan: ImportPlan = {
                   public: visible,
                   fingerprint,
                   sources: prepared,
                   importer,
-                  expiresAt: Date.now() + 15 * 60_000,
+                  expiresAt,
                   release: context.holdPendingPlan(),
-                })
+                }
+                plan.timer = setTimeout(() => {
+                  if (plans.get(id) === plan) removePlan(id)
+                }, PLAN_TTL_MS)
+                plans.set(id, plan)
                 return structuredClone(visible)
               },
             )
@@ -747,21 +784,38 @@ export function createMaterialCommands(context: LibraryContext) {
           }
         },
         discardImport(id) {
-          plans.get(id)?.release()
-          plans.delete(id)
+          removePlan(id)
+          committedPlans.delete(id)
         },
         async commitImport(request) {
           request = importCommitSchema.parse(request)
           assertCurrent()
           const plan = plans.get(request.planId)
-          if (!plan || plan.expiresAt < Date.now())
+          if (plan && plan.expiresAt < Date.now()) {
+            removePlan(request.planId)
             throw new Error('导入预览已过期，请重新选择文件。')
+          }
+          if (!plan) {
+            pruneCommitted()
+            const settled = committedPlans.get(request.planId)
+            if (!settled || settled.expiresAt < Date.now()) {
+              committedPlans.delete(request.planId)
+              throw new Error('导入预览已过期，请重新选择文件。')
+            }
+            if (importerFor(settled.importer.id) !== settled.importer)
+              throw new Error('材料导入器已变化，请重新预览。')
+            const id = await receiptId(request.operationId)
+            const completed = prior(id, settled.fingerprint, 'import')
+            if (completed)
+              return { sourceIds: [...completed.result.sourceIds], revision: context.revision }
+            throw new Error('导入预览已过期，请重新选择文件。')
+          }
           if (importerFor(plan.importer.id) !== plan.importer)
             throw new Error('材料导入器已变化，请重新预览。')
           const id = await receiptId(request.operationId)
           const completed = prior(id, plan.fingerprint, 'import')
           if (completed) {
-            plan.release()
+            retireCommitted(request.planId, plan)
             return { sourceIds: [...completed.result.sourceIds], revision: context.revision }
           }
           revision(request.expectedRevision)
@@ -795,7 +849,7 @@ export function createMaterialCommands(context: LibraryContext) {
               undoLabel: additions.length ? '导入材料' : false,
             },
           )
-          plan.release()
+          retireCommitted(request.planId, plan)
           assertCurrent()
           return { sourceIds, revision: context.revision }
         },

@@ -134,16 +134,30 @@ export function createCollectionsCommands(context: LibraryContext) {
       }))
     },
     async addSample() {
+      const target = context.repository,
+        expectedScope = context.scope.value
+      if (!context.ready.value || !expectedScope)
+        throw new LocalizedError(msg('本地数据库尚未准备好。'))
       const { createStarterDeck } = await import('../core/sample')
+      if (
+        !context.ready.value ||
+        context.repository !== target ||
+        context.scope.value !== expectedScope
+      )
+        throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
       const { library: sample, assets } = createStarterDeck()
       return context.commit(
-        (current) => ({
-          ...current,
-          decks: [...current.decks, ...sample.decks],
-          notes: [...current.notes, ...sample.notes],
-          cards: [...current.cards, ...sample.cards],
-          media: [...current.media, ...sample.media],
-        }),
+        (current) => {
+          if (context.repository !== target || context.scope.value !== expectedScope)
+            throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
+          return {
+            ...current,
+            decks: [...current.decks, ...sample.decks],
+            notes: [...current.notes, ...sample.notes],
+            cards: [...current.cards, ...sample.cards],
+            media: [...current.media, ...sample.media],
+          }
+        },
         { assets },
       )
     },

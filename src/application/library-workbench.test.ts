@@ -5,6 +5,8 @@ import { createRepository } from '../core/storage'
 import { fixture } from '../core/test-fixtures'
 import { addSource, prepareSource } from '../core/sources'
 import { createLibraryService } from './library'
+import { createWorkbenchCommands } from './library-workbench'
+import type { LibraryContext } from './library-context'
 import type { SourceDraft } from '../core/source-workbench'
 
 const cleanups: (() => Promise<void>)[] = []
@@ -111,4 +113,31 @@ it('rejects a delayed property read after the active library scope changed', asy
   finish('author: old')
   await expect(task).rejects.toThrow('材料已变化')
   expect(state.library.value.sources[0]!.properties).toBeUndefined()
+})
+it('rechecks scope inside commit for upsertSourceAnnotation', async () => {
+  const { state, source, repo } = await setup()
+  const scope = state.scope.value
+  const commit = vi.fn(async (update: (library: typeof state.library.value) => unknown) => {
+    // Simulate workspace scope changing while waiting to enter commit callback.
+    state.scope.value = 'local:switched'
+    update(state.library.value)
+  })
+  const commands = createWorkbenchCommands({
+    ...state,
+    repository: repo,
+    getSource: async () => '原文🙂\n可定位的批注',
+    commit,
+  } as unknown as LibraryContext)
+  await expect(
+    commands.upsertSourceAnnotation({
+      sourceId: source.id,
+      mediaId: source.mediaId,
+      scope,
+      start: 0,
+      end: 4,
+      quote: '原文🙂',
+      body: '不应写入新库',
+    }),
+  ).rejects.toThrow('材料已变化')
+  expect(commit).toHaveBeenCalledOnce()
 })

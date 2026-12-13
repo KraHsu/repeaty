@@ -27,6 +27,8 @@ export interface CollectionParser {
     signal: AbortSignal,
   ): Promise<readonly MaterialImportCandidate[]>
 }
+const PLAN_TTL_MS = 15 * 60_000
+const MAX_COMMITTED_PLANS = 32
 type Plan = {
   visible: CollectionImportPlan
   staged: PreparedCollectionSource[]
@@ -34,6 +36,12 @@ type Plan = {
   expires: number
   fingerprint: string
   release: () => void
+  timer?: ReturnType<typeof setTimeout>
+}
+type CommittedPlan = {
+  fingerprint: string
+  keys: readonly string[]
+  expires: number
 }
 const mutation = z.object({
   expectedRevision: z.number().int().nonnegative(),
@@ -46,6 +54,33 @@ export function createCollectionCommands(context: LibraryContext) {
       const scope = context.scope.value,
         repository = context.repository
       const plans = new Map<string, Plan>()
+      const committed = new Map<string, CommittedPlan>()
+      function pruneCommitted(now = Date.now()) {
+        for (const [id, entry] of committed) if (entry.expires < now) committed.delete(id)
+        while (committed.size > MAX_COMMITTED_PLANS) {
+          const oldest = committed.keys().next().value
+          if (oldest === undefined) break
+          committed.delete(oldest)
+        }
+      }
+      function removePlan(id: string) {
+        const plan = plans.get(id)
+        if (!plan) return
+        clearTimeout(plan.timer)
+        plans.delete(id)
+        plan.release()
+      }
+      function retireCommitted(id: string, plan: Plan) {
+        clearTimeout(plan.timer)
+        plans.delete(id)
+        plan.release()
+        pruneCommitted()
+        committed.set(id, {
+          fingerprint: plan.fingerprint,
+          keys: plan.staged.map((s) => s.key),
+          expires: plan.expires,
+        })
+      }
       function check(expected?: number) {
         if (
           !context.ready.value ||
@@ -81,8 +116,8 @@ export function createCollectionCommands(context: LibraryContext) {
           return { revision: context.revision, workspaceScope: scope }
         },
         discardCollection(id) {
-          plans.get(id)?.release()
-          plans.delete(id)
+          removePlan(id)
+          committed.delete(id)
         },
         async prepareCollection(request, signal) {
           request = {
@@ -262,20 +297,21 @@ export function createCollectionCommands(context: LibraryContext) {
             )
             check(startRevision)
             controller.throwIfAborted()
-            for (const [id, plan] of plans)
-              if (plan.expires < Date.now()) {
-                plan.release()
-                plans.delete(id)
-              }
+            for (const [id, plan] of plans) if (plan.expires < Date.now()) removePlan(id)
             if (plans.size >= 4) throw new Error('请先确认或取消其他收集预览。')
-            plans.set(visible.id, {
+            const expires = Date.now() + PLAN_TTL_MS
+            const plan: Plan = {
               visible,
               staged,
               checks,
-              expires: Date.now() + 15 * 60_000,
+              expires,
               fingerprint,
               release: context.holdPendingPlan(),
-            })
+            }
+            plan.timer = setTimeout(() => {
+              if (plans.get(visible.id) === plan) removePlan(visible.id)
+            }, PLAN_TTL_MS)
+            plans.set(visible.id, plan)
             return structuredClone(visible)
           } finally {
             releasePrepare()
@@ -287,7 +323,29 @@ export function createCollectionCommands(context: LibraryContext) {
             .parse(input)
           check()
           const plan = plans.get(request.planId)
-          if (!plan || plan.expires < Date.now()) throw new Error('收集预览已过期，请重新选择。')
+          if (plan && plan.expires < Date.now()) {
+            removePlan(request.planId)
+            throw new Error('收集预览已过期，请重新选择。')
+          }
+          if (!plan) {
+            pruneCommitted()
+            const settled = committed.get(request.planId)
+            if (!settled || settled.expires < Date.now()) {
+              committed.delete(request.planId)
+              throw new Error('收集预览已过期，请重新选择。')
+            }
+            const selected = new Set(request.selection ?? settled.keys)
+            if (!selected.size || [...selected].some((k) => !settled.keys.includes(k)))
+              throw new Error('请选择有效的收集项目。')
+            const fingerprint = await digest(
+                canonical({ plan: settled.fingerprint, selected: [...selected].sort() }),
+              ),
+              id = await digest(`collection:${request.operationId}`)
+            check()
+            const prior = receipt(context.library.value, id, fingerprint)
+            if (prior) return { sourceIds: prior.result.sourceIds, revision: context.revision }
+            throw new Error('收集预览已过期，请重新选择。')
+          }
           const selected = new Set(request.selection ?? plan.staged.map((s) => s.key))
           if (!selected.size || [...selected].some((k) => !plan.staged.some((s) => s.key === k)))
             throw new Error('请选择有效的收集项目。')
@@ -298,7 +356,7 @@ export function createCollectionCommands(context: LibraryContext) {
           check()
           const prior = receipt(context.library.value, id, fingerprint)
           if (prior) {
-            plan.release()
+            retireCommitted(request.planId, plan)
             return { sourceIds: prior.result.sourceIds, revision: context.revision }
           }
           check(request.expectedRevision)
@@ -368,7 +426,7 @@ export function createCollectionCommands(context: LibraryContext) {
             },
             { assets: [...uploads.values()], reason: '收集材料前', undoLabel: '收集材料' },
           )
-          plan.release()
+          retireCommitted(request.planId, plan)
           check()
           return { sourceIds, revision: context.revision }
         },

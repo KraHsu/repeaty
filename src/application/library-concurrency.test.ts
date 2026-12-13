@@ -236,4 +236,140 @@ describe('library FIFO exclusive write queue (R4)', () => {
     await closing
     expect(state.busy.value).toBe(false)
   })
+
+  it('keeps busy=true and savingDone pending across queued handoff so reads/backups/replaceRepository cannot interleave', async () => {
+    const base = fixture()
+    const prepared = prepareSource({
+      title: 'Handoff Test',
+      url: '',
+      format: 'plain',
+      content: 'Paragraph one.',
+    })
+    const { state, service, repo, blobs, saveHooks } = await createService(
+      addSource(base, prepared.source, prepared.asset),
+    )
+    blobs.set(prepared.asset.meta.id, prepared.asset.blob)
+
+    const firstStarted = deferred()
+    const firstGate = deferred()
+    const secondStarted = deferred()
+    const secondGate = deferred()
+    saveHooks.push(async () => {
+      firstStarted.resolve()
+      await firstGate.promise
+    })
+    saveHooks.push(async () => {
+      secondStarted.resolve()
+      await secondGate.promise
+    })
+
+    const p1 = service.commands.saveSourceReading(
+      {
+        sourceId: prepared.source.id,
+        mediaId: prepared.source.mediaId,
+        scope: state.scope.value,
+        position: { offset: 1, fraction: 0, view: 'source' },
+      },
+      new Date('2026-12-11T10:00:00.000Z'),
+    )
+    const p2 = service.commands.saveSourceReading(
+      {
+        sourceId: prepared.source.id,
+        mediaId: prepared.source.mediaId,
+        scope: state.scope.value,
+        position: { offset: 2, fraction: 0, view: 'source' },
+      },
+      new Date('2026-12-11T10:01:00.000Z'),
+    )
+    await firstStarted.promise
+
+    const events: string[] = []
+    const getSourceTask = service.commands.getSource(prepared.source.id).then((text) => {
+      events.push('getSource')
+      return text
+    })
+    const backupSpy = vi.spyOn(repo, 'backupNow')
+
+    // Track whether busy ever dips to false during handoff from p1 to p2.
+    let busyDipped = false
+    const onP1Done = p1.then(() => {
+      events.push('p1')
+      if (!state.busy.value) busyDipped = true
+      expect(() => service.commands.localLearningSnapshot(state.scope.value)).toThrow()
+      void service.commands.backupNow()
+    })
+
+    firstGate.resolve()
+    await onP1Done
+    await secondStarted.promise
+    expect(busyDipped).toBe(false)
+    expect(state.busy.value).toBe(true)
+    expect(backupSpy).not.toHaveBeenCalled()
+    expect(events).toEqual(['p1'])
+
+    const replacement = createFakeRepo(fixture(), 'local:other').repo
+    await expect(
+      service.commands.replaceRepository(replacement as unknown as LibraryRepository),
+    ).rejects.toThrow('正在保存')
+
+    secondGate.resolve()
+    await p2
+    await getSourceTask
+    expect(events).toEqual(['p1', 'getSource'])
+    expect(state.busy.value).toBe(false)
+  })
+
+  it('waits for in-flight initializeWorkspace in load() before close() releases the repository', async () => {
+    const loadStarted = deferred()
+    const loadGate = deferred<{ revision: number; library: Library }>()
+    const events: string[] = []
+    const { repo } = createFakeRepo(fixture())
+    repo.load = async () => {
+      events.push('load:start')
+      loadStarted.resolve()
+      const result = await loadGate.promise
+      events.push('load:end')
+      return result
+    }
+    repo.close = async () => {
+      events.push('repo:close')
+    }
+    const state: LibraryState = {
+      library: cell(emptyLibrary()),
+      scope: cell(''),
+      ready: cell(false),
+      busy: cell(false),
+      loadError: cell(''),
+      backupError: cell(''),
+      backups: cell([]),
+      readingUndo: cell(undefined),
+      operations: cell([]),
+      redoOperations: cell([]),
+    }
+    const service = createLibraryService(state, {
+      createWorkspaceRepository: async () => repo as unknown as LibraryRepository,
+      desktopEdition: false,
+      canReviewCard: () => true,
+    })
+
+    const initializing = service.commands.init()
+    await loadStarted.promise
+    const closing = service.commands.close()
+    await Promise.resolve()
+    expect(events).toEqual(['load:start'])
+
+    loadGate.resolve({ revision: 1, library: fixture() })
+    await Promise.all([initializing, closing])
+    expect(events).toEqual(['load:start', 'load:end', 'repo:close'])
+    expect(state.ready.value).toBe(false)
+  })
+
+  it('rejects addSample if workspace scope changes before committing', async () => {
+    const { state, service } = await createService(fixture())
+    const decksBefore = state.library.value.decks.length
+    const pending = service.commands.addSample()
+    state.scope.value = 'local:switched'
+    await expect(pending).rejects.toThrow('学习库内容已变化')
+    expect(state.library.value.decks).toHaveLength(decksBefore)
+  })
 })

@@ -79,16 +79,29 @@ export function useApplicationLifecycle(
     own(bindings.listenPreferences())
     if (beforeLeave) {
       if (bindings.connectWorkspaceLeaveGuard) own(bindings.connectWorkspaceLeaveGuard(beforeLeave))
-      void bindings.connectWindowCloseGuard?.(async () => alive && (await beforeLeave())).then(own)
+      void bindings
+        .connectWindowCloseGuard?.(async () => alive && (await beforeLeave()))
+        .then(own)
+        .catch(() => {})
     }
-    void bindings.connectLearningReader(workspace).then(own)
-    void bindings.connectWorkspaceMonitor(workspace).then(own)
-    void bindings.connectAutomaticBackups?.(workspace).then(own)
+    void bindings
+      .connectLearningReader(workspace)
+      .then(own)
+      .catch(() => {})
+    void bindings
+      .connectWorkspaceMonitor(workspace)
+      .then(own)
+      .catch(() => {})
+    void bindings
+      .connectAutomaticBackups?.(workspace)
+      .then(own)
+      .catch(() => {})
     void (plugins?.initializePlugins() ?? Promise.resolve())
       .catch(() => {})
       .then(() => {
         if (alive && shared.owner === owner) return workspace.init()
       })
+      .catch(() => {})
     backupTimer.resume()
     clockTimer.resume()
   }
@@ -100,7 +113,6 @@ export function useApplicationLifecycle(
   onUnmounted(() => {
     alive = false
     for (const stop of stops.splice(0)) stop()
-    void plugins?.dispose()
     if (shared.owner !== owner) {
       void beforeClose?.().catch(() => {})
       return

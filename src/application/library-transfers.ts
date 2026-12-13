@@ -111,12 +111,30 @@ export function createTransfersCommands(context: LibraryContext) {
     ) {
       if (!expectedScope || expectedScope !== context.scope.value)
         return Promise.reject(new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')))
-      const next = applyAnkiImportPlan(context.library.value, plan, selection, deckId)
-      return context.commit(() => next.library, {
-        assets: next.assets,
-        reason: '导入笔记前',
-        undoLabel: '批量导入',
-      })
+      return context.withExclusive(
+        async ({ commit }) => {
+          if (expectedScope !== context.scope.value)
+            throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+          const before = context.library.value
+          const next = applyAnkiImportPlan(before, plan, selection, deckId)
+          return commit(
+            (current) => {
+              if (expectedScope !== context.scope.value)
+                throw new LocalizedError(msg('登录账户已变更，请刷新页面后重试。'))
+              if (current !== before) throw staleAnkiPreview()
+              return next.library
+            },
+            {
+              assets: next.assets,
+              reason: '导入笔记前',
+              undoLabel: '批量导入',
+            },
+          )
+        },
+        {
+          staleError: () => new LocalizedError(msg('登录账户已变更，请刷新页面后重试。')),
+        },
+      )
     },
     async restore(data: BackupData) {
       if (data.retired?.length && !('retiredNotes' in context.repository))

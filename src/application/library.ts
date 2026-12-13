@@ -154,7 +154,18 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
         return
       }
       repository = candidate
-      const saved = await initializeWorkspace(candidate)
+      const previousDone = savingDone
+      let finishInit!: () => void
+      const initDone = new Promise<void>((resolve) => {
+        finishInit = resolve
+      })
+      savingDone = previousDone.then(() => initDone)
+      let saved: Awaited<ReturnType<typeof initializeWorkspace>>
+      try {
+        saved = await initializeWorkspace(candidate)
+      } finally {
+        finishInit()
+      }
       if (!owns()) return
       library.value = saved.library
       scope.value = repository.scope()
@@ -335,48 +346,25 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     writeQueueDepth++
     let acquiredBusy = false
     let finishSave: (() => void) | undefined
-    const acquireActive = () => {
-      if (exclusiveOwner !== owner) {
-        exclusiveOwner = owner
-        exclusiveActive = 0
-      }
-      if (!acquiredBusy) {
-        acquiredBusy = true
-        exclusiveActive++
-        busy.value = true
-      }
-      if (!finishSave) {
-        const previousDone = savingDone
-        let done!: () => void
-        const currentDone = new Promise<void>((resolve) => {
-          done = resolve
-        })
-        savingDone = previousDone.then(() => currentDone)
-        finishSave = done
-      }
+    if (exclusiveOwner !== owner) {
+      exclusiveOwner = owner
+      exclusiveActive = 0
     }
-    if (!queue) {
-      if (exclusiveOwner !== owner) {
-        exclusiveOwner = owner
-        exclusiveActive = 0
-      }
-      acquiredBusy = true
-      exclusiveActive++
-      busy.value = true
-      if (!wait) {
-        let done!: () => void
-        savingDone = new Promise<void>((resolve) => {
-          done = resolve
-        })
-        finishSave = done
-      }
-    }
+    acquiredBusy = true
+    exclusiveActive++
+    busy.value = true
+    const previousDone = savingDone
+    let done!: () => void
+    const currentDone = new Promise<void>((resolve) => {
+      done = resolve
+    })
+    savingDone = previousDone.then(() => currentDone)
+    finishSave = done
     return (async () => {
       try {
         if (wait) await previous
         if (!owns() || !ready.value)
           throw options.staleError?.() ?? new LocalizedError(msg('学习库内容已变化，请重新载入。'))
-        acquireActive()
         return await task(exclusiveTx)
       } finally {
         writeQueueDepth = Math.max(0, writeQueueDepth - 1)

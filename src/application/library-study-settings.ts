@@ -183,6 +183,16 @@ export function createStudySettingsCommands(context: LibraryContext) {
         owner.assertCurrent()
         current(owner.scope)
       }
+      function isCurrent() {
+        if (owner.signal.aborted || !ready.value || !owner.scope || scope.value !== owner.scope)
+          return false
+        try {
+          owner.assertCurrent()
+          return true
+        } catch {
+          return false
+        }
+      }
       function effectiveSignal(signal?: AbortSignal) {
         return signal ? AbortSignal.any([owner.signal, signal]) : owner.signal
       }
@@ -414,12 +424,19 @@ export function createStudySettingsCommands(context: LibraryContext) {
         },
         subscribe(listener) {
           guard()
-          return environment.subscribe(() => {
-            if (!owner.signal.aborted && scope.value === owner.scope) {
-              guard()
-              listener()
-            }
+          let active = true
+          const stop = environment.subscribe(() => {
+            if (!active || !ready.value || !isCurrent()) return
+            listener()
           })
+          const unsubscribe = () => {
+            if (!active) return
+            active = false
+            owner.signal.removeEventListener('abort', unsubscribe)
+            stop()
+          }
+          owner.signal.addEventListener('abort', unsubscribe, { once: true })
+          return unsubscribe
         },
       }
       return api

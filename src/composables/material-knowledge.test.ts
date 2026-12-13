@@ -114,3 +114,41 @@ it('rejects cancellation and late reads without publishing partial or changed-ve
   await stale
   env.client.dispose()
 })
+
+it('aborts an in-flight multi-batch prepare on rebuild so tail batches cannot corrupt a fresh worker', async () => {
+  const env = host()
+  const extra = Array.from({ length: 5 }, (_, i) => ({
+    ...env.sources[0]!,
+    id: `s-${i}`,
+    mediaId: `m-${i}`,
+    title: `Doc ${i}`,
+  }))
+  env.replace(extra)
+  let releaseSecondBatch!: () => void
+  const secondBatchStarted = new Promise<void>((resolve) => {
+    let calls = 0
+    env.read.mockImplementation(async (id) => {
+      calls++
+      if (calls === 5) {
+        resolve()
+        await new Promise<void>((done) => {
+          releaseSecondBatch = done
+        })
+      }
+      return `body for ${id}`
+    })
+  })
+  const firstSearch = env.client.search('body')
+  const abortedFirst = expect(firstSearch).rejects.toMatchObject({ name: 'AbortError' })
+  await secondBatchStarted
+  // Trigger rebuild while batch 2 is awaiting read
+  env.client.rebuild()
+  releaseSecondBatch()
+  await abortedFirst
+
+  // A subsequent search must index ALL 5 documents into the fresh worker
+  env.read.mockImplementation(async (id) => `fresh body for ${id}`)
+  const fresh = await env.client.search('fresh')
+  expect(fresh.hits).toHaveLength(5)
+  env.client.dispose()
+})
