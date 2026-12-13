@@ -2643,3 +2643,35 @@
     display: none;
   }
 }
+
+/* Whole-page enter fade (220ms ease-out). Main navigation mounts a new page per
+   tab, so only page switches replay it; plugin pages get the same entrance from
+   their host and nested AppPage containers never fade twice. Reduced motion,
+   from the system or the app setting, removes it. */
+@layer components {
+  @keyframes app-page-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .app-page[data-page-enter],
+  .plugin-page-host {
+    animation: app-page-enter var(--motion-page, 220ms) ease-out;
+  }
+  :is(.app-page, .plugin-page-host) .app-page[data-page-enter] {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app-page[data-page-enter],
+    .plugin-page-host {
+      animation: none;
+    }
+  }
+  :root[data-reduce-motion]:not([data-reduce-motion='false'])
+    :is(.app-page[data-page-enter], .plugin-page-host) {
+    animation: none;
+  }
+}
