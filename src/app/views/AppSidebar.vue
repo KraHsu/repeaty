@@ -66,9 +66,10 @@ function manageLibraries() {
 const navigation = ref<HTMLElement>()
 const selection = ref<HTMLElement>()
 let observer: ResizeObserver | undefined
+let rootObserver: MutationObserver | undefined
 let narrowMedia: MediaQueryList | undefined
 let resizeFrame: number | undefined
-const observedLinks = new Set<HTMLElement>()
+const observedElements = new Set<HTMLElement>()
 
 function positionSelection() {
   const nav = navigation.value
@@ -94,17 +95,19 @@ function positionSelection() {
 }
 
 function updateSelection() {
-  const links = new Set(navigation.value?.querySelectorAll<HTMLElement>('.nav-link'))
-  for (const link of observedLinks) {
-    if (!links.has(link)) {
-      observer?.unobserve(link)
-      observedLinks.delete(link)
+  const tracked = new Set(
+    navigation.value?.querySelectorAll<HTMLElement>('.nav-link, .sidebar-group-heading'),
+  )
+  for (const element of observedElements) {
+    if (!tracked.has(element)) {
+      observer?.unobserve(element)
+      observedElements.delete(element)
     }
   }
-  for (const link of links) {
-    if (!observedLinks.has(link)) {
-      observer?.observe(link)
-      observedLinks.add(link)
+  for (const element of tracked) {
+    if (!observedElements.has(element)) {
+      observer?.observe(element)
+      observedElements.add(element)
     }
   }
   positionSelection()
@@ -132,6 +135,13 @@ onMounted(() => {
   window.addEventListener('resize', positionAfterResize)
   narrowMedia = window.matchMedia?.('(max-width: 720px)')
   narrowMedia?.addEventListener?.('change', positionAfterResize)
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    rootObserver = new MutationObserver(positionAfterResize)
+    rootObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    })
+  }
 })
 
 watch(() => [props.collapsed, props.canToggle] as const, positionAfterResize, { flush: 'post' })
@@ -142,9 +152,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', positionAfterResize)
   narrowMedia?.removeEventListener?.('change', positionAfterResize)
   narrowMedia = undefined
+  rootObserver?.disconnect()
+  rootObserver = undefined
   if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
   observer?.disconnect()
-  observedLinks.clear()
+  observedElements.clear()
 })
 </script>
 
