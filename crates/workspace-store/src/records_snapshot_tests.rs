@@ -167,3 +167,250 @@ fn portable_replacement_can_rekey_unversioned_reference_snapshots_atomically() {
         assert_eq!(saved["library"]["sources"][0], current);
     }
 }
+
+#[test]
+fn plugin_note_with_empty_variant_locators_is_accepted_without_excerpt() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut library = Library::create(directory.path()).unwrap();
+    let deck = json!({
+        "id": "deck-1",
+        "name": "Deck",
+        "description": "",
+        "color": "sage",
+        "createdAt": DATE,
+        "newLimit": 20,
+        "reviewLimit": 200,
+        "burySiblings": true,
+        "leechThreshold": 8,
+        "desiredRetention": 0.9
+    });
+    let note = json!({
+        "id": "note-plugin",
+        "deckId": "deck-1",
+        "type": "plugin",
+        "format": "plain",
+        "front": "Question",
+        "back": "Answer",
+        "tags": [],
+        "frontMedia": [],
+        "backMedia": [],
+        "plugin": {
+            "id": "demo-plugin",
+            "version": 1,
+            "data": {},
+            "variants": ["a"],
+            "variantLocators": {}
+        },
+        "createdAt": DATE,
+        "updatedAt": DATE
+    });
+    library
+        .db
+        .commit(commit(
+            0,
+            vec![patch("decks", deck, 0), patch("notes", note.clone(), 0)],
+        ))
+        .unwrap();
+    assert_eq!(library.db.load().unwrap()["library"]["notes"][0], note);
+}
+
+#[test]
+fn database_sets_full_sync_upgrades_history_index_and_enforces_incremental_positions() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = Library::create(directory.path()).unwrap();
+
+    // PRAGMA synchronous = FULL (2).
+    let sync_mode: i64 = library
+        .db
+        .connection
+        .pragma_query_value(None, "synchronous", |r| r.get(0))
+        .unwrap();
+    assert_eq!(sync_mode, 2);
+
+    // history_store index is (store, revision) and upgrades legacy (store, id).
+    let index_sql: String = library
+        .db
+        .connection
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='history_store'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(index_sql.contains("(store,revision)"));
+
+    library
+        .db
+        .connection
+        .execute_batch("DROP INDEX history_store; CREATE INDEX history_store ON history(store,id);")
+        .unwrap();
+    drop(library);
+    let mut library = Library::open(directory.path()).unwrap();
+    let upgraded_sql: String = library
+        .db
+        .connection
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='history_store'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(upgraded_sql.contains("(store,revision)"));
+
+    // Hot JSON foreign-key indexes exist.
+    for index in [
+        "reviews_practice",
+        "practices_review",
+        "sources_origin",
+        "sources_parent",
+        "sources_folder",
+        "notes_excerpt_source",
+        "material_folders_parent",
+        "material_receipts_op",
+        "automation_receipts_req",
+        "sources_media",
+    ] {
+        let exists: bool = library
+            .db
+            .connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
+                [index],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(exists, "missing index {index}");
+    }
+
+    // Incremental position contiguity: insert, swap, update in-place, delete+compact, reject gaps/dups.
+    let deck = |id: &str| {
+        json!({
+            "id": id,
+            "name": id,
+            "description": "",
+            "color": "sage",
+            "createdAt": DATE,
+            "newLimit": 20,
+            "reviewLimit": 200,
+            "burySiblings": true,
+            "leechThreshold": 8,
+            "desiredRetention": 0.9
+        })
+    };
+    // Reject gap on insert (position 1 into empty store).
+    assert!(
+        library
+            .db
+            .commit(commit(0, vec![patch("decks", deck("d0"), 1)]))
+            .is_err()
+    );
+    // Reject negative position.
+    assert!(
+        library
+            .db
+            .commit(commit(0, vec![patch("decks", deck("d0"), -1)]))
+            .is_err()
+    );
+    // Reject position >= store_limit("decks") (1000).
+    assert!(
+        library
+            .db
+            .commit(commit(0, vec![patch("decks", deck("d0"), 1000)]))
+            .is_err()
+    );
+    // Insert 3 decks at 0, 1, 2.
+    library
+        .db
+        .commit(commit(
+            0,
+            vec![
+                patch("decks", deck("d0"), 0),
+                patch("decks", deck("d1"), 1),
+                patch("decks", deck("d2"), 2),
+            ],
+        ))
+        .unwrap();
+    // Reject overwriting an occupied position without moving its occupant.
+    assert!(
+        library
+            .db
+            .commit(commit(1, vec![patch("decks", deck("d3"), 1)]))
+            .is_err()
+    );
+    // Reject deleting position 0 without compacting remaining positions.
+    assert!(
+        library
+            .db
+            .commit(commit(
+                1,
+                vec![Patch {
+                    store: "decks".into(),
+                    id: "d0".into(),
+                    position: None,
+                    value: None,
+                    position_only: false,
+                }]
+            ))
+            .is_err()
+    );
+    // Swap d0 (0) and d2 (2) via position_only.
+    library
+        .db
+        .commit(commit(
+            1,
+            vec![
+                Patch {
+                    store: "decks".into(),
+                    id: "d0".into(),
+                    position: Some(2),
+                    value: None,
+                    position_only: true,
+                },
+                Patch {
+                    store: "decks".into(),
+                    id: "d2".into(),
+                    position: Some(0),
+                    value: None,
+                    position_only: true,
+                },
+            ],
+        ))
+        .unwrap();
+    // In-place update keeping same position.
+    let mut updated = deck("d1");
+    updated["name"] = json!("Renamed");
+    library
+        .db
+        .commit(commit(2, vec![patch("decks", updated, 1)]))
+        .unwrap();
+    // Delete d1 (pos 1) and shift d0 (pos 2 -> 1).
+    library
+        .db
+        .commit(commit(
+            3,
+            vec![
+                Patch {
+                    store: "decks".into(),
+                    id: "d1".into(),
+                    position: None,
+                    value: None,
+                    position_only: false,
+                },
+                Patch {
+                    store: "decks".into(),
+                    id: "d0".into(),
+                    position: Some(1),
+                    value: None,
+                    position_only: true,
+                },
+            ],
+        ))
+        .unwrap();
+    let loaded = library.db.load().unwrap();
+    assert_eq!(loaded["library"]["decks"][0]["id"], "d2");
+    assert_eq!(loaded["library"]["decks"][1]["id"], "d0");
+
+    // Verify aligned media store_limit allows positions beyond 500_000 (up to 1_599_999).
+    assert_eq!(super::store_limit("media"), 1_600_000);
+    assert_eq!(super::store_limit("decks"), 1_000);
+}
