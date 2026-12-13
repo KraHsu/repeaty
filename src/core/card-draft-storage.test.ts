@@ -181,6 +181,32 @@ it('retains deck identifiers up to the existing note limit', async () => {
   const draft = { ...proposal.drafts[0]!, deckId: 'd'.repeat(150) }
   await repo.addCardDrafts([draft])
   expect((await repo.readCardDrafts())[0]!.deckId).toBe(draft.deckId)
+  // Non-image/audio attachment MIME types must be rejected by cardDraftSchema.
+  for (const mime of [
+    'application/pdf',
+    'application/json',
+    'application/octet-stream',
+    'text/html',
+  ]) {
+    const blob = new Blob(['data'], { type: mime })
+    const result = cardDraftSchema.safeParse({
+      ...draft,
+      input: { ...draft.input, frontMedia: ['bad-media'] },
+      uploads: [
+        {
+          meta: {
+            id: 'bad-media',
+            name: 'file.bin',
+            type: mime,
+            size: blob.size,
+            createdAt: draft.receivedAt,
+          },
+          blob,
+        },
+      ],
+    })
+    expect(result.success).toBe(false)
+  }
   await repo.close()
 })
 

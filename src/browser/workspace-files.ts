@@ -17,7 +17,8 @@ export type WorkspaceSelection =
   { kind: 'directory'; handle: ReadDirectoryHandle } | { kind: 'files'; files: File[] }
 
 export const MAX_DATABASE_BYTES = 256 * 1024 * 1024
-const MAX_FILES = 100_000
+export const MAX_FILES = 100_000
+export const MAX_SCANNED_ENTRIES = 500_000
 const databasePath = '.repeaty/state.sqlite3'
 const requiredPaths = ['workspace.json', databasePath]
 const journals = [databasePath + '-wal', databasePath + '-journal']
@@ -59,11 +60,11 @@ export async function collectWorkspaceFiles(selection: WorkspaceSelection) {
         const file = await optionalFile(privateDirectory, leaf)
         if (file) add('.repeaty/' + leaf, file)
       }
+      let scanned = 0
       for (const leaf of ['objects', 'media']) {
         const directory = await privateDirectory.getDirectoryHandle(leaf)
-        let count = 0
         for await (const entry of directory.values()) {
-          if (++count > MAX_FILES) throw new WorkspaceReadError('limit')
+          if (++scanned > MAX_SCANNED_ENTRIES) throw new WorkspaceReadError('limit')
           if (entry.kind === 'file' && acceptedPath.test(`.repeaty/${leaf}/${entry.name}`))
             add(`.repeaty/${leaf}/${entry.name}`, await entry.getFile())
         }
@@ -75,7 +76,7 @@ export async function collectWorkspaceFiles(selection: WorkspaceSelection) {
     }
   } else {
     if (!selection.files.length) throw new WorkspaceReadError('missing')
-    if (selection.files.length > MAX_FILES) throw new WorkspaceReadError('limit')
+    if (selection.files.length > MAX_SCANNED_ENTRIES) throw new WorkspaceReadError('limit')
     name = selection.files[0]!.webkitRelativePath.split('/')[0] ?? ''
     if (!name || name === '.' || name === '..') throw new WorkspaceReadError('missing')
     for (const file of selection.files) {

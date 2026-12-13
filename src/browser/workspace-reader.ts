@@ -353,7 +353,7 @@ export class BrowserWorkspaceReader {
   }
   /** Explicit edits/export request full retired records; opening and grading never call this. */
   async retiredNotes(ids?: string[]): Promise<RetiredNote[]> {
-    if (ids && (ids.length > 128 || ids.some((id) => !id || id.length > 100)))
+    if (ids && (ids.length > 128 || ids.some((id) => !id || id.length > 150)))
       throw new WorkspaceReadError('limit')
     const tables = new Set(
       rows(this.db, "SELECT name FROM sqlite_schema WHERE type='table'").map((row) => row.name),

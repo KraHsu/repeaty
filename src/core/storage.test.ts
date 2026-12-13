@@ -50,10 +50,10 @@ describe('portable backups', () => {
     await expect(exportBackup(library, async () => undefined)).rejects.toThrow('缺失或损坏')
     const raw = JSON.parse(await exportBackup(library, async () => asset.blob))
     const missing = { ...raw, assets: [] }
-    expect(() => parseBackup(JSON.stringify(missing))).toThrow('媒体不完整')
+    expect(() => parseBackup(JSON.stringify(missing))).toThrow('媒体数量不匹配')
     raw.assets[0].data = btoa('wrong-size')
-    expect(() => parseBackup(JSON.stringify(raw))).toThrow('媒体不完整')
-    expect(() => parseBackup(JSON.stringify(library))).toThrow('媒体不完整')
+    expect(() => parseBackup(JSON.stringify(raw))).toThrow('媒体大小不匹配')
+    expect(() => parseBackup(JSON.stringify(library))).toThrow('完整备份缺少媒体')
   })
   it('rejects invalid references, schedule dates and duplicate generated cards', () => {
     const library = fixture()

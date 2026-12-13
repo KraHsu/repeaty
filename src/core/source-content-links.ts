@@ -71,7 +71,15 @@ export function sourceAnchorOffset(text: string, anchor: string) {
         (heading.normalize('NFC').toLocaleLowerCase() === wanted || slug(heading) === wanted)
       )
         return offset
-      if (wanted.startsWith('^') && line.trimEnd().endsWith(wanted)) return offset
+      if (wanted.startsWith('^')) {
+        const normalized = line.trimEnd().normalize('NFC').toLocaleLowerCase()
+        if (
+          normalized === wanted ||
+          (normalized.endsWith(wanted) &&
+            /\s/.test(normalized[normalized.length - wanted.length - 1]!))
+        )
+          return offset
+      }
     }
     offset += line.length + 1
   }
