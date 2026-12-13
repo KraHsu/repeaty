@@ -59,7 +59,7 @@ afterEach(() => {
 })
 
 it('captures the primary pointer, resizes continuously, and saves only the completed gesture', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const { layout, settings, pointer, capture, release } = mountLayout()
   layout.startResize(pointer(56, { button: 2 }))
   expect(capture).not.toHaveBeenCalled()
@@ -80,7 +80,7 @@ it('captures the primary pointer, resizes continuously, and saves only the compl
 })
 
 it('rolls back canceled gestures and releases a captured pointer on unmount', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const { layout, settings, pointer, release, unmount } = mountLayout()
   layout.startResize(pointer(56))
   layout.moveResize(pointer(100))
@@ -96,7 +96,7 @@ it('rolls back canceled gestures and releases a captured pointer on unmount', ()
 })
 
 it('restores after settings hydration and isolates late pointers from a new workspace', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   let saved = '290'
   const settings = { getItem: vi.fn(() => saved), setItem: vi.fn() }
   const { layout, ready, scope, pointer } = mountLayout({ ready: false, settings })
@@ -115,7 +115,7 @@ it('restores after settings hydration and isolates late pointers from a new work
 })
 
 it('clamps the visible sidebar in a narrow desktop window without losing the chosen width', async () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const settings = { getItem: vi.fn(() => '320'), setItem: vi.fn() }
   const { layout } = mountLayout({ settings })
   resizeWindow(500)
@@ -127,7 +127,7 @@ it('clamps the visible sidebar in a narrow desktop window without losing the cho
   layout.toggle()
   expect(layout.width.value).toBe(100)
   expect(settings.setItem).not.toHaveBeenCalled()
-  resizeWindow(1200)
+  resizeWindow(1000)
   await nextTick()
   expect(layout.width.value).toBe(320)
   expect(layout.collapsed.value).toBe(false)
@@ -135,7 +135,7 @@ it('clamps the visible sidebar in a narrow desktop window without losing the cho
 })
 
 it('keeps mobile browser navigation horizontal and cancels a gesture when switching layout', async () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const { layout, settings, pointer } = mountLayout({ desktop: false })
   layout.startResize(pointer(56))
   layout.moveResize(pointer(180))
@@ -148,14 +148,14 @@ it('keeps mobile browser navigation horizontal and cancels a gesture when switch
   layout.toggle()
   layout.startResize(pointer(56))
   expect(layout.resizing.value).toBe(false)
-  resizeWindow(1200)
+  resizeWindow(1000)
   await nextTick()
   expect(layout.width.value).toBe(56)
   expect(settings.setItem).not.toHaveBeenCalled()
 })
 
 it('provides keyboard bounds and reset while leaving other application instances independent', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const first = mountLayout()
   const second = mountLayout()
   first.layout.resizeWithKeyboard(new KeyboardEvent('keydown', { key: 'Home' }))
@@ -173,7 +173,7 @@ it('provides keyboard bounds and reset while leaving other application instances
 })
 
 it('falls back on malformed or unavailable storage and keeps resizing when saving fails', async () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const settings = { getItem: vi.fn(() => 'invalid'), setItem: vi.fn() }
   const first = mountLayout({ settings })
   expect(first.layout.width.value).toBe(56)
@@ -195,23 +195,23 @@ it('falls back on malformed or unavailable storage and keeps resizing when savin
 })
 
 it('starts as an icon rail and expands to the default reading width', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const { layout, settings } = mountLayout()
   expect(layout.width.value).toBe(56)
   expect(layout.collapsed.value).toBe(true)
   expect(layout.canToggle.value).toBe(true)
   layout.toggle()
-  expect(layout.width.value).toBe(208)
+  expect(layout.width.value).toBe(216)
   expect(layout.collapsed.value).toBe(false)
-  expect(settings.setItem).toHaveBeenCalledExactlyOnceWith(SIDEBAR_WIDTH_KEY, '208')
+  expect(settings.setItem).toHaveBeenCalledExactlyOnceWith(SIDEBAR_WIDTH_KEY, '216')
   layout.toggle()
   expect(layout.width.value).toBe(56)
-  expect(settings.setItem).toHaveBeenCalledWith(SIDEBAR_EXPANDED_WIDTH_KEY, '208')
+  expect(settings.setItem).toHaveBeenCalledWith(SIDEBAR_EXPANDED_WIDTH_KEY, '216')
   expect(settings.setItem).toHaveBeenLastCalledWith(SIDEBAR_WIDTH_KEY, '56')
 })
 
 it('remembers a resized expanded width across collapse and application reload', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const values = new Map<string, string>()
   const settings = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -236,7 +236,7 @@ it('remembers a resized expanded width across collapse and application reload', 
 })
 
 it('keeps the remembered expanded width when expanding under a temporary viewport cap', async () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const values = new Map([
     [SIDEBAR_WIDTH_KEY, '56'],
     [SIDEBAR_EXPANDED_WIDTH_KEY, '288'],
@@ -257,14 +257,14 @@ it('keeps the remembered expanded width when expanding under a temporary viewpor
   expect(values.get(SIDEBAR_WIDTH_KEY)).toBe('288')
   expect(values.get(SIDEBAR_EXPANDED_WIDTH_KEY)).toBe('288')
 
-  resizeWindow(1200)
+  resizeWindow(1000)
   await nextTick()
   expect(layout.width.value).toBe(288)
   expect(settings.setItem).toHaveBeenCalledExactlyOnceWith(SIDEBAR_WIDTH_KEY, '288')
 })
 
 it('restores each workspace expanded width without carrying the previous workspace preference', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const libraries = [
     new Map([
       [SIDEBAR_WIDTH_KEY, '56'],
@@ -295,19 +295,19 @@ it('restores each workspace expanded width without carrying the previous workspa
   activeLibrary = 2
   scope.value++
   layout.toggle()
-  expect(layout.width.value).toBe(208)
+  expect(layout.width.value).toBe(216)
   expect(libraries[1]!.get(SIDEBAR_WIDTH_KEY)).toBe('192')
 })
 
 it('does not persist toggles before the workspace settings are ready', () => {
-  resizeWindow(1200)
+  resizeWindow(1000)
   const settings = {
     getItem: vi.fn((key: string) => (key === SIDEBAR_EXPANDED_WIDTH_KEY ? '272' : '56')),
     setItem: vi.fn(),
   }
   const { layout, ready } = mountLayout({ ready: false, settings })
   layout.toggle()
-  expect(layout.width.value).toBe(208)
+  expect(layout.width.value).toBe(216)
   layout.toggle()
   expect(layout.width.value).toBe(56)
   expect(settings.setItem).not.toHaveBeenCalled()
@@ -315,4 +315,62 @@ it('does not persist toggles before the workspace settings are ready', () => {
   layout.toggle()
   expect(layout.width.value).toBe(272)
   expect(settings.setItem).toHaveBeenCalledExactlyOnceWith(SIDEBAR_WIDTH_KEY, '272')
+})
+
+it('opens wide windows expanded until the library saves its own width', () => {
+  resizeWindow(1280)
+  const values = new Map<string, string>()
+  const settings = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: vi.fn((key: string, value: string) => {
+      values.set(key, value)
+    }),
+  }
+  const first = mountLayout({ settings })
+  expect(first.layout.width.value).toBe(216)
+  expect(first.layout.collapsed.value).toBe(false)
+  // The responsive default is never written back on its own.
+  expect(settings.setItem).not.toHaveBeenCalled()
+  first.layout.toggle()
+  expect(first.layout.width.value).toBe(56)
+  expect(values.get(SIDEBAR_WIDTH_KEY)).toBe('56')
+  first.unmount()
+
+  // A deliberately collapsed rail stays collapsed on the next launch.
+  const reloaded = mountLayout({ settings })
+  expect(reloaded.layout.width.value).toBe(56)
+  // Resetting follows the current window width again.
+  reloaded.layout.resetWidth()
+  expect(reloaded.layout.width.value).toBe(216)
+  expect(values.get(SIDEBAR_WIDTH_KEY)).toBe('216')
+  resizeWindow(1000)
+  reloaded.layout.resetWidth()
+  expect(reloaded.layout.width.value).toBe(56)
+})
+
+it('starts expanded before settings hydrate on a wide window, then applies the saved rail', () => {
+  resizeWindow(1280)
+  const settings = { getItem: vi.fn(() => '56'), setItem: vi.fn() }
+  const { layout, ready } = mountLayout({ ready: false, settings })
+  expect(layout.width.value).toBe(216)
+  ready.value = true
+  expect(layout.width.value).toBe(56)
+  expect(settings.setItem).not.toHaveBeenCalled()
+})
+
+it('keeps room for native macOS traffic lights in the desktop icon rail only', () => {
+  resizeWindow(1000)
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15',
+    platform: 'MacIntel',
+  })
+  const desktop = mountLayout({ desktop: true })
+  expect(desktop.layout.minWidth).toBe(76)
+  expect(desktop.layout.width.value).toBe(76)
+  desktop.layout.resizeWithKeyboard(new KeyboardEvent('keydown', { key: 'Home' }))
+  expect(desktop.layout.width.value).toBe(76)
+  const web = mountLayout({ desktop: false })
+  expect(web.layout.minWidth).toBe(56)
+  expect(web.layout.width.value).toBe(56)
+  vi.unstubAllGlobals()
 })

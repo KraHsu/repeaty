@@ -114,7 +114,7 @@ export async function sidebarSelectionMotionFlow(page: Page, info: TestInfo, des
       if ((await toggle.getAttribute('aria-expanded')) !== String(expanded))
         await toggleSidebarWithWidthCheck(page)
       await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
-      await expect(page.locator('.sidebar')).toHaveCSS('width', expanded ? '208px' : '56px')
+      await expect(page.locator('.sidebar')).toHaveCSS('width', expanded ? '216px' : '56px')
       await navigationButton(page, '学习概览').click()
       await expectSidebarSelectionAligned(page, '学习概览')
       const motion = await sampleSidebarSelection(page, ['学习材料'])
@@ -145,7 +145,7 @@ export async function sidebarSelectionMotionFlow(page: Page, info: TestInfo, des
   await page.mouse.down()
   await expect(page.locator('.app-layout')).toHaveClass(/sidebar-resizing/)
   for (const width of [100, 300]) {
-    await page.mouse.move(start.x + width - 208, start.y, { steps: 3 })
+    await page.mouse.move(start.x + width - 216, start.y, { steps: 3 })
     await expect(separator).toHaveAttribute('aria-valuenow', String(width))
     await page.evaluate(async () => {
       await new Promise(requestAnimationFrame)

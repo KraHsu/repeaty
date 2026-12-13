@@ -116,6 +116,8 @@ export const en = {
   '当前环境不支持插件后台解析。': 'Plugin background parsing is not supported in this environment.',
   展开侧栏: 'Expand sidebar',
   收起侧栏: 'Collapse sidebar',
+  切换侧栏: 'Toggle sidebar',
+  'GitHub 仓库': 'GitHub repository',
   帮助: 'Help',
   '{p0} 个卡组 · {p1} 张卡片': '{p0} decks · {p1} cards',
   当前卡组: 'Current deck',

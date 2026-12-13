@@ -50,7 +50,8 @@ test('a 500px desktop window clamps its vertical rail and restores the preferred
   await expect(page.locator('.sidebar-toggle')).toHaveCount(0)
   await expect(page.locator('.sidebar')).toHaveCSS('width', '100px')
   const sidebar = (await page.locator('.sidebar').boundingBox())!
-  expect(sidebar.y).toBeGreaterThanOrEqual(36)
+  // The sidebar reaches the top: its first row is part of the unified toolbar row.
+  expect(sidebar.y).toBe(0)
   expect(sidebar.width).toBe(100)
   const settings = page.locator('.main-nav').getByRole('button', { name: '设置', exact: true })
   await expect(settings.locator('.nav-label')).toBeHidden()

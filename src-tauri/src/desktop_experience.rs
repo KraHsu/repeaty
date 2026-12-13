@@ -137,6 +137,21 @@ pub fn show_main(app: &tauri::AppHandle) {
         let _ = window.set_focus();
     }
 }
+/// Quits through the normal frontend save guard, never `app.exit()`. Shared by the tray
+/// and the macOS application menu.
+pub fn request_quit(app: &tauri::AppHandle) {
+    show_main(app);
+    if let Some(window) = app.get_webview_window("main") {
+        app.state::<Experience>()
+            .quitting
+            .store(true, Ordering::Release);
+        if window.close().is_err() {
+            app.state::<Experience>()
+                .quitting
+                .store(false, Ordering::Release);
+        }
+    }
+}
 pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -171,20 +186,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "repeaty-open" => show_main(app),
-            "repeaty-quit" => {
-                // This requests the normal frontend save guard, never app.exit().
-                show_main(app);
-                if let Some(window) = app.get_webview_window("main") {
-                    app.state::<Experience>()
-                        .quitting
-                        .store(true, Ordering::Release);
-                    if window.close().is_err() {
-                        app.state::<Experience>()
-                            .quitting
-                            .store(false, Ordering::Release);
-                    }
-                }
-            }
+            "repeaty-quit" => request_quit(app),
             _ => {}
         })
         .build(app)?;

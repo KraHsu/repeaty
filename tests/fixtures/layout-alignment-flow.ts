@@ -231,7 +231,7 @@ export async function dashboardAndBackupAlignmentFlow(
     const mobile = await isMobileShell(page)
     if (mobile) await openMobilePageGrid(page)
     const help = page.locator('.sidebar-help')
-    await expect(help).toHaveAccessibleName('快捷键')
+    await expect(help).toHaveAccessibleName(mobile ? '快捷键' : '帮助')
     if (!(await help.innerText()).trim()) await centeredIcon(help)
     else {
       const difference = await help.evaluate((element) => {
