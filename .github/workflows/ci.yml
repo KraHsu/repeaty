@@ -83,9 +83,14 @@ jobs:
       - name: Check static edition
         run: npm run check
       - name: Check independent plugin packages
-        run: npm run plugins:test
-      - name: Check desktop record schema
-        run: node scripts/export-workspace-schema.mjs --check
+        run: |
+          npm run plugins:typecheck
+          npm run plugins:test
+          node scripts/build-official-plugins.mjs --check
+      - name: Check desktop record and CLI/MCP schemas
+        run: |
+          node scripts/export-workspace-schema.mjs --check
+          node scripts/cli-schema.mjs --check
       - name: Upload browser failure report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
