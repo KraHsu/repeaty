@@ -216,7 +216,7 @@ impl Drop for ShortCall<'_> {
 }
 pub(super) struct Models {
     secrets: Arc<Mutex<Secrets>>,
-    proxy: Arc<crate::proxy::ProxyManager>,
+    byok_clients: crate::proxy::ProxyClientCache,
     runs: Mutex<HashMap<String, OwnedRun>>,
     disposed: Mutex<HashSet<String>>,
     lifecycle: Mutex<ProfileLifecycle>,
@@ -240,7 +240,7 @@ impl Models {
         Ok(Self {
             secrets,
             codex: codex::Manager::new_with_proxy(directory.join("models"), proxy.clone())?,
-            proxy,
+            byok_clients: byok::client_cache(proxy),
             runs: Mutex::new(HashMap::new()),
             disposed: Mutex::new(HashSet::new()),
             lifecycle: Mutex::new(ProfileLifecycle::default()),
@@ -555,7 +555,7 @@ impl Models {
                             .account(&binding, &profile, operation, identity.clone(), generation)
                             .await
                     } else if operation == "model.profiles.test" {
-                        byok::test(&profile, key.as_deref(), &self.proxy).await
+                        byok::test(&profile, key.as_deref(), &self.byok_clients).await
                     } else {
                         Err("model-auth-unsupported".into())
                     }
@@ -610,7 +610,8 @@ impl Models {
                                 .run(&binding, &profile, request, run.clone(), identity.clone())
                                 .await
                         } else {
-                            byok::run(&profile, key.as_deref(), request, &run, &host.proxy).await
+                            byok::run(&profile, key.as_deref(), request, &run, &host.byok_clients)
+                                .await
                         }
                     };
                     let result = tokio::select! {

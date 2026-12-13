@@ -84,7 +84,11 @@ struct Inner {
     session_token: String,
     operations: HashMap<String, Arc<AtomicU64>>,
 }
-pub struct Collection(Arc<Mutex<Inner>>, Arc<Mutex<()>>);
+pub struct Collection(
+    Arc<Mutex<Inner>>,
+    Arc<Mutex<()>>,
+    crate::proxy::ProxyClientCache,
+);
 struct OperationLease {
     counter: Arc<AtomicU64>,
     generation: u64,
@@ -554,10 +558,20 @@ fn load_grants(config: &Dir) -> Result<Vec<Grant>> {
     Ok(grants)
 }
 impl Collection {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(config: &Path) -> Result<Self> {
+        Self::new_with_proxy(config, crate::proxy::ProxyManager::default_in_memory())
+    }
+    pub fn new_with_proxy(config: &Path, proxy: Arc<crate::proxy::ProxyManager>) -> Result<Self> {
         let index_path = config.join("collection-index.sqlite3");
         let config = Dir::open_ambient_dir(config, cap_std::ambient_authority()).map_err(disk)?;
         let grants = load_grants(&config).unwrap_or_default();
+        let download_clients = crate::proxy::ProxyClientCache::new(proxy, |builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .timeout(std::time::Duration::from_secs(120))
+        });
         Ok(Self(
             Arc::new(Mutex::new(Inner {
                 config,
@@ -570,7 +584,11 @@ impl Collection {
                 operations: HashMap::new(),
             })),
             Arc::new(Mutex::new(())),
+            download_clients,
         ))
+    }
+    pub(super) fn download_client(&self) -> Result<reqwest::Client> {
+        self.2.client("source-download-failed")
     }
     pub fn invalidate(&self) {
         if let Ok(mut inner) = self.0.lock() {

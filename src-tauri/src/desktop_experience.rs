@@ -427,7 +427,9 @@ pub async fn desktop_update_check(
     let Some(feed) = metadata(UPDATE_FEED, &proxy).await? else {
         return Err("desktop-update-channel-unavailable".into());
     };
-    let updater_proxy = proxy.inner().clone();
+    let updater_proxy = proxy
+        .prepare_for_builder()
+        .map_err(|_| "desktop-update-unavailable")?;
     let updater = app
         .updater_builder()
         .pubkey(key().unwrap())
@@ -439,7 +441,9 @@ pub async fn desktop_update_check(
         .map_err(|_| "desktop-update-unavailable")?
         .timeout(Duration::from_secs(120))
         .configure_client(move |builder| {
-            updater_proxy.apply_to_builder_best_effort(builder.redirect(redirect_policy()))
+            updater_proxy
+                .clone()
+                .apply(builder.redirect(redirect_policy()))
         })
         .build()
         .map_err(|_| "desktop-update-unavailable")?;

@@ -27,17 +27,18 @@ pub(super) fn endpoint(raw: &str) -> Result<Url> {
     }
     Ok(url)
 }
-fn client(proxy: &crate::proxy::ProxyManager) -> Result<Client> {
-    proxy
-        .apply_to_builder(
-            Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(600)),
-        )
-        .map_err(|_| "model-network-error".to_owned())?
-        .build()
-        .map_err(|_| "model-network-error".into())
+pub(super) fn client_cache(
+    proxy: std::sync::Arc<crate::proxy::ProxyManager>,
+) -> crate::proxy::ProxyClientCache {
+    crate::proxy::ProxyClientCache::new(proxy, |builder| {
+        builder
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(600))
+    })
+}
+fn client(clients: &crate::proxy::ProxyClientCache) -> Result<Client> {
+    clients.client("model-network-error")
 }
 fn status(response: &Response) -> Result<()> {
     if response.status().is_success() {
@@ -74,13 +75,13 @@ fn authorize(request: reqwest::RequestBuilder, key: Option<&str>) -> reqwest::Re
 pub(super) async fn test(
     profile: &Profile,
     key: Option<&str>,
-    proxy: &crate::proxy::ProxyManager,
+    clients: &crate::proxy::ProxyClientCache,
 ) -> Result<Value> {
     let url = endpoint(profile.endpoint.as_deref().ok_or("invalid-data")?)?
         .join("models")
         .map_err(|_| "invalid-data")?;
     let result = tokio::time::timeout(Duration::from_secs(20), async {
-        let response = authorize(client(proxy)?.get(url), key)
+        let response = authorize(client(clients)?.get(url), key)
             .send()
             .await
             .map_err(|_| "model-network-error")?;
@@ -276,14 +277,14 @@ pub(super) async fn run(
     key: Option<&str>,
     request: Request,
     run: &Run,
-    proxy: &crate::proxy::ProxyManager,
+    clients: &crate::proxy::ProxyClientCache,
 ) -> Result<()> {
     let url = endpoint(profile.endpoint.as_deref().ok_or("invalid-data")?)?
         .join("chat/completions")
         .map_err(|_| "invalid-data")?;
     let body = request_body(profile, &request)?;
     let mut response = authorize(
-        client(proxy)?
+        client(clients)?
             .post(url)
             .header("Accept", "text/event-stream")
             .json(&body),
@@ -497,20 +498,20 @@ mod tests {
             executable: None,
             default_model: Some("chosen".into()),
         };
-        let proxy = crate::proxy::ProxyManager::default_in_memory();
+        let clients = client_cache(crate::proxy::ProxyManager::default_in_memory());
         let stream = Run::new();
         run(
             &profile,
             Some("private-test-key"),
             request(),
             &stream,
-            &proxy,
+            &clients,
         )
         .await
         .unwrap();
         stream.finish(Ok(()));
         assert_eq!(stream.poll(0).unwrap()["reply"]["text"], "真实流");
-        let tested = test(&profile, Some("private-test-key"), &proxy)
+        let tested = test(&profile, Some("private-test-key"), &clients)
             .await
             .unwrap();
         assert_eq!(tested["error"], "model-redirect-denied");

@@ -289,14 +289,14 @@ fn main() {
                 plugins: Plugins::new_with_proxy(&directory, proxy.clone())?,
             });
             app.manage(workspaces::Workspaces::new(&directory));
-            let sync = device_sync::SyncService::new_with_proxy(&directory, proxy)
+            let sync = device_sync::SyncService::new_with_proxy(&directory, proxy.clone())
                 .map_err(std::io::Error::other)?;
             app.state::<workspaces::Workspaces>()
                 .attach_sync(&sync)
                 .map_err(std::io::Error::other)?;
             app.manage(sync);
             app.manage(workspace_backups::Backups::new(&directory));
-            let collection = collection::Collection::new(&directory)?;
+            let collection = collection::Collection::new_with_proxy(&directory, proxy)?;
             collection.attach_workspace(app.state::<workspaces::Workspaces>().active_identity());
             app.manage(collection);
             app.manage(collection::Capture::new(&directory)?);
