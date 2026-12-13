@@ -446,3 +446,85 @@ it('catches recent-library switch failures and reports them via workspace notifi
   expect(notifications.notifications.value[0]?.channel).toBe('workspace')
   expect(String(notifications.notifications.value[0]?.text)).toContain('找不到该工作目录')
 })
+
+it('observes sidebar group headings and root font-size mutations to keep selection aligned', async () => {
+  let resizeCallback: ResizeObserverCallback | undefined
+  const observed = new Set<Element>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback
+      }
+      observe = vi.fn((el: Element) => {
+        observed.add(el)
+      })
+      unobserve = vi.fn((el: Element) => {
+        observed.delete(el)
+      })
+      disconnect = vi.fn(() => {
+        observed.clear()
+      })
+    },
+  )
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    frames.push(cb)
+    return frames.length
+  })
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('overview'),
+    review: ref(),
+    mixed: ref(),
+    modal: ref(),
+    navigate: vi.fn(),
+    openHistory: vi.fn(),
+    pluginPages: ref([]),
+    activePluginPage: ref(),
+    openPluginPage: vi.fn(),
+  }
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const pinia = createPinia()
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: false, canToggle: true }) }).use(
+    pinia,
+  )
+  app.mount(host)
+  cleanups.push(() => {
+    document.documentElement.style.fontSize = ''
+    app.unmount()
+    disposePinia(pinia)
+    host.remove()
+  })
+
+  const headings = [...host.querySelectorAll<HTMLElement>('.sidebar-group-heading')]
+  expect(headings.length).toBeGreaterThan(0)
+  for (const heading of headings) expect(observed.has(heading)).toBe(true)
+
+  const active = host.querySelector<HTMLElement>('.nav-link[aria-current="page"]')!
+  const pill = host.querySelector<HTMLElement>('.sidebar-nav-selection')!
+  let top = 24
+  Object.defineProperty(active, 'offsetWidth', { configurable: true, get: () => 180 })
+  Object.defineProperty(active, 'offsetHeight', { configurable: true, get: () => 44 })
+  Object.defineProperty(active, 'offsetLeft', { configurable: true, get: () => 0 })
+  Object.defineProperty(active, 'offsetTop', { configurable: true, get: () => top })
+
+  resizeCallback?.([], {} as ResizeObserver)
+  expect(pill.style.transform).toBe('translate(0px, 24px)')
+
+  // Simulate group heading growing by 7px at 150% root font-size while active link stays 44px.
+  top = 31
+  resizeCallback?.([], {} as ResizeObserver)
+  expect(pill.style.transform).toBe('translate(0px, 31px)')
+
+  // Simulate root fontSize mutation changing rem spacing.
+  top = 38
+  document.documentElement.style.fontSize = '150%'
+  await Promise.resolve()
+  while (frames.length) frames.shift()?.(0)
+  expect(pill.style.transform).toBe('translate(0px, 38px)')
+})
