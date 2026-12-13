@@ -297,6 +297,7 @@ fn cleanup_stage(root: &Dir, object: &Object) -> Result<()> {
     let Some(dir) = stage(root, object, false)? else {
         return Ok(());
     };
+    let mut names = Vec::new();
     for entry in dir.entries().map_err(disk)? {
         let name = entry
             .map_err(disk)?
@@ -314,11 +315,17 @@ fn cleanup_stage(root: &Dir, object: &Object) -> Result<()> {
         if !disposable {
             return Ok(());
         }
+        names.push(name);
+    }
+    for name in names {
         // Never follow a link or recursively remove anything placed here by another writer.
-        if open(&dir, &name)?.is_some() {
+        let exists = open(&dir, &name)?.is_some();
+        if exists {
             dir.remove_file(&name).map_err(disk)?;
         }
     }
+    // Close the staged directory handle before removing it so Windows does not reject remove_dir.
+    drop(dir);
     let private = directory(root, ".repeaty")?;
     let staging = directory(&private, "staging")?;
     staging.remove_dir(object.stage()).map_err(disk)?;
@@ -330,14 +337,16 @@ pub(crate) fn sweep_sync_staging(root: &Dir) -> Result<()> {
     let private = directory(root, ".repeaty")?;
     let staging = directory(&private, "staging")?;
     let mut removed_any = false;
+    let mut entry_names = Vec::new();
     for entry in staging.entries().map_err(disk)? {
         let entry = entry.map_err(disk)?;
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if !name.starts_with("sync-") {
-            continue;
+        if let Ok(name) = entry.file_name().into_string()
+            && name.starts_with("sync-")
+        {
+            entry_names.push(name);
         }
+    }
+    for name in entry_names {
         let Ok(meta) = staging.symlink_metadata(&name) else {
             continue;
         };
@@ -345,7 +354,8 @@ pub(crate) fn sweep_sync_staging(root: &Dir) -> Result<()> {
             continue;
         }
         if meta.is_file() {
-            if open(&staging, &name)?.is_some() {
+            let exists = open(&staging, &name)?.is_some();
+            if exists {
                 let _ = staging.remove_file(&name);
                 removed_any = true;
             }
@@ -355,6 +365,7 @@ pub(crate) fn sweep_sync_staging(root: &Dir) -> Result<()> {
             && let Ok(dir) = directory(&staging, &name)
         {
             let mut all_disposable = true;
+            let mut disposable_children = Vec::new();
             if let Ok(children) = dir.entries() {
                 for child in children.flatten() {
                     let Ok(child_name) = child.file_name().into_string() else {
@@ -374,11 +385,17 @@ pub(crate) fn sweep_sync_staging(root: &Dir) -> Result<()> {
                         all_disposable = false;
                         continue;
                     }
-                    if open(&dir, &child_name).ok().flatten().is_some() {
-                        let _ = dir.remove_file(&child_name);
-                    }
+                    disposable_children.push(child_name);
                 }
             }
+            for child_name in disposable_children {
+                let exists = open(&dir, &child_name).ok().flatten().is_some();
+                if exists {
+                    let _ = dir.remove_file(&child_name);
+                }
+            }
+            // Close the directory handle before calling remove_dir on Windows.
+            drop(dir);
             if all_disposable && staging.remove_dir(&name).is_ok() {
                 removed_any = true;
             }
