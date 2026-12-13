@@ -1,13 +1,35 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { Upload } from '@lucide/vue'
 import type { MaterialHostApi, MaterialImportPlan } from '@repeaty/plugin-api'
+import { MAX_SOURCE_CHARACTERS, type SourceInput } from '../core/source-data'
 import { usePluginManager } from '../plugins/manager'
-import { t } from '../i18n'
+import { t, type DisplayMessage } from '../i18n'
 import AppModal from './AppModal.vue'
-import { UiButton, UiSelect, UiNotice } from './ui'
+import { UiButton, UiInput, UiNotice, UiSelect, UiTextarea } from './ui'
 
-const props = defineProps<{ scope: string; busy?: boolean }>()
-const emit = defineEmits<{ imported: [sourceIds: readonly string[]] }>()
+const BUILTIN_MODE = 'builtin'
+const BUILTIN_EXT_PATTERN = /\.(txt|md|markdown)$/i
+const BUILTIN_ACCEPT = ['.txt', '.md', '.markdown', 'text/plain', 'text/markdown']
+
+const props = defineProps<{
+  open: boolean
+  scope: string
+  busy?: boolean
+  readingFile?: boolean
+  importError?: DisplayMessage
+  actionError?: string
+  importForm?: SourceInput
+}>()
+
+const emit = defineEmits<{
+  close: []
+  fileSelected: [file: File | undefined]
+  'update:importField': [field: keyof SourceInput, value: string]
+  submit: []
+  imported: [sourceIds: readonly string[]]
+}>()
+
 const plugins = usePluginManager()
 const importers = computed(() =>
   plugins.pluginRuntime.installations.flatMap((installation) =>
@@ -18,24 +40,69 @@ const importers = computed(() =>
     })),
   ),
 )
-const open = ref(false),
-  choice = ref(''),
-  parsing = ref(false),
-  committing = ref(false),
-  error = ref('')
+
+const form = computed<SourceInput>(
+  () => props.importForm ?? { title: '', url: '', format: 'markdown', content: '' },
+)
+
+const choice = shallowRef<string>(BUILTIN_MODE)
+const parsing = shallowRef(false)
+const committing = shallowRef(false)
+const pluginError = shallowRef('')
+const autoDetectNote = shallowRef('')
 const plan = shallowRef<MaterialImportPlan>()
-const chosenFiles = shallowRef<File[]>([]),
-  relatedFiles = shallowRef<File[]>([])
+const chosenFiles = shallowRef<File[]>([])
+const relatedFiles = shallowRef<File[]>([])
+
+const builtinFileInput = useTemplateRef<HTMLInputElement>('builtinFileInput')
+const pluginFileInput = useTemplateRef<HTMLInputElement>('pluginFileInput')
+
+const isBuiltin = computed(() => choice.value === BUILTIN_MODE)
+const selected = computed(() => importers.value.find((entry) => entry.key === choice.value))
 const supportsRelated = computed(() =>
   selected.value?.importer.extensions.some((ext) => ['.html', '.htm', '.xhtml'].includes(ext)),
 )
-const selected = computed(() => importers.value.find((entry) => entry.key === choice.value))
-let controller: AbortController | undefined,
-  api: MaterialHostApi | undefined,
-  operationId = '',
-  sequence = 0,
-  alive = true
-function clear() {
+
+const formatOptions = computed(() => [
+  { value: BUILTIN_MODE, label: t('文本 / Markdown（内置）') },
+  ...importers.value.map((entry) => ({
+    value: entry.key,
+    label: entry.importer.extensions.length
+      ? `${entry.importer.title} (${entry.importer.extensions.join(', ')})`
+      : entry.importer.title,
+  })),
+])
+
+const builtinContentFormatItems = computed(() => [
+  { label: 'Markdown', value: 'markdown' },
+  { label: t('纯文本'), value: 'plain' },
+])
+
+const acceptExtensions = computed(() => {
+  if (isBuiltin.value) {
+    return [
+      ...BUILTIN_ACCEPT,
+      ...importers.value.flatMap((entry) => entry.importer.extensions),
+    ].join(',')
+  }
+  return selected.value?.importer.extensions.join(',') ?? ''
+})
+
+const modalError = computed(() => pluginError.value || props.actionError || '')
+const chosenFileNames = computed(() => chosenFiles.value.map((file) => file.name).join('、'))
+
+let controller: AbortController | undefined
+let api: MaterialHostApi | undefined
+let operationId = ''
+let sequence = 0
+let alive = true
+
+function matchesImporter(file: File, extensions: readonly string[]): boolean {
+  const lower = file.name.toLowerCase()
+  return extensions.some((ext) => lower.endsWith(ext.toLowerCase()))
+}
+
+function clearPlan() {
   sequence++
   controller?.abort()
   if (plan.value) {
@@ -49,67 +116,125 @@ function clear() {
   api = undefined
   parsing.value = false
 }
+
+function clearPluginState() {
+  clearPlan()
+  pluginError.value = ''
+  autoDetectNote.value = ''
+  chosenFiles.value = []
+  relatedFiles.value = []
+}
+
 function close() {
   if (committing.value) return
-  clear()
-  open.value = false
-  error.value = ''
-  chosenFiles.value = []
-  relatedFiles.value = []
+  clearPluginState()
+  emit('close')
 }
-function show() {
-  clear()
-  choice.value = importers.value[0]?.key ?? ''
-  error.value = ''
-  open.value = true
+
+function onFormatChange(next: unknown) {
+  const nextKey = String(next ?? BUILTIN_MODE)
+  if (nextKey === choice.value) return
+  clearPluginState()
+  choice.value = nextKey
 }
-watch(choice, () => {
-  clear()
-  error.value = ''
-  chosenFiles.value = []
-  relatedFiles.value = []
-})
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    clearPluginState()
+    if (isOpen) choice.value = BUILTIN_MODE
+  },
+)
+
 watch(
   () => props.scope,
   () => {
-    clear()
-    open.value = false
-    error.value = ''
-    chosenFiles.value = []
-    relatedFiles.value = []
+    clearPluginState()
+    choice.value = BUILTIN_MODE
+    if (props.open) emit('close')
   },
 )
+
 watch(importers, () => {
-  if (open.value && !selected.value) {
-    clear()
-    error.value = t('材料导入器已不可用。')
+  if (props.open && !isBuiltin.value && !selected.value) {
+    clearPlan()
+    pluginError.value = t('材料导入器已不可用。')
   }
 })
+
 onUnmounted(() => {
   alive = false
-  clear()
+  clearPlan()
 })
+
 async function chooseFiles(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  chosenFiles.value = files
-  await parseFiles()
+  if (!files.length) return
+  pluginError.value = ''
+  autoDetectNote.value = ''
+
+  if (
+    selected.value &&
+    files.every((file) => matchesImporter(file, selected.value!.importer.extensions))
+  ) {
+    chosenFiles.value = files
+    await parseFiles()
+    return
+  }
+
+  if (files.length === 1 && BUILTIN_EXT_PATTERN.test(files[0]!.name)) {
+    clearPluginState()
+    choice.value = BUILTIN_MODE
+    emit('fileSelected', files[0])
+    return
+  }
+
+  const matchedPlugins = importers.value.filter((entry) =>
+    files.every((file) => matchesImporter(file, entry.importer.extensions)),
+  )
+  if (matchedPlugins.length) {
+    const target = matchedPlugins.find((entry) => entry.key === choice.value) ?? matchedPlugins[0]!
+    const switched = target.key !== choice.value
+    choice.value = target.key
+    relatedFiles.value = []
+    chosenFiles.value = files
+    if (matchedPlugins.length > 1) {
+      autoDetectNote.value = t('检测到多种可用格式，可在上方切换导入格式。')
+    } else if (switched) {
+      autoDetectNote.value = t('已自动识别为「{format}」。', { format: target.importer.title })
+    }
+    await parseFiles()
+    return
+  }
+
+  clearPluginState()
+  if (files.length === 1 && !importers.value.length) {
+    emit('fileSelected', files[0])
+    return
+  }
+  pluginError.value =
+    files.length > 1
+      ? t('所选文件格式不一致或暂不支持，请重新选择。')
+      : t('暂不支持该文件格式，请选择文本 / Markdown 或已启用的插件格式。')
 }
+
 async function chooseRelated(event: Event) {
   const input = event.target as HTMLInputElement
   relatedFiles.value = Array.from(input.files ?? [])
   input.value = ''
   await parseFiles()
 }
+
 async function parseFiles() {
   const files = chosenFiles.value
-  clear()
-  error.value = ''
+  clearPlan()
+  pluginError.value = ''
   const entry = selected.value
   if (!files.length || !entry) return
-  const current = ++sequence,
-    scope = props.scope
+  const current = ++sequence
+  const scope = props.scope
   controller = new AbortController()
   const bound = plugins.materialApiFor(entry.pluginId)
   if (!bound) return
@@ -136,18 +261,19 @@ async function parseFiles() {
       sequence === current &&
       !(issue instanceof DOMException && issue.name === 'AbortError')
     )
-      error.value = t(issue as Error)
+      pluginError.value = t(issue as Error)
   } finally {
     if (alive && sequence === current) parsing.value = false
   }
 }
-async function confirm() {
-  const pending = plan.value,
-    bound = api,
-    scope = props.scope
+
+async function confirmPluginImport() {
+  const pending = plan.value
+  const bound = api
+  const scope = props.scope
   if (!pending || !bound || committing.value || props.busy) return
   committing.value = true
-  error.value = ''
+  pluginError.value = ''
   try {
     const result = await bound.commitImport({
       planId: pending.id,
@@ -157,11 +283,11 @@ async function confirm() {
     if (alive && scope === props.scope && plan.value === pending) {
       bound.discardImport(pending.id)
       plan.value = undefined
-      open.value = false
       emit('imported', result.sourceIds)
+      emit('close')
     }
   } catch (issue) {
-    if (alive && scope === props.scope) error.value = t(issue as Error)
+    if (alive && scope === props.scope) pluginError.value = t(issue as Error)
   } finally {
     if (alive) committing.value = false
   }
@@ -169,28 +295,140 @@ async function confirm() {
 </script>
 
 <template>
-  <UiButton v-if="importers.length" variant="secondary" :disabled="busy" @click="show">{{
-    t('插件导入')
-  }}</UiButton>
-  <AppModal v-if="open" :title="t('导入材料')" :busy="committing" :error="error" @close="close">
-    <div class="material-import-form app-section-stack">
-      <label for="material-importer">{{ t('材料导入器') }}</label>
-      <UiSelect
-        id="material-importer"
-        v-model="choice"
-        :disabled="parsing || committing"
-        :items="importers.map((entry) => ({ label: entry.importer.title, value: entry.key }))"
-      />
-      <label for="material-import-files">{{ t('选择材料文件') }}</label>
+  <AppModal
+    v-if="open"
+    wide
+    :title="t('导入材料')"
+    :busy="busy || readingFile || committing"
+    :error="modalError"
+    @close="close"
+  >
+    <form v-if="isBuiltin" class="editor-form source-import-form" @submit.prevent="emit('submit')">
+      <template v-if="importers.length">
+        <label for="material-importer">{{ t('导入格式') }}</label>
+        <UiSelect
+          id="material-importer"
+          :model-value="choice"
+          :disabled="busy || readingFile || parsing || committing"
+          :items="formatOptions"
+          @update:model-value="onFormatChange"
+        />
+      </template>
+      <p class="form-note">
+        {{
+          t(
+            importers.length
+              ? '支持文本 / Markdown（可粘贴正文），以及已启用插件支持的格式；选择文件后将自动识别。'
+              : '支持 UTF-8 文本和 Markdown，文件最大 1 MB，正文最多 250000 个字符。',
+          )
+        }}
+      </p>
       <input
-        id="material-import-files"
+        id="source-file"
+        ref="builtinFileInput"
         data-testid="material-import-files"
+        class="sr-only"
         type="file"
-        multiple
-        :accept="selected?.importer.extensions.join(',')"
-        :disabled="parsing || committing || !selected"
+        :multiple="importers.length > 0"
+        :accept="acceptExtensions"
+        :disabled="busy || readingFile"
+        :aria-label="t('选择材料文件')"
         @change="chooseFiles"
       />
+      <UiButton
+        variant="secondary"
+        type="button"
+        class="attachment-button"
+        :disabled="busy || readingFile"
+        @click="builtinFileInput?.click()"
+      >
+        <Upload :size="18" aria-hidden="true" />{{ t('选择材料文件') }}
+      </UiButton>
+      <label for="source-title">{{ t('材料标题') }}</label>
+      <UiInput
+        id="source-title"
+        :model-value="form.title"
+        required
+        maxlength="160"
+        :disabled="busy || readingFile"
+        @update:model-value="emit('update:importField', 'title', String($event ?? ''))"
+      />
+      <label for="source-url">{{ t('来源链接（可选）') }}</label>
+      <UiInput
+        id="source-url"
+        :model-value="form.url"
+        type="url"
+        maxlength="2048"
+        placeholder="https://"
+        :disabled="busy || readingFile"
+        @update:model-value="emit('update:importField', 'url', String($event ?? ''))"
+      />
+      <label for="source-format">{{ t('内容格式') }}</label>
+      <UiSelect
+        id="source-format"
+        :items="builtinContentFormatItems"
+        :model-value="form.format"
+        :disabled="busy || readingFile"
+        @update:model-value="emit('update:importField', 'format', String($event ?? 'markdown'))"
+      />
+      <label for="source-content">{{ t('粘贴正文') }}</label>
+      <UiTextarea
+        id="source-content"
+        :model-value="form.content"
+        required
+        rows="10"
+        :maxlength="MAX_SOURCE_CHARACTERS"
+        :disabled="busy || readingFile"
+        @update:model-value="emit('update:importField', 'content', String($event ?? ''))"
+      />
+      <p v-if="readingFile" role="status">{{ t('正在读取原文…') }}</p>
+      <p v-if="importError" class="import-warning" role="alert">{{ t(importError) }}</p>
+      <div class="form-actions">
+        <UiButton variant="secondary" type="button" :disabled="busy" @click="close">
+          {{ t('取消') }}
+        </UiButton>
+        <UiButton variant="primary" type="submit" :disabled="busy || readingFile">
+          {{ t('保存材料') }}
+        </UiButton>
+      </div>
+    </form>
+
+    <div v-else class="material-import-form app-section-stack">
+      <label for="material-importer">{{ t('导入格式') }}</label>
+      <UiSelect
+        id="material-importer"
+        :model-value="choice"
+        :disabled="parsing || committing"
+        :items="formatOptions"
+        @update:model-value="onFormatChange"
+      />
+      <p v-if="autoDetectNote" class="form-note" role="status">{{ autoDetectNote }}</p>
+      <input
+        id="material-import-files"
+        ref="pluginFileInput"
+        data-testid="material-import-files"
+        class="sr-only"
+        type="file"
+        multiple
+        :accept="acceptExtensions"
+        :disabled="parsing || committing || !selected"
+        :aria-label="t('选择材料文件')"
+        @change="chooseFiles"
+      />
+      <UiButton
+        variant="secondary"
+        type="button"
+        class="attachment-button"
+        :disabled="parsing || committing || !selected"
+        @click="pluginFileInput?.click()"
+      >
+        <Upload :size="18" aria-hidden="true" />{{ t('选择材料文件') }}
+      </UiButton>
+      <p v-if="chosenFiles.length" class="form-note">
+        {{
+          t('已选择 {count} 个文件：{names}', { count: chosenFiles.length, names: chosenFileNames })
+        }}
+      </p>
       <template v-if="supportsRelated">
         <label for="material-related-files">{{ t('本地资源文件夹（可选）') }}</label>
         <input
@@ -227,23 +465,52 @@ async function confirm() {
         }}</UiNotice>
       </template>
       <div class="form-actions">
-        <UiButton variant="secondary" :disabled="committing" @click="close">{{
-          t('取消')
-        }}</UiButton>
+        <UiButton variant="secondary" type="button" :disabled="committing" @click="close">
+          {{ t('取消') }}
+        </UiButton>
         <UiButton
           variant="primary"
+          type="button"
           :disabled="!plan || parsing || committing || busy"
-          @click="confirm"
-          >{{ t('确认导入') }}</UiButton
+          @click="confirmPluginImport"
         >
+          {{ t('确认导入') }}
+        </UiButton>
       </div>
     </div>
   </AppModal>
 </template>
 
 <style scoped>
+.source-import-form,
+.material-import-form {
+  overflow: auto;
+  padding: 1.25rem 1.75rem;
+}
 .material-import-form {
   --app-content-gap: 0.75rem;
+}
+.source-import-form .form-actions,
+.material-import-form .form-actions {
+  position: sticky;
+  bottom: -1.25rem;
+  margin-inline: -1.75rem;
+  margin-block-end: -1.25rem;
+  padding-inline: 1.75rem;
+  padding-block-end: 1rem;
+  background: var(--ui-bg);
+  border-top: 1px solid var(--ui-border);
+  box-shadow: none;
+}
+.source-import-form .attachment-button,
+.material-import-form .attachment-button {
+  justify-self: start;
+}
+.source-import-form input[type='file'],
+.material-import-form input.sr-only[type='file'] {
+  width: 1px;
+  min-height: 0;
+  height: 1px;
 }
 .material-import-candidates {
   margin: 0;
@@ -259,5 +526,18 @@ async function confirm() {
   gap: 0.5rem;
   padding: 0.65rem 0;
   border-bottom: 1px solid var(--line);
+}
+@media (max-width: 720px) {
+  .source-import-form,
+  .material-import-form {
+    padding: 1rem;
+  }
+  .source-import-form .form-actions,
+  .material-import-form .form-actions {
+    bottom: -1rem;
+    margin-inline: -1rem;
+    margin-block-end: -1rem;
+    padding-inline: 1rem;
+  }
 }
 </style>
