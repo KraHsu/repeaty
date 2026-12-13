@@ -40,6 +40,8 @@ import { cardStatus } from '../core/search'
 import { studySettings } from '../core/study-settings'
 import type { CardPage } from '../core/storage'
 import type { BatchEdit } from '../core/batch'
+import { usePlugins } from '../plugins'
+import { usePluginManager } from '../plugins/manager'
 
 const props = defineProps<{
   queryCards: (
@@ -306,10 +308,22 @@ function cardBadgeTone(card: CardView): 'due' | 'new' | 'warn' | 'rose' | 'gray'
   if (cardStatus(card, props.now, currentStudySettings.value) === '待复习') return 'due'
   return 'gray'
 }
+const { installedPlugins } = usePlugins()
+const { pluginPackages } = usePluginManager()
+
+function pluginLabel(id?: string): string {
+  if (!id) return t('插件')
+  const installed = installedPlugins.find(({ plugin }) => plugin.id === id)
+  if (installed?.plugin.label) return t(installed.plugin.label)
+  const pkg = pluginPackages.find((entry) => entry.id === id)
+  if (pkg?.bundle?.manifest.name) return pkg.bundle.manifest.name
+  return id
+}
+
 function cardTypeLabel(card: CardView) {
   if (card.type === 'cloze') return t('挖空 {number}', { number: Number(card.variant.slice(6)) })
   if (card.type === 'plugin') {
-    return card.plugin?.id === 'leetcode' ? 'LeetCode' : (card.plugin?.id ?? t('插件'))
+    return pluginLabel(card.plugin?.id)
   }
   const base = t(noteTypes[card.type])
   if (card.type === 'reversed') {
@@ -620,19 +634,7 @@ function clearMobileFilters() {
                   {{ library.decks.find((deck) => deck.id === card.deckId)?.name }}
                 </div>
                 <div class="tag-list">
-                  <span class="tag">
-                    {{
-                      card.type === 'cloze'
-                        ? t('挖空 {number}', { number: Number(card.variant.slice(6)) })
-                        : card.type === 'plugin'
-                          ? card.plugin?.id === 'leetcode'
-                            ? 'LeetCode'
-                            : card.plugin?.id
-                          : t(noteTypes[card.type])
-                    }}
-                    <template v-if="card.type === 'reversed'">
-                      · {{ t(card.variant === 'reverse' ? '背面 → 正面' : '正面 → 背面') }}
-                    </template></span
+                  <span class="tag">{{ cardTypeLabel(card) }}</span
                   ><span v-if="card.frontMedia.length + card.backMedia.length" class="tag">{{
                     t('{p0} 个媒体', { p0: card.frontMedia.length + card.backMedia.length })
                   }}</span
