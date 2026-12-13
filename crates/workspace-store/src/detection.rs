@@ -9,9 +9,38 @@ use crate::{
 use rusqlite::params;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
+    io,
     path::{Component, Path},
 };
+
+fn inspect_anchor_metadata(
+    root: &cap_std::fs::Dir,
+    path: &str,
+) -> Result<Option<cap_std::fs::Metadata>> {
+    let mut parts = Path::new(path).components().peekable();
+    let mut dir = root.try_clone()?;
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            return Err(Error::invalid());
+        };
+        if parts.peek().is_none() {
+            return match dir.symlink_metadata(name) {
+                Ok(meta) => Ok(Some(meta)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(error) if files::is_unsafe_open_error(&error) => Err(Error("unsafe-file")),
+                Err(error) => Err(error.into()),
+            };
+        }
+        dir = match files::open_cap_dir(&dir, Path::new(name)) {
+            Ok(next) => next,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if files::is_unsafe_open_error(&error) => return Err(Error("unsafe-file")),
+            Err(error) => return Err(error.into()),
+        };
+    }
+    Err(Error::invalid())
+}
 
 fn safe_path(path: &str) -> bool {
     path.len() <= 1024
@@ -62,37 +91,66 @@ impl Library {
         {
             return Err(Error::invalid());
         }
+        let mut unique_paths = BTreeSet::new();
         let paths: Vec<_> = paths
             .into_iter()
             .filter(|path| path.starts_with("notes") || path.starts_with("sources"))
+            .filter(|path| unique_paths.insert(path.clone()))
             .collect();
         let mut working = Vec::new();
+        let mut seen_working = HashSet::new();
         let mut bytes = 0;
         for path in &paths {
-            let target = self.root.join(path);
-            match std::fs::symlink_metadata(&target) {
-                Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
-                    self.walk(path, path.split('/').count() - 1, &mut working, &mut bytes)?
+            match inspect_anchor_metadata(&self.anchor, path) {
+                Ok(Some(meta)) if files::is_cap_reparse_or_symlink(&meta) => {
+                    if seen_working.insert(path.clone()) {
+                        working.push(json!({"path":path,"error":"unsafe-file"}));
+                    }
                 }
-                Ok(_) if path.ends_with(".md") => {
+                Ok(Some(meta)) if meta.is_dir() => {
+                    let start = working.len();
+                    self.walk(path, path.split('/').count() - 1, &mut working, &mut bytes)?;
+                    let mut idx = start;
+                    while idx < working.len() {
+                        let duplicate = working[idx]["path"]
+                            .as_str()
+                            .is_some_and(|p| !seen_working.insert(p.to_owned()));
+                        if duplicate {
+                            working.remove(idx);
+                        } else {
+                            idx += 1;
+                        }
+                    }
+                }
+                Ok(Some(meta)) if path.ends_with(".md") => {
+                    if !seen_working.insert(path.clone()) {
+                        continue;
+                    }
+                    if !meta.is_file() {
+                        working.push(json!({"path":path,"error":"unsafe-file"}));
+                        continue;
+                    }
                     match self.read_working(path) {
                         Ok(Some(raw)) => {
                             bytes += raw.len();
                             if bytes > 32 * 1024 * 1024 {
                                 return Err(Error("workspace-limit"));
                             }
-                            match String::from_utf8(raw) { Ok(raw) => working.push(json!({"path":path,"hash":files::digest(raw.as_bytes()),"raw":raw})), Err(_) => working.push(json!({"path":path,"error":"invalid-utf8"})) }
+                            match String::from_utf8(raw) {
+                                Ok(raw) => working.push(json!({"path":path,"hash":files::digest(raw.as_bytes()),"raw":raw})),
+                                Err(_) => working.push(json!({"path":path,"error":"invalid-utf8"})),
+                            }
                         }
                         Ok(None) => {}
                         Err(error) => working.push(json!({"path":path,"error":error.0})),
                     }
                 }
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    working.push(json!({"path":path,"error":"unsafe-file"}))
+                Err(Error("unsafe-file")) => {
+                    if seen_working.insert(path.clone()) {
+                        working.push(json!({"path":path,"error":"unsafe-file"}));
+                    }
                 }
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(error.into());
-                }
+                Err(error) => return Err(error),
                 _ => {}
             }
         }
@@ -130,5 +188,61 @@ impl Library {
             });
         }
         Ok(json!(result))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn observe_deduplicates_working_paths_and_reports_md_symlinks_as_unsafe() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::create(dir.path()).unwrap();
+        fs::write(dir.path().join("notes/a.md"), b"hello").unwrap();
+
+        let observed = library
+            .read(json!({
+                "type": "observe",
+                "full": false,
+                "paths": ["notes/a.md", "notes", "notes/a.md"],
+                "known": []
+            }))
+            .unwrap();
+        let working = observed["working"].as_array().unwrap();
+        assert_eq!(working.len(), 1);
+        assert_eq!(working[0]["path"], "notes/a.md");
+
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let secret = outside.path().join("secret.md");
+            fs::write(&secret, b"secret").unwrap();
+            std::os::unix::fs::symlink(&secret, dir.path().join("notes/link.md")).unwrap();
+            std::os::unix::fs::symlink(outside.path(), dir.path().join("notes/linkdir")).unwrap();
+
+            let observed = library
+                .read(json!({
+                    "type": "observe",
+                    "full": false,
+                    "paths": ["notes/link.md", "notes/linkdir/secret.md"],
+                    "known": []
+                }))
+                .unwrap();
+            let working = observed["working"].as_array().unwrap();
+            assert_eq!(working.len(), 2);
+            assert!(
+                working
+                    .iter()
+                    .any(|item| item["path"] == "notes/link.md" && item["error"] == "unsafe-file")
+            );
+            assert!(
+                working
+                    .iter()
+                    .any(|item| item["path"] == "notes/linkdir/secret.md"
+                        && item["error"] == "unsafe-file")
+            );
+        }
     }
 }

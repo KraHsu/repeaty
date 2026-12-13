@@ -8,7 +8,7 @@ use crate::{
     library::{Library, Marker},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -156,10 +156,7 @@ fn path_text(path: &Path) -> Result<String> {
     Ok(path.to_str().ok_or(Error("invalid-path"))?.to_owned())
 }
 fn hash_valid(hash: &str) -> bool {
-    hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    files::is_sha256_hex(hash)
 }
 fn allowed(path: &str, directory: bool) -> bool {
     if path.len() > 4096
@@ -193,76 +190,32 @@ fn allowed(path: &str, directory: bool) -> bool {
                     .is_some_and(|rest| rest.starts_with('/'))
         })
 }
-fn link(metadata: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_type().is_symlink() || metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.file_type().is_symlink()
-    }
-}
 fn regular(file: &File) -> Result<()> {
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || link(&metadata) {
-        return Err(Error("unsafe-backup-file"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if metadata.nlink() != 1 {
-            return Err(Error("unsafe-backup-file"));
+    files::verify_regular_handle(file).map_err(|error| {
+        if files::is_unsafe_open_error(&error) {
+            Error("unsafe-backup-file")
+        } else {
+            error.into()
         }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-        };
-        // SAFETY: a live file handle and initialized output structure are supplied.
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-            return Err(Error::internal());
-        }
-        if info.nNumberOfLinks != 1 {
-            return Err(Error("unsafe-backup-file"));
-        }
-    }
-    Ok(())
+    })
 }
 fn directory(parent: &Dir, name: &str) -> Result<Dir> {
-    let held = parent.try_clone()?.into_std_file();
-    let file = cap_primitives::fs::open_dir_nofollow(&held, Path::new(name))?;
-    if link(&file.metadata()?) {
-        return Err(Error("unsafe-backup-file"));
-    }
-    Ok(Dir::from_std_file(file))
+    files::open_cap_dir(parent, Path::new(name)).map_err(|error| {
+        if files::is_unsafe_open_error(&error) {
+            Error("unsafe-backup-file")
+        } else {
+            error.into()
+        }
+    })
 }
 fn open_file(root: &Dir, path: &str) -> Result<File> {
-    let mut parts = path.split('/').collect::<Vec<_>>();
-    let name = parts.pop().ok_or_else(corrupt)?;
-    let mut parent = root.try_clone()?;
-    for part in parts {
-        parent = directory(&parent, part)?;
-    }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
-    let file = parent.open_with(name, &options)?.into_std();
-    regular(&file)?;
-    Ok(file)
+    files::open_cap_regular(root, path).map_err(|error| {
+        if files::is_unsafe_open_error(&error) {
+            Error("unsafe-backup-file")
+        } else {
+            error.into()
+        }
+    })
 }
 fn transfer(
     input: &mut impl Read,

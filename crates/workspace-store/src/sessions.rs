@@ -5,7 +5,7 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -126,7 +126,7 @@ impl Sessions {
     pub fn open(directory: &Path) -> Result<Self> {
         fs::create_dir_all(directory)?;
         let index = Connection::open(directory.join("workspaces.sqlite3"))?;
-        index.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        index.execute_batch("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS recent(path TEXT PRIMARY KEY,id TEXT NOT NULL,used INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS selected(slot INTEGER PRIMARY KEY CHECK(slot=1),path TEXT NOT NULL,id TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sync_writer_frontiers(base TEXT NOT NULL,group_id TEXT NOT NULL,writer TEXT NOT NULL,highwater INTEGER NOT NULL CHECK(highwater>=0),PRIMARY KEY(base,group_id));")?;
@@ -176,14 +176,14 @@ impl Sessions {
         }
         let locks = self.directory.join("workspace-locks");
         fs::create_dir_all(&locks)?;
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-        }
-        let lock = options.open(locks.join(format!("{}.lock", library.id)))?;
+        let lock = crate::files::open_lock_file(&locks.join(format!("{}.lock", library.id)))
+            .map_err(|error| {
+                if crate::files::is_unsafe_open_error(&error) {
+                    Error("unsafe-file")
+                } else {
+                    error.into()
+                }
+            })?;
         lock.try_lock()
             .map_err(|_| Error("workspace-already-open"))?;
         Ok(Active {

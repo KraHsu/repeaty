@@ -1,16 +1,16 @@
 use super::error::{Error, Result};
 use crate::files;
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
-use std::{io::Write, sync::Arc};
 
 #[cfg(test)]
 #[path = "records_snapshot_tests.rs"]
@@ -81,6 +81,8 @@ pub struct Database {
     pub(crate) connection: Connection,
     pub(crate) sync_device: Option<String>,
     assets: Arc<Dir>,
+    assets_dir: PathBuf,
+    staging_dir: PathBuf,
     validators: HashMap<String, jsonschema::Validator>,
 }
 fn valid_id(id: &str) -> bool {
@@ -99,6 +101,22 @@ fn now() -> String {
 
 impl Database {
     pub fn open(path: &Path, assets: Arc<Dir>) -> Result<Self> {
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let media = parent.join("media");
+        let staging = parent.join("staging");
+        let (assets_dir, staging_dir) = if media.is_dir() && staging.is_dir() {
+            (media, staging)
+        } else {
+            (parent.to_path_buf(), parent.to_path_buf())
+        };
+        Self::open_with_dirs(path, assets, assets_dir, staging_dir)
+    }
+    pub(crate) fn open_with_dirs(
+        path: &Path,
+        assets: Arc<Dir>,
+        assets_dir: PathBuf,
+        staging_dir: PathBuf,
+    ) -> Result<Self> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
@@ -177,6 +195,8 @@ impl Database {
             sync_device: None,
             validators,
             assets,
+            assets_dir,
+            staging_dir,
         })
     }
     pub fn load(&mut self) -> Result<Value> {
@@ -1563,27 +1583,30 @@ impl Database {
             _ => "wav",
         };
         let path = format!("{hash}.{extension}");
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        match self.assets.open_with(&path, &options) {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                file.sync_all()?;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                if read_asset(&self.assets, &path)? != bytes {
+        match read_asset(&self.assets, &path) {
+            Ok(existing) => {
+                if existing != bytes {
                     return Err(Error::invalid());
                 }
             }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                files::write_atomic_new(
+                    &self.staging_dir,
+                    &self.assets_dir.join(&path),
+                    "media",
+                    bytes,
+                    Some(media_limit(mime) as u64),
+                )
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::InvalidData {
+                        Error::invalid()
+                    } else {
+                        error.into()
+                    }
+                })?;
+            }
             Err(error) => return Err(error.into()),
         }
-        #[cfg(unix)]
-        self.assets.open(".")?.sync_all()?;
         self.connection.execute(
             "INSERT INTO assets VALUES(?1,?2,?3,?4,unixepoch())",
             params![id, mime, path, bytes.len() as i64],
@@ -1606,34 +1629,15 @@ fn read_asset(dir: &Dir, path: &str) -> std::io::Result<Vec<u8>> {
     let (hash, extension) = path
         .split_once('.')
         .ok_or(std::io::ErrorKind::InvalidInput)?;
-    if hash.len() != 64
-        || !hash
-            .bytes()
-            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    if !files::is_sha256_hex(hash)
         || extension.is_empty()
         || !extension.bytes().all(|c| c.is_ascii_alphanumeric())
     {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
     let bytes = files::read_stable_file(
-        dir.open_with(path, &options)?.into_std(),
-        if matches!(extension, "pdf" | "epub" | "html" | "bin") {
-            MAX_DOCUMENT
-        } else {
-            MAX_MEDIA
-        } as u64,
+        files::open_cap_file(dir, Path::new(path))?,
+        files::media_size_limit_for_path(path),
     )?;
     if files::digest(&bytes) != hash {
         return Err(std::io::ErrorKind::InvalidData.into());

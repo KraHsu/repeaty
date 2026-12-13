@@ -469,8 +469,7 @@ pub fn recover(db: &Connection, root: &Dir) -> Result<()> {
         if path.contains('/')
             || path.contains('\\')
             || path.split('.').next() != Some(&hash)
-            || hash.len() != 64
-            || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+            || !files::is_sha256_hex(&hash)
         {
             return Err(Error::invalid());
         }
@@ -487,20 +486,48 @@ pub fn recover(db: &Connection, root: &Dir) -> Result<()> {
                     || removed_ids.iter().any(|id| r.contains(id))
             });
         if !used && !referenced {
-            for location in [".repeaty/media", "assets"] {
-                let dir = if location == "assets" {
-                    open_dir(root, "assets")?
-                } else {
-                    open_dir(&open_dir(root, ".repeaty")?, "media")?
-                };
-                match dir.symlink_metadata(&path) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                    Ok(_) => {
-                        // Never remove a working copy edited outside Repeaty.
-                        if files::digest(&read(&dir, &path)?) == hash {
-                            dir.remove_file(&path)?;
+            let media_dir = open_dir(&open_dir(root, ".repeaty")?, "media")?;
+            match media_dir.symlink_metadata(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+                Ok(meta) => {
+                    if !files::is_cap_reparse_or_symlink(&meta) && meta.is_file() {
+                        match files::open_cap_file(&media_dir, Path::new(&path)).and_then(|file| {
+                            files::hash_stable_file(file, files::media_size_limit_for_path(&path))
+                        }) {
+                            Ok((disk_hash, _)) if disk_hash == hash => {
+                                match media_dir.remove_file(&path) {
+                                    Ok(()) => {}
+                                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                                    Err(e) => return Err(e.into()),
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                            Err(e) => return Err(e.into()),
                         }
+                    }
+                }
+            }
+            if let Ok(assets_dir) = open_dir(root, "assets") {
+                match assets_dir.symlink_metadata(&path) {
+                    Ok(meta) if !files::is_cap_reparse_or_symlink(&meta) && meta.is_file() => {
+                        // Never remove a working copy edited, symlinked, or replaced outside Repeaty.
+                        if let Ok((disk_hash, _)) =
+                            files::open_cap_file(&assets_dir, Path::new(&path)).and_then(|file| {
+                                files::hash_stable_file(
+                                    file,
+                                    files::media_size_limit_for_path(&path),
+                                )
+                            })
+                            && disk_hash == hash
+                        {
+                            let _ = assets_dir.remove_file(&path);
+                        }
+                    }
+                    _ => {
+                        // Treat missing, symlinked, oversized, or unreadable assets/{path}
+                        // as externally modified: skip deletion and clear pending purge.
                     }
                 }
             }
@@ -813,6 +840,59 @@ mod tests {
         recover(&f.db, &f.root).unwrap();
         assert!(!f.root.exists(format!(".repeaty/media/{path}")));
         assert_eq!(f.root.read(format!("assets/{path}")).unwrap(), b"edited");
+    }
+    #[test]
+    fn recover_skips_oversized_or_symlinked_working_asset_and_clears_pending_purge() {
+        let f = Fixture::new();
+        // Case 1: oversized working asset (> MAX_MEDIA).
+        let huge_path = f.asset("orphan-huge", b"old-huge");
+        f.db.execute(
+            "INSERT INTO attachment_purge VALUES(?1,?2,'[\"orphan-huge\"]')",
+            params![huge_path, files::digest(b"old-huge")],
+        )
+        .unwrap();
+        f.db.execute("DELETE FROM assets WHERE id='orphan-huge'", [])
+            .unwrap();
+        let huge = fs::File::create(f._temp.path().join("assets").join(&huge_path)).unwrap();
+        huge.set_len(MAX_MEDIA as u64 + 1024).unwrap();
+        // Case 2: symlinked working asset (Unix).
+        #[cfg(unix)]
+        let (sym_path, _outside) = {
+            let outside = tempfile::tempdir().unwrap();
+            let target = outside.path().join("external.png");
+            fs::write(&target, b"old-sym").unwrap();
+            let sym_path = f.asset("orphan-sym", b"old-sym");
+            f.db.execute(
+                "INSERT INTO attachment_purge VALUES(?1,?2,'[\"orphan-sym\"]')",
+                params![sym_path, files::digest(b"old-sym")],
+            )
+            .unwrap();
+            f.db.execute("DELETE FROM assets WHERE id='orphan-sym'", [])
+                .unwrap();
+            std::os::unix::fs::symlink(&target, f._temp.path().join("assets").join(&sym_path))
+                .unwrap();
+            (sym_path, outside)
+        };
+
+        recover(&f.db, &f.root).unwrap();
+        let remaining: i64 =
+            f.db.query_row("SELECT COUNT(*) FROM attachment_purge", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(remaining, 0);
+        assert!(!f.root.exists(format!(".repeaty/media/{huge_path}")));
+        assert!(f._temp.path().join("assets").join(&huge_path).exists());
+        #[cfg(unix)]
+        {
+            assert!(!f.root.exists(format!(".repeaty/media/{sym_path}")));
+            assert!(
+                f._temp
+                    .path()
+                    .join("assets")
+                    .join(&sym_path)
+                    .symlink_metadata()
+                    .is_ok()
+            );
+        }
     }
     #[cfg(unix)]
     #[test]
