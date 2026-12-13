@@ -35,7 +35,6 @@ const {
   maxActivity,
   deckCards,
   deckStates,
-  pluginWidgets,
   run,
   editDeck,
   editCard,
@@ -59,9 +58,6 @@ const focusedDeck = computed(
 const focusedState = computed(() => focusedDeck.value && deckStates.value.get(focusedDeck.value.id))
 const focusedDueCount = computed(
   () => (focusedState.value?.learningReady ?? 0) + (focusedState.value?.reviewReady ?? 0),
-)
-const afterDecksWidgets = computed(() =>
-  pluginWidgets.value.filter((entry) => entry.contribution.placement === 'overview.after-decks'),
 )
 watch(
   focusedDeck,
@@ -244,11 +240,14 @@ function addToFocused() {
       </div>
     </section>
 
-    <div v-if="afterDecksWidgets.length" class="b-plugin-section-header">
-      <h2>{{ t(afterDecksWidgets[0]!.contribution.title) }}</h2>
-      <span class="b-plugin-pill">{{ t('插件') }}</span>
-    </div>
-    <PluginWidgetSlot placement="overview.after-decks" />
+    <PluginWidgetSlot placement="overview.after-decks">
+      <template #header="{ title }">
+        <div class="b-plugin-section-header">
+          <h2>{{ title }}</h2>
+          <span class="b-plugin-pill">{{ t('插件') }}</span>
+        </div>
+      </template>
+    </PluginWidgetSlot>
 
     <section class="b-today-section" :aria-label="t('今日')">
       <h2 class="b-today-heading">{{ t('今日') }}</h2>

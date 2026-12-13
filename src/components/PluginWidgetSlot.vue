@@ -18,6 +18,7 @@ const entries = computed(() =>
       :aria-label="t(entry.contribution.title)"
       :data-plugin-widget="`${entry.pluginId}/${entry.contribution.id}`"
     >
+      <slot name="header" :entry="entry" :title="t(entry.contribution.title)" />
       <PluginViewBoundary
         kind="widget"
         :title="t(entry.contribution.title)"

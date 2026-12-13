@@ -145,7 +145,7 @@ onMounted(async () => {
 }
 .capture-actions span,
 .capture-help {
-  color: var(--ink-soft);
+  color: var(--ui-text-muted);
   font-size: var(--font-size-meta);
 }
 </style>
