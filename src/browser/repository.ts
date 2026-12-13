@@ -159,7 +159,9 @@ export function createBrowserRepository(
     for (const entry of retired.values()) for (const meta of entry?.media ?? []) used.add(meta.id)
     for (const entry of backups) {
       for (const meta of entry.library.media) used.add(meta.id)
-      for (const id of entry.operationHistory?.mediaIds ?? []) used.add(id)
+      const history = (entry as AutoBackup & { operationHistory?: OperationHistory })
+        .operationHistory
+      for (const id of history?.mediaIds ?? []) used.add(id)
     }
     for (const snapshot of backupRetired.values())
       for (const entry of snapshot.values())

@@ -225,10 +225,18 @@ const stores = [
   ...recordStores,
 ] as const
 type Transaction = IDBPTransaction<RepeatyDB, typeof stores, 'readwrite'>
-type SyncStatusStores = ('syncState' | 'syncEvents')[]
-type SyncStatusTransaction =
-  | IDBPTransaction<RepeatyDB, typeof stores, 'readonly' | 'readwrite'>
-  | IDBPTransaction<RepeatyDB, SyncStatusStores, 'readonly' | 'readwrite'>
+interface DeviceSeqCursor {
+  readonly key: [string, number]
+  continue(): Promise<DeviceSeqCursor | null>
+}
+interface SyncStatusTx {
+  objectStore(name: 'syncState'): { get(key: 'main'): Promise<SyncStateRecord | undefined> }
+  objectStore(name: 'syncEvents'): {
+    index(name: 'deviceSeq'): {
+      openKeyCursor(): Promise<DeviceSeqCursor | null>
+    }
+  }
+}
 const SYNC_SPLIT_TARGET_BYTES = 4 * 1024 * 1024
 const SYNC_LIST_BATCH_MAX_BYTES = 8 * 1024 * 1024
 const SYNC_EVENT_MAX_BYTES = 10 * 1024 * 1024
@@ -451,7 +459,7 @@ export function createRepository(
     return snapshot
   }
   async function scanSyncEventsClockInTx(
-    tx: SyncStatusTransaction,
+    tx: SyncStatusTx,
     appliedClock?: SyncClock,
   ): Promise<{ pending: number; receivedClock: SyncClock }> {
     const receivedClock: SyncClock = Object.create(null)
@@ -466,7 +474,7 @@ export function createRepository(
     }
     return { pending, receivedClock }
   }
-  async function readSyncStatusInTx(tx: SyncStatusTransaction) {
+  async function readSyncStatusInTx(tx: SyncStatusTx) {
     const state = await tx.objectStore('syncState').get('main')
     if (!state) {
       return {
