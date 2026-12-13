@@ -19,7 +19,7 @@ test('Open folder initializes an empty choice, seeds the starter deck and preser
   page,
 }) => {
   const original = (await status(page)).active!
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   // The native-picker fixture supplies a real, new, empty temporary folder.
   await page.getByRole('button', { name: '打开目录', exact: true }).click()
@@ -32,7 +32,7 @@ test('Open folder initializes an empty choice, seeds the starter deck and preser
   const saved = await storedLibrary(page)
   expect(saved.cards).toHaveLength(27)
 
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   await page.getByRole('button', { name: '关闭目录', exact: true }).click()
   await expect(page.locator('.workspace-welcome')).toBeVisible()

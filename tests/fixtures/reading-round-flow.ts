@@ -119,7 +119,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await expect(page.getByRole('region', { name: 'Reading round', exact: true })).toHaveCount(0)
   await setInterfaceLanguage(page, 'zh-CN')
 
-  await clickMainNav(page, '数据与备份')
+  await clickMainNav(page, '备份与恢复')
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)

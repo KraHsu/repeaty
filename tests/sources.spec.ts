@@ -72,7 +72,7 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   await page.getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: /良好/ }).click()
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const sourceBeforeBackup = ((await storedLibrary(page)).sources as { value: Source }[])[0]!.value
   expect(sourceBeforeBackup).toMatchObject(source)
   const backupDownload = page.waitForEvent('download')

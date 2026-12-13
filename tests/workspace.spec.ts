@@ -71,7 +71,7 @@ test('backup export and confirmed restore retain cards, and malformed imports do
   page,
 }) => {
   await createCard(page)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
   const download = await downloadPromise
@@ -244,7 +244,7 @@ test('image/audio survive backup, deletion and automatic snapshot recovery', asy
     .getByLabel('背面图片 / 音频')
     .setInputFiles({ name: 'sample.wav', mimeType: 'audio/wav', buffer: wav })
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
   const backup = JSON.parse(await readFile((await (await downloadPromise).path())!, 'utf8'))
@@ -253,7 +253,7 @@ test('image/audio survive backup, deletion and automatic snapshot recovery', asy
   await page.getByRole('button', { name: '全部卡片' }).click()
   await page.getByRole('button', { name: '删除卡片 What is active recall?', exact: true }).click()
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page
     .locator('.snapshot-list li')
     .filter({ hasText: '删除笔记前' })
@@ -269,7 +269,7 @@ test('image/audio survive backup, deletion and automatic snapshot recovery', asy
 
 test('production shell reopens offline with persisted content', async ({ page, context }) => {
   await createCard(page)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
@@ -362,7 +362,7 @@ test('continuous authoring, selected cloze, Markdown, formulas and image paste p
   await expect(page.locator('.note-preview strong')).toHaveText('Formula')
   await expect(page.locator('.note-preview .katex')).toHaveCount(2)
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })

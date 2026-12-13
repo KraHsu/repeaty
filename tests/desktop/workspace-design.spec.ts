@@ -27,7 +27,7 @@ test('workspace file review remains readable at desktop and narrow widths', asyn
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   const dismiss = page.getByRole('button', { name: '关闭提示', exact: true })
   if (await dismiss.isVisible()) await dismiss.click()
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   await page.locator('.workspace-file').filter({ hasText: 'notes/间隔复习.md' }).click()
   await expect(page.getByRole('button', { name: '接受修改', exact: true })).toBeVisible()

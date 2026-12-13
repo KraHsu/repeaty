@@ -12,7 +12,7 @@ test('complete backups round-trip into a new workspace and restore selected file
 }, info) => {
   test.setTimeout(120_000)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByRole('button', { name: '添加入门卡组', exact: true }).click()
   const section = page.getByRole('region', { name: '完整工作目录备份' })
   await section.getByRole('button', { name: '选择备份目录', exact: true }).click()
@@ -42,7 +42,7 @@ test('complete backups round-trip into a new workspace and restore selected file
   ).toBeVisible()
   await dialog.getByRole('button', { name: '打开恢复的工作目录', exact: true }).click()
   await expect(page.locator('.b-focus-card h2')).toContainText('FSRS')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await expect(page.getByRole('button', { name: '选择备份目录', exact: true })).toBeVisible()
   await page.locator('.recovery-maintenance summary').click()
   await page.getByRole('button', { name: '检查数据库', exact: true }).click()
@@ -53,14 +53,14 @@ test('backup policy persists and recovery controls remain usable in dark and nar
   page,
 }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByRole('button', { name: '选择备份目录', exact: true }).click()
   const policy = page.locator('.recovery-policy')
   await policy.locator('summary').click()
   await policy.getByRole('switch').check()
   await policy.getByRole('button', { name: '保存规则', exact: true }).click()
   await page.reload()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await expect(page.getByText('自动备份已开启', { exact: true })).toBeVisible()
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await expect(page.getByRole('button', { name: '打开完整备份', exact: true })).toBeEnabled()
@@ -79,11 +79,11 @@ test('backup policy persists and recovery controls remain usable in dark and nar
 })
 
 test('restores a complete backup when there is no open workspace', async ({ page }) => {
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByRole('button', { name: '选择备份目录', exact: true }).click()
   await page.getByRole('button', { name: '立即备份', exact: true }).click()
   await expect(page.getByRole('button', { name: '预览与恢复', exact: true })).toHaveCount(1)
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await page.getByRole('button', { name: '关闭目录', exact: true }).click()
   await page.getByRole('button', { name: '打开完整备份', exact: true }).click()
   const preview = page.getByRole('dialog')

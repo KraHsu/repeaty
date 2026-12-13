@@ -57,7 +57,7 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(plugins).toHaveAttribute('title', '插件')
   await expect(plugins.locator('.nav-label')).toBeHidden()
   await expect(plugins.locator('svg')).toBeVisible()
-  const help = page.locator('.main-nav').getByRole('button', { name: '帮助', exact: true })
+  const help = page.locator('.main-nav').getByRole('button', { name: '快捷键', exact: true })
   await expect(help.locator('.nav-label')).toBeHidden()
   await expect(help.locator('svg')).toBeVisible()
   await help.click()
@@ -80,7 +80,7 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-collapsed/)
   await expect(settings.locator('.nav-label')).toBeVisible()
   await expect(plugins.locator('.nav-label')).toBeVisible()
-  await expect(help.locator('.nav-label')).toHaveText('帮助')
+  await expect(help.locator('.nav-label')).toHaveText('快捷键')
   await expect(help.locator('.nav-label')).toBeVisible()
 }
 
@@ -89,7 +89,7 @@ export async function sidebarToggleFlow(page: Page) {
   await expect(page.getByRole('button', { name: '创建卡组', exact: true }).first()).toBeEnabled()
   const toggle = page.locator('.sidebar-toggle')
   const separator = page.getByRole('separator', { name: '调整侧栏宽度', exact: true })
-  const help = page.locator('.main-nav').getByRole('button', { name: '帮助', exact: true })
+  const help = page.locator('.main-nav').getByRole('button', { name: '快捷键', exact: true })
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(toggle).toHaveAttribute('aria-controls', 'primary-navigation')
   const origin = (await toggle.boundingBox())!
@@ -108,18 +108,28 @@ export async function sidebarToggleFlow(page: Page) {
   }
   await page.mouse.click(center.x, center.y)
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  const groupHeading = page.locator('.sidebar-group-heading[data-group="management"]')
-  await expect(groupHeading).toBeVisible()
-  await expect(groupHeading).toHaveText('资料与管理')
+  const libraryHeading = page.locator('.sidebar-group-heading[data-group="library"]')
+  const systemHeading = page.locator('.sidebar-group-heading[data-group="system"]')
+  await expect(libraryHeading).toBeVisible()
+  await expect(libraryHeading).toHaveText('资料库')
+  await expect(systemHeading).toBeVisible()
+  await expect(systemHeading).toHaveText('系统')
   const materials = (await page
     .locator('.main-nav')
     .getByRole('button', { name: '学习材料', exact: true })
     .boundingBox())!
-  const management = (await page
+  const library = (await page
     .locator('.main-nav')
-    .getByRole('button', { name: '数据与备份', exact: true })
+    .getByRole('button', { name: '学习库', exact: true })
     .boundingBox())!
-  const headingBox = (await groupHeading.boundingBox())!
-  expect(headingBox.y).toBeGreaterThanOrEqual(materials.y + materials.height)
-  expect(headingBox.y + headingBox.height).toBeLessThanOrEqual(management.y)
+  const backup = (await page
+    .locator('.main-nav')
+    .getByRole('button', { name: '备份与恢复', exact: true })
+    .boundingBox())!
+  const libraryHeadingBox = (await libraryHeading.boundingBox())!
+  const systemHeadingBox = (await systemHeading.boundingBox())!
+  expect(libraryHeadingBox.y).toBeGreaterThanOrEqual(materials.y + materials.height)
+  expect(libraryHeadingBox.y + libraryHeadingBox.height).toBeLessThanOrEqual(library.y)
+  expect(systemHeadingBox.y).toBeGreaterThanOrEqual(library.y + library.height)
+  expect(systemHeadingBox.y + systemHeadingBox.height).toBeLessThanOrEqual(backup.y)
 }

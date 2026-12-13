@@ -28,7 +28,8 @@ test('128 MiB of image/audio and long text survive archive restore, offline revi
     createWriteStream(path),
   )
   await page.goto('./')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles(path)
   await expect(page.getByRole('dialog')).toContainText('2 张卡片', { timeout: 30_000 })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
@@ -37,6 +38,7 @@ test('128 MiB of image/audio and long text survive archive restore, offline revi
     await navigator.serviceWorker.ready
   })
   // A corrupt import must not replace the now-persisted media collection.
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'broken.repeaty',
     mimeType: 'application/zip',
@@ -100,7 +102,7 @@ test('128 MiB of image/audio and long text survive archive restore, offline revi
   await page.getByRole('button', { name: '显示答案' }).click()
   await expect(page.locator('.card-answer .card-content')).toHaveText(back)
   await expect(page.locator('audio')).toHaveCount(15)
-  await clickMainNav(page, '数据与备份')
+  await clickMainNav(page, '备份与恢复')
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const exported = await download

@@ -28,7 +28,8 @@ async function prepare(page: Page, info: TestInfo) {
   initial.notes = []
   initial.cards = []
   const library = addSource(initial, prepared.source, prepared.asset)
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'formula-source.json',
     mimeType: 'application/json',
@@ -120,7 +121,7 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
   await expect.poll(async () => (await localLibrary(page)).cards.length).toBe(1)
   expect((await localLibrary(page)).reviews).toHaveLength(0)
 
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
   const path = await (await download).path()

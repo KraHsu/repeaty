@@ -50,10 +50,9 @@ const Settings = {
     ]);
   },
 };
-if (id === 'external-check') api.registerSettings({ id: 'main', title: 'External Check', component: Settings });
+api.registerSettings({ id: 'main', title: 'External Check', component: Settings });
 export default {
   id, label: 'External Check', kind: 'frontend', version: 1,
-  ...(id === 'external-check' ? {} : { settings: Settings }),
   reviewPanel: { props: ['card'], setup(props) { return () => h('aside', { 'data-testid': 'external-review' }, version + ': ' + props.card.front); } },
   dispose() { counters.disposed++; },
 };
@@ -111,7 +110,7 @@ test('installs independent code, reloads versions and retains records and privat
   page,
 }) => {
   const library = fixture({ front: 'External plugin review check', back: 'An answer' })
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'external-runtime.json',
     mimeType: 'application/json',

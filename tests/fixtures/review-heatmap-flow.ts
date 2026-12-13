@@ -198,7 +198,8 @@ export async function reviewHeatmapFlow(page: Page, info: TestInfo, edition: 'we
   page.on('pageerror', (error) => errors.push(error.message))
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'official-heatmap-library.json',
     mimeType: 'application/json',
@@ -220,7 +221,10 @@ export async function reviewHeatmapFlow(page: Page, info: TestInfo, edition: 'we
   await total(page, 1)
   await expect.poll(async () => (await storedLibrary(page)).reviews).toHaveLength(1)
   // The general undo remains available on overview and updates the already-mounted widget.
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await total(page, 0)
   await expect.poll(() => storedLibrary(page)).toEqual(originalRecords)
   await rateOnce(page)
@@ -271,7 +275,7 @@ export async function reviewHeatmapFlow(page: Page, info: TestInfo, edition: 'we
   expectLearningPreserved(await storedLibrary(page), reviewedRecords)
 
   if (edition === 'desktop') {
-    await nav(page, '工作目录').click()
+    await nav(page, '学习库').click()
     const originalPath = await page.locator('.workspace-active .workspace-path').textContent()
     await page.getByRole('button', { name: '创建学习库', exact: true }).click()
     // Successful native library changes reload the page with the new workspace.
@@ -280,7 +284,7 @@ export async function reviewHeatmapFlow(page: Page, info: TestInfo, edition: 'we
     await installOfficialHeatmap(page)
     await nav(page, '学习概览').click()
     await total(page, 0)
-    await nav(page, '工作目录').click()
+    await nav(page, '学习库').click()
     await page.locator('.workspace-recent-entry').filter({ hasText: originalPath! }).click()
     await expect(page.locator('.app-page-header h1')).toHaveText('学习概览')
     await total(page, 1)
@@ -320,7 +324,8 @@ export async function yearlyHeatmapFlow(page: Page, info: TestInfo) {
       })
     }
   }
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'heatmap-year.json',
     mimeType: 'application/json',

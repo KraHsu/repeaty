@@ -53,7 +53,8 @@ export async function restoreFilters(page: Page) {
     library,
     async (id) => assets.find((a) => a.meta.id === id)?.blob,
   ))!
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'source-filters.repeaty',
     mimeType: 'application/zip',

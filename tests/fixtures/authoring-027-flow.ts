@@ -9,7 +9,7 @@ import { modalOutsidePoint, setResponsiveViewport } from './viewport-flow'
 
 async function undoAction(page: Page, shortcut = 'Control+z') {
   // A new question can render before the surrounding save promise has settled.
-  await expect(page.getByRole('button', { name: '撤销', exact: true })).toBeEnabled()
+  await expect(page.locator('.topbar').getByRole('button', { name: /^撤销：/ })).toBeEnabled()
   await page.keyboard.press(shortcut)
 }
 

@@ -62,7 +62,7 @@ test('study settings, inherited priorities and explicit new-card balancing use p
     })
   }
   const library = fixture({ front: '待安排的新卡', back: '只有明确确认后才改变首次学习日期。' })
-  await nav('数据与备份').click()
+  await nav('备份与恢复').click()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'study-controls.json',
     mimeType: 'application/json',
@@ -78,7 +78,10 @@ test('study settings, inherited priorities and explicit new-card balancing use p
   await expect
     .poll(async () => (await localLibrary(page)).studySettings[0])
     .toMatchObject({ dayStartHour: 4, maxIntervalDays: 500 })
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await expect(page.getByRole('spinbutton', { name: '学习日开始时间', exact: true })).toHaveValue(
     '0',
   )
@@ -130,7 +133,10 @@ test('study settings, inherited priorities and explicit new-card balancing use p
   await expect
     .poll(async () => (await localLibrary(page)).cards[0]!.schedule.due)
     .not.toBe(library.cards[0]!.schedule.due)
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await expect
     .poll(async () => (await localLibrary(page)).cards[0]!.schedule.due)
     .toBe(library.cards[0]!.schedule.due)

@@ -76,7 +76,7 @@ for (const width of [1440, 500]) {
   }, info) => {
     await page.setViewportSize({ width, height: 1400 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+    await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
     await page.getByLabel('导入备份文件').setInputFiles({
       name: 'review-layout.json',
       mimeType: 'application/json',

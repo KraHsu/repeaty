@@ -24,7 +24,8 @@ async function prepare(page: Page, plugin: string) {
   const library = fixture()
   library.notes = []
   library.cards = []
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'empty.json',
     mimeType: 'application/json',
@@ -277,7 +278,10 @@ export async function documentReaderFlow(page: Page) {
     .click()
   await page.getByRole('button', { name: '完成本章', exact: true }).click()
   await expect(page.getByRole('button', { name: '本章已完成', exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await expect(page.getByRole('button', { name: '完成本章', exact: true })).toBeEnabled()
   await expect
     .poll(

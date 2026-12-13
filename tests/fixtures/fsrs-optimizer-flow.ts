@@ -86,7 +86,8 @@ export async function fsrsOptimizerFlow(page: Page, info: TestInfo, workspaceSwi
   await page.setViewportSize({ width: 1440, height: 1100 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   const library = optimizerHistoryLibrary()
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'fsrs-history.json',
     mimeType: 'application/json',
@@ -224,7 +225,7 @@ export async function fsrsOptimizerFlow(page: Page, info: TestInfo, workspaceSwi
     expect(errors).toEqual([])
     return
   }
-  await nav(page, '工作目录').click()
+  await nav(page, '学习库').click()
   const originalPath = await page.locator('.workspace-active .workspace-path').textContent()
   await page.getByRole('button', { name: '创建学习库', exact: true }).click()
   await expect(page.locator('.app-page-header h1')).toHaveText('学习概览')
@@ -233,7 +234,7 @@ export async function fsrsOptimizerFlow(page: Page, info: TestInfo, workspaceSwi
   await open(page)
   await expect(panel(page).getByRole('button', { name: '开始训练', exact: true })).toBeDisabled()
   await expect(panel(page).locator('tbody tr')).toHaveCount(0)
-  await nav(page, '工作目录').click()
+  await nav(page, '学习库').click()
   await page.locator('.workspace-recent-entry').filter({ hasText: originalPath! }).click()
   await expect(page.locator('.app-page-header h1')).toHaveText('学习概览')
   await open(page)
