@@ -8,6 +8,51 @@ export interface PageGeometry {
   crop: number[]
 }
 
+/** Walk descendant Text nodes so nested spans or split text nodes never trigger IndexSizeError. */
+export function textOffsetRange(span: Node, from: number, to: number): Range | undefined {
+  const owner = span.ownerDocument ?? document
+  const startTarget = Math.max(0, from),
+    endTarget = Math.max(startTarget, to)
+  if (!Number.isFinite(startTarget) || !Number.isFinite(endTarget) || endTarget <= startTarget)
+    return
+  const walker = owner.createTreeWalker(span, NodeFilter.SHOW_TEXT)
+  let cursor = 0,
+    startNode: Text | undefined,
+    startOffset = 0,
+    endNode: Text | undefined,
+    endOffset = 0
+  let node = walker.nextNode() as Text | null
+  while (node) {
+    const length = node.data.length
+    const next = cursor + length
+    if (!startNode && length > 0 && startTarget < next) {
+      startNode = node
+      startOffset = Math.max(0, Math.min(length, startTarget - cursor))
+    }
+    if (startNode && endTarget <= next) {
+      endNode = node
+      endOffset = Math.max(0, Math.min(length, endTarget - cursor))
+      break
+    }
+    if (length > 0) {
+      endNode = node
+      endOffset = length
+    }
+    cursor = next
+    node = walker.nextNode() as Text | null
+  }
+  if (!startNode || !endNode) return
+  if (startNode === endNode && endOffset <= startOffset) return
+  try {
+    const range = owner.createRange()
+    range.setStart(startNode, startOffset)
+    range.setEnd(endNode, endOffset)
+    return range.collapsed ? undefined : range
+  } catch {
+    return undefined
+  }
+}
+
 /** Map DOM boundaries to immutable projection offsets, rather than searching for selected words. */
 export function collectSelection(
   range: Range,

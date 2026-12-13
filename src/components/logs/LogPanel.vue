@@ -47,6 +47,7 @@ const {
 
 const feedback = shallowRef('')
 const wrapLines = shallowRef(true)
+const panelRef = shallowRef<HTMLElement>()
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 
 function showFeedback(message: string) {
@@ -180,8 +181,15 @@ function handleScrimPointerCancel() {
   outsidePointer = undefined
 }
 
+function hasBlockingModal() {
+  return [...document.querySelectorAll('[data-app-modal-content], dialog[open]')].some(
+    (el) => el !== panelRef.value && !panelRef.value?.contains(el),
+  )
+}
+
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+    if (hasBlockingModal()) return
     event.preventDefault()
     closeLogPanel()
   }
@@ -217,11 +225,13 @@ onUnmounted(() => {
   />
   <section
     v-if="open"
+    ref="panelRef"
     class="log-panel"
     :class="{
       'log-panel-resizing': resizing && !mobileSheet,
       'log-panel-mobile-sheet': mobileSheet,
     }"
+    :data-app-modal-content="mobileSheet ? '' : undefined"
     :style="mobileSheet ? undefined : { height: `${props.height}px` }"
     :role="mobileSheet ? 'dialog' : undefined"
     :aria-modal="mobileSheet ? true : undefined"

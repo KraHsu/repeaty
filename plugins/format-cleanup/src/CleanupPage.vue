@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { text } from './text'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   AppPage,
   SettingField,
@@ -64,10 +64,13 @@ onBeforeUnmount(() => {
 async function prepare() {
   clear()
   busy.value = true
-  const pending = new AbortController()
-  controller = pending
+  let pending: AbortController | undefined
   try {
     await refresh()
+    await nextTick()
+    if (!alive) return
+    pending = new AbortController()
+    controller = pending
     const snapshot = materials.snapshot(),
       source = snapshot.sources.find((source) => source.id === selected.value)
     if (!source) throw new Error('请选择材料。')
@@ -91,10 +94,10 @@ async function prepare() {
       operationId: crypto.randomUUID(),
     }
   } catch (reason) {
-    if (alive && !pending.signal.aborted)
+    if (alive && !pending?.signal.aborted)
       error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
-    if (alive && controller === pending) busy.value = false
+    if (alive && (!pending || controller === pending)) busy.value = false
   }
 }
 async function apply() {

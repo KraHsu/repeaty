@@ -161,6 +161,7 @@ async function searchIndex() {
     scope = currentScope.value,
     current = ++indexGeneration
   indexSearching.value = true
+  indexReading.value = false
   error.value = indexNotice.value = ''
   indexPreview.value = undefined
   indexResult.value = undefined
@@ -560,7 +561,7 @@ function date(value?: string) {
             >
           </UiNotice>
           <p v-if="running" role="status" class="connection-progress">
-            {{ controller.progress.value || t('正在检查来源…') }}
+            {{ controller.progressFor(selected.id) || t('正在检查来源…') }}
           </p>
           <template v-if="selected.mode === 'index'">
             <p class="form-note">

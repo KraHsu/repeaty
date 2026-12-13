@@ -83,7 +83,7 @@ export function htmlToMarkdown(input: string, resource?: (url: string) => string
     if (tag === 'img') {
       const src = resource?.(attr('src') || '')
       return src
-        ? `![${escape(attr('alt') || '')}](${src})`
+        ? `![${escape(attr('alt') || '')}](${src.replaceAll('(', '%28').replaceAll(')', '%29')})`
         : attr('alt')
           ? `［${escape(attr('alt')!)}］`
           : ''

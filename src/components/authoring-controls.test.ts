@@ -256,3 +256,97 @@ it('prevents duplicate NoteEditor submissions before parent busy propagates (R6)
   await nextTick()
   expect(host.querySelector<HTMLFieldSetElement>('fieldset')!.disabled).toBe(false)
 })
+
+it('clones reactive plugin payloads without DataCloneError, closes draft mode on Mod+Enter, and guards addCloze after unmount', async () => {
+  const library = fixture()
+  const createdId = library.notes[0]!.id
+  const onContinuousClose = vi.fn()
+  const submit = vi.fn(async () => createdId)
+
+  // 1) Continuous creation with reactive nested plugin payload must not throw DataCloneError.
+  const host = mount(NoteEditor, {
+    library,
+    busy: false,
+    initial: {
+      front: 'Plugin question',
+      back: 'Plugin answer',
+      plugin: { id: 'demo-plugin', version: 1, data: { nested: ['a', 'b'] } },
+    },
+    submit,
+    getMedia: async () => undefined,
+    onClose: onContinuousClose,
+  })
+  await nextTick()
+  const saveAndContinue = [...host.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
+    btn.textContent?.includes('保存并继续'),
+  )!
+  expect(saveAndContinue).toBeDefined()
+  saveAndContinue.click()
+  await nextTick()
+  await nextTick()
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(onContinuousClose).not.toHaveBeenCalled()
+
+  // Navigating back to the created card and returning to the new-card slot invokes
+  // captureNewCardDraft() and restoreNewCardSlot() on reactive form.plugin.
+  const navButtons = () => [
+    ...host.querySelectorAll<HTMLButtonElement>('button.editor-session-nav'),
+  ]
+  const prevBtn = navButtons().find((btn) => btn.textContent?.includes('上一张'))!
+  expect(prevBtn).toBeDefined()
+  expect(() => prevBtn.click()).not.toThrow()
+  await nextTick()
+  const nextBtn = navButtons().find((btn) => btn.textContent?.includes('下一张'))!
+  expect(nextBtn).toBeDefined()
+  expect(() => nextBtn.click()).not.toThrow()
+  await nextTick()
+
+  // 2) Draft mode Mod+Enter closes cleanly instead of staying open in continuous mode.
+  const draftSubmit = vi.fn(async () => true)
+  const onDraftClose = vi.fn()
+  const draftHost = mount(NoteEditor, {
+    library,
+    busy: false,
+    draft: true,
+    initial: { front: 'Draft front', back: 'Draft back' },
+    submit: draftSubmit,
+    getMedia: async () => undefined,
+    onClose: onDraftClose,
+  })
+  await nextTick()
+  const form = draftHost.querySelector('form')!
+  form.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }),
+  )
+  await nextTick()
+  await nextTick()
+  expect(draftSubmit).toHaveBeenCalledTimes(1)
+  expect(onDraftClose).toHaveBeenCalledTimes(1)
+
+  // 3) addCloze unmounting mid-nextTick must not throw on detached frontInput ref.
+  const clozeHost = document.createElement('div')
+  document.body.append(clozeHost)
+  const clozeApp = createApp({
+    render: () =>
+      h(NoteEditor, {
+        library,
+        busy: false,
+        initial: { front: 'Capital of France is Paris', back: '' },
+        submit,
+        getMedia: async () => undefined,
+        onClose: vi.fn(),
+      }),
+  })
+  clozeApp.mount(clozeHost)
+  await nextTick()
+  const frontArea = clozeHost.querySelector<HTMLTextAreaElement>('textarea')!
+  frontArea.setSelectionRange(21, 26)
+  const clozeBtn = [...clozeHost.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
+    btn.textContent?.includes('挖空'),
+  )!
+  clozeBtn.click()
+  clozeApp.unmount()
+  clozeHost.remove()
+  await nextTick()
+  await nextTick()
+})

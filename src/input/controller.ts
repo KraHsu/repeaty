@@ -78,14 +78,17 @@ export function createInputController(scope: Ref<string>) {
     error.value = ''
   }
   const stop = watch(scope, restore, { immediate: true, flush: 'sync' })
-  function bindings(id: string) {
+  function defaultBindings(id: string) {
     return (
-      (Object.hasOwn(state.value.shortcuts, id) ? state.value.shortcuts[id] : undefined) ??
       commands.value
         .find((entry) => entry.id === id)
         ?.defaultShortcuts?.map(normalizeChord)
-        .filter((value): value is string => !!value) ??
-      []
+        .filter((value): value is string => !!value) ?? []
+    )
+  }
+  function bindings(id: string, prefs: InputPreferences = state.value) {
+    return (
+      (Object.hasOwn(prefs.shortcuts, id) ? prefs.shortcuts[id] : undefined) ?? defaultBindings(id)
     )
   }
   function register(command: InputCommand) {
@@ -142,19 +145,21 @@ export function createInputController(scope: Ref<string>) {
         if (!alive || expectedScope !== scope.value || expectedRevision !== revision)
           throw new Error('学习库已切换，请重新打开设置。')
         const value = normalizeInputPreferences(update(state.value))
-        await persistSetting(INPUT_SETTINGS_KEY, JSON.stringify(value))
+        try {
+          await persistSetting(INPUT_SETTINGS_KEY, JSON.stringify(value))
+        } catch (issue) {
+          if (alive && expectedScope === scope.value && expectedRevision === revision)
+            error.value = '设置未能保存，请重试。'
+          throw issue
+        }
         if (!alive || expectedScope !== scope.value || expectedRevision !== revision) return
         state.value = value
         error.value = ''
       })
     queue = work
-    return work.catch((issue: unknown) => {
-      if (alive && expectedScope === scope.value && expectedRevision === revision)
-        error.value = '设置未能保存，请重试。'
-      throw issue
-    })
+    return work
   }
-  function conflicts(id: string, chords: readonly string[]) {
+  function conflicts(id: string, chords: readonly string[], prefs: InputPreferences = state.value) {
     const command = commands.value.find((entry) => entry.id === id)
     return commands.value.filter((other) => {
       if (id === other.id || !command) return false
@@ -170,7 +175,7 @@ export function createInputController(scope: Ref<string>) {
       if ([id, other.id].includes('app.cards') && [id, other.id].includes('review.bury'))
         return false
       return chords.some((key) =>
-        bindings(other.id).some((candidate) => chordsOverlap(key, candidate)),
+        bindings(other.id, prefs).some((candidate) => chordsOverlap(key, candidate)),
       )
     })
   }
@@ -208,26 +213,33 @@ export function createInputController(scope: Ref<string>) {
       )
     },
     saveShortcuts(id: string, values: string[]) {
-      if (values.length > 3 || values.some((value) => !normalizeChord(value)))
+      const normalized = values.map((value) => normalizeChord(value))
+      if (values.length > 3 || normalized.some((value) => !value))
         return Promise.reject(new Error('快捷键格式无效。'))
-      if (
-        commands.value.find((entry) => entry.id === id)?.context === 'editor' &&
-        values.some((value) => !editorChordAllowed(value))
-      )
-        return Promise.reject(
-          new Error('编辑命令需要组合键，不能占用原生撤销、选区或剪贴板快捷键。'),
+      const chords = [...new Set(normalized as string[])]
+      return save((previous) => {
+        if (
+          commands.value.find((entry) => entry.id === id)?.context === 'editor' &&
+          chords.some((value) => !editorChordAllowed(value))
         )
-      if (conflicts(id, values).length)
-        return Promise.reject(new Error('快捷键与其他命令冲突，请先修改冲突项。'))
-      return save((previous) => ({
-        ...previous,
-        shortcuts: { ...previous.shortcuts, [id]: values },
-      }))
+          throw new Error('编辑命令需要组合键，不能占用原生撤销、选区或剪贴板快捷键。')
+        if (conflicts(id, chords, previous).length)
+          throw new Error('快捷键与其他命令冲突，请先修改冲突项。')
+        return {
+          ...previous,
+          shortcuts: { ...previous.shortcuts, [id]: chords },
+        }
+      })
     },
     resetShortcuts(id?: string) {
       return save((previous) => {
         const shortcuts = { ...previous.shortcuts }
-        if (id) delete shortcuts[id]
+        if (id) {
+          const restored = defaultBindings(id)
+          if (conflicts(id, restored, previous).length)
+            throw new Error('快捷键与其他命令冲突，请先修改冲突项。')
+          delete shortcuts[id]
+        }
         return { ...previous, shortcuts: id ? shortcuts : {} }
       })
     },

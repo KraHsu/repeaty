@@ -40,4 +40,4 @@ KaTeX 采用 MIT 许可，见 `LICENSE-KATEX.txt`。样式仅保留 WOFF2 字体
 
 ## 许可证
 
-Copyright (c) 2026 CharlesHsu。此官方插件按 AGPL-3.0-only 分发，完整协议见包内 `assets/licenses/AGPL-3.0.txt`；[对应源代码](https://github.com/KraHsu/repeaty/tree/codex/learning-scope/plugins/visual-occlusion)。第三方组件继续遵循各自许可证。
+Copyright (c) 2026 CharlesHsu。此官方插件按 AGPL-3.0-only 分发，完整协议见包内 `assets/licenses/AGPL-3.0.txt`；[对应源代码](https://github.com/KraHsu/repeaty/tree/main/plugins/visual-occlusion)。第三方组件继续遵循各自许可证。

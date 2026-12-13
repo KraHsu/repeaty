@@ -221,6 +221,13 @@ export function createApplication() {
     beforeLeave,
     beforeClose: () => studyActivity.close(),
   })
+  function openAddSource() {
+    if (views.activeSource.value?.openImport) {
+      void views.activeSource.value.openImport()
+      return true
+    }
+    return false
+  }
   return {
     ...base,
     ...clock,
@@ -233,6 +240,7 @@ export function createApplication() {
     ...study,
     ...transfers,
     ...extensions,
+    openAddSource,
     beforeLeave,
     pluginReviews,
     automationConsent,

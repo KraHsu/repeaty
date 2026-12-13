@@ -105,6 +105,7 @@ const categories = computed(() => {
     'study.review': t('复习'),
     connections: t('连接'),
     'connections.mcp': t('MCP 连接'),
+    'connections.capture': t('快捷收集'),
     'connections.sync': t('设备同步'),
     'connections.proxy': t('网络代理'),
     workspace: t('工作目录'),

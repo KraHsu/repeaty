@@ -102,12 +102,28 @@ function rotation(value: Rotation) {
   if (props.modelValue.kind === 'image') update({ rotation: value })
 }
 function coordinate(axis: keyof Rect, value: SettingValue) {
-  if (!active.value || !('x' in active.value)) return
-  const region = { ...active.value, [axis]: Math.max(0, Math.min(100, Number(value))) / 100 }
+  if (
+    !active.value ||
+    !('x' in active.value) ||
+    value === '' ||
+    typeof value === 'boolean' ||
+    Array.isArray(value)
+  )
+    return
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return
+  const region = { ...active.value, [axis]: Math.max(0, Math.min(100, numeric)) / 100 }
   region.width = Math.max(0.001, Math.min(region.width, 1 - region.x))
   region.height = Math.max(0.001, Math.min(region.height, 1 - region.y))
   region.x = Math.min(region.x, 1 - region.width)
   region.y = Math.min(region.y, 1 - region.height)
+  if (
+    !Number.isFinite(region.x) ||
+    !Number.isFinite(region.y) ||
+    !Number.isFinite(region.width) ||
+    !Number.isFinite(region.height)
+  )
+    return
   change(region)
 }
 </script>

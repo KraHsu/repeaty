@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, shallowReactive, type App } from 'vue'
 import SettingsPage from './SettingsPage.vue'
+import { setLocale } from '../i18n'
 import type { PluginInstallation } from '../plugins/types'
 import type { SettingsEntry } from '../settings/types'
 
@@ -72,6 +73,7 @@ beforeEach(() => {
 afterEach(() => {
   app?.unmount()
   host.remove()
+  setLocale('zh-CN')
 })
 function plugin(path: string[]) {
   boundary.state.installations.push({
@@ -285,4 +287,14 @@ it('preserves the active category detail when resizing from desktop to mobile vi
   await nextTick()
   expect(host.querySelector('.settings-mobile-root')).not.toBeNull()
   expect(host.querySelector('.settings-mobile-detail')).toBeNull()
+})
+
+it('uses the canonical localized title for connections.capture across locales', async () => {
+  plugin(['connections', 'capture'])
+  mount()
+  await nextTick()
+  expect(category('connections.capture').textContent?.trim()).toBe('快捷收集')
+  setLocale('en')
+  await nextTick()
+  expect(category('connections.capture').textContent?.trim()).toBe('Quick capture')
 })

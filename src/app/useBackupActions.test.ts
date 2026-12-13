@@ -145,4 +145,65 @@ describe('useBackupActions concurrency guards (R7)', () => {
     expect(actions.transfer.value).toBeUndefined()
     expect(createObjectURL).toHaveBeenCalledOnce()
   })
+
+  it('aborts file-picker export and never reads the new workspace if scope switches during save picker', async () => {
+    const pickerGate = deferred<FileSystemFileHandle>()
+    const writableAbort = vi.fn(async () => {})
+    const writable = { abort: writableAbort } as unknown as FileSystemWritableFileStream
+    const createWritable = vi.fn(async () => writable)
+    const picker = vi.fn(() => pickerGate.promise)
+    ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = picker
+    try {
+      const { actions, scope, exportArchive, notice } = setup()
+      const exporting = actions.exportData('file')
+      scope.value = 'local:two'
+      pickerGate.resolve({ createWritable } as unknown as FileSystemFileHandle)
+      await exporting
+      expect(createWritable).not.toHaveBeenCalled()
+      expect(exportArchive).not.toHaveBeenCalled()
+      expect(notice.value).toBeNull()
+
+      // Switch while createWritable() is awaiting -> must abort writable and skip exportArchive.
+      const writableGate = deferred<FileSystemWritableFileStream>()
+      picker.mockResolvedValueOnce({
+        createWritable: () => writableGate.promise,
+      } as unknown as FileSystemFileHandle)
+      const second = actions.exportData('file')
+      await vi.waitFor(() => expect(picker).toHaveBeenCalledTimes(2))
+      scope.value = 'local:three'
+      writableGate.resolve(writable)
+      await second
+      expect(writableAbort).toHaveBeenCalledOnce()
+      expect(exportArchive).not.toHaveBeenCalled()
+      expect(notice.value).toBeNull()
+    } finally {
+      delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker
+    }
+  })
+
+  it('cancels json export cleanly without downloading when scope switches or user cancels', async () => {
+    const { actions, scope, exportData, notice } = setup()
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:json')
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const firstGate = deferred<string>()
+    exportData.mockReturnValueOnce(firstGate.promise)
+
+    const switching = actions.exportData('json')
+    scope.value = 'local:two'
+    firstGate.resolve(JSON.stringify(emptyLibrary()))
+    await switching
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(click).not.toHaveBeenCalled()
+    expect(notice.value).toBeNull()
+
+    const secondGate = deferred<string>()
+    exportData.mockReturnValueOnce(secondGate.promise)
+    const canceling = actions.exportData('json')
+    actions.cancelTransfer()
+    secondGate.resolve(JSON.stringify(emptyLibrary()))
+    await canceling
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(click).not.toHaveBeenCalled()
+    expect(notice.value).toEqual({ text: '已取消备份操作', error: false })
+  })
 })

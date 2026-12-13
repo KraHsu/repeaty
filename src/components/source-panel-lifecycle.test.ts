@@ -431,3 +431,109 @@ it('keeps read-only excerpt location enabled and focused during background persi
   locate.click()
   expect(readerLocation).toHaveBeenCalledOnce()
 })
+
+it('resets arranging state on scope change and keeps mobile reader open when stopRound fails to save', async () => {
+  const originalMatchMedia = window.matchMedia
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width: 720px'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+  try {
+    const prepared = prepareSource(
+      { title: 'Material', url: '', format: 'markdown', content: 'Original text' },
+      now,
+    )
+    const library = addSource(fixture(), prepared.source, prepared.asset)
+    const scope = ref('local:scope-a')
+    const autoStart = ref(true)
+    let resolveArrange!: (value: boolean) => void
+    const arrange = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveArrange = resolve
+        }),
+    )
+    const saveReading = vi.fn(async () => false)
+    const reading = {
+      pending: new Map(),
+      errors: new Map(),
+      hold: () => () => {},
+      record: vi.fn(),
+      acknowledge: vi.fn(),
+      flush: vi.fn(async () => true),
+    } as unknown as ReadingProgress
+    const host = document.createElement('div')
+    document.body.append(host)
+    app = createApp({
+      render: () =>
+        h(SourcePanel, {
+          library,
+          scope: scope.value,
+          busy: false,
+          reading,
+          now,
+          autoStart: autoStart.value,
+          canUndoReading: false,
+          arrangeBatch: async () => true,
+          undoReading: async () => true,
+          read: async () => 'Original text',
+          save: async () => true,
+          updateDetails: async () => true,
+          saveExcerpt: async () => true,
+          remove: async () => true,
+          arrange,
+          saveReading,
+        }),
+    })
+    app.mount(host)
+    await settle()
+
+    // 1) On mobile, closing the reader during an active round must stay open if stopRound fails to save.
+    const backBtn = host.querySelector<HTMLButtonElement>('.source-mobile-back')
+    expect(backBtn).not.toBeNull()
+    backBtn!.click()
+    await settle()
+    expect(saveReading).toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="reader"]')).not.toBeNull()
+
+    // 2) Start an in-flight arrange action, then switch workspace scope before it resolves.
+    const archiveBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '归档材料',
+    )
+    expect(archiveBtn).toBeDefined()
+    archiveBtn!.click()
+    await settle()
+    expect(arrange).toHaveBeenCalledOnce()
+    expect(archiveBtn!.disabled).toBe(true)
+
+    autoStart.value = false
+    scope.value = 'local:scope-b'
+    await settle()
+    autoStart.value = true
+    await settle()
+    const archiveBtnAfter = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === '归档材料',
+    )
+    expect(archiveBtnAfter).toBeDefined()
+    // Arranging flag must reset on scope change instead of staying permanently disabled.
+    expect(archiveBtnAfter!.disabled).toBe(false)
+    resolveArrange(false)
+    await settle()
+  } finally {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: originalMatchMedia,
+    })
+  }
+})

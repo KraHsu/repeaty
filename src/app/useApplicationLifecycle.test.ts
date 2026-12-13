@@ -160,3 +160,90 @@ it('does not let an older overlapping owner close the current application', asyn
   second.unmount()
   await vi.waitFor(() => expect(workspace.close).toHaveBeenCalledOnce())
 })
+
+it('does not dispose a Pinia-shared PluginManager on unmount so remount can reinitialize plugins', async () => {
+  const stopPrefs = vi.fn()
+  const plugins = {
+    listenPluginPreferences: vi.fn(() => stopPrefs),
+    initializePlugins: vi.fn(async () => {}),
+    dispose: vi.fn(async () => {}),
+  } as unknown as Parameters<typeof useApplicationLifecycle>[0]['plugins']
+  const workspace = {
+    init: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+    backupNow: vi.fn(async () => {}),
+  } as unknown as ReturnType<typeof useLibrary>
+  const bindings = {
+    connectLearningReader: async () => () => {},
+    connectWorkspaceMonitor: async () => () => {},
+    listenPluginPreferences: () => () => {},
+    listenPreferences: () => () => {},
+  }
+  function mount() {
+    const app = createApp({
+      setup() {
+        useApplicationLifecycle(
+          { workspace, plugins, globalKeydown: () => {}, tick: () => {} },
+          bindings,
+        )
+        return () => h('div')
+      },
+    })
+    app.mount(document.createElement('div'))
+    return app
+  }
+  const first = mount()
+  await vi.waitFor(() => expect(workspace.init).toHaveBeenCalledTimes(1))
+  first.unmount()
+  await vi.waitFor(() => expect(workspace.close).toHaveBeenCalledTimes(1))
+  expect(plugins!.dispose).not.toHaveBeenCalled()
+  expect(stopPrefs).toHaveBeenCalledTimes(1)
+  const second = mount()
+  await vi.waitFor(() => expect(workspace.init).toHaveBeenCalledTimes(2))
+  expect(plugins!.initializePlugins).toHaveBeenCalledTimes(2)
+  second.unmount()
+  await vi.waitFor(() => expect(workspace.close).toHaveBeenCalledTimes(2))
+  expect(plugins!.dispose).not.toHaveBeenCalled()
+})
+
+it('swallows startup platform bridge rejections without unhandled rejections', async () => {
+  const unhandled: unknown[] = []
+  const onRejection = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onRejection)
+  try {
+    const workspace = {
+      init: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      backupNow: vi.fn(async () => {}),
+    } as unknown as ReturnType<typeof useLibrary>
+    const app = createApp({
+      setup() {
+        useApplicationLifecycle(
+          {
+            workspace,
+            globalKeydown: () => {},
+            tick: () => {},
+            beforeLeave: () => true,
+          },
+          {
+            connectLearningReader: () => Promise.reject(new Error('reader-fail')),
+            connectWorkspaceMonitor: () => Promise.reject(new Error('monitor-fail')),
+            connectAutomaticBackups: () => Promise.reject(new Error('backup-fail')),
+            connectWindowCloseGuard: () => Promise.reject(new Error('close-fail')),
+            listenPluginPreferences: () => () => {},
+            listenPreferences: () => () => {},
+          },
+        )
+        return () => h('div')
+      },
+    })
+    app.mount(document.createElement('div'))
+    await vi.waitFor(() => expect(workspace.init).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(unhandled).toEqual([])
+    app.unmount()
+    await vi.waitFor(() => expect(workspace.close).toHaveBeenCalledTimes(1))
+  } finally {
+    process.off('unhandledRejection', onRejection)
+  }
+})

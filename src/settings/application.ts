@@ -218,7 +218,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
                   : section === 'experience'
                     ? t('桌面')
                     : section === 'capture'
-                      ? '快捷收集'
+                      ? t('快捷收集')
                       : t(section === 'workspace' ? '工作目录' : 'MCP 连接')
             },
             category:
@@ -230,15 +230,11 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
                       category('connections', '连接'),
                       section === 'proxy'
                         ? category('proxy', '网络代理')
-                        : {
-                            id: section,
-                            title:
-                              section === 'sync'
-                                ? t('设备同步')
-                                : section === 'capture'
-                                  ? '快捷收集'
-                                  : t('MCP 连接'),
-                          },
+                        : section === 'sync'
+                          ? category('sync', '设备同步')
+                          : section === 'capture'
+                            ? category('capture', '快捷收集')
+                            : category('mcp', 'MCP 连接'),
                     ],
             component: markRaw(
               defineComponent({

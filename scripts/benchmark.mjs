@@ -6,6 +6,8 @@ import { dirname, resolve } from 'node:path'
 import { cpus, platform, release } from 'node:os'
 import { parseArgs } from 'node:util'
 import vue from '@vitejs/plugin-vue'
+import nuxtUI from '@nuxt/ui/vite'
+import { ui } from '../config/ui.ts'
 
 const { values } = parseArgs({
   options: {
@@ -25,9 +27,23 @@ const bundle = await build({
     'process.env.NODE_ENV': '"production"',
     __REPEATY_EDITION__: '"static"',
   },
-  plugins: values.history || values.review ? [vue()] : [],
+  plugins:
+    values.history || values.review
+      ? [
+          vue(),
+          nuxtUI({
+            ui,
+            router: false,
+            colorMode: false,
+            autoImport: false,
+            components: false,
+            icon: { clientBundle: { scan: { globInclude: ['src/**/*.{vue,ts}'] } } },
+          }),
+        ]
+      : [],
   resolve: {
     alias: {
+      '@repeaty-collection-platform': resolve('src/collection-platform-browser.ts'),
       '@repeaty-plugin-host': resolve('src/plugins/platform-browser.ts'),
       '@repeaty-platform': resolve('src/platform/static.ts'),
     },

@@ -15,6 +15,13 @@ test('standalone package previews in its serialized worker and confirms through 
   try {
     const bundle = await buildPlugin(fileURLToPath(new URL('..', import.meta.url)), { outdir: out })
     assert.doesNotMatch(bundle.main, /src\/application|src\/core|@nuxt\/ui|node:fs|indexedDB/)
+    assert.ok(bundle.assets?.['cleanup-worker.js'], 'bundled cleanup worker asset exists')
+    const workerAsset = Buffer.from(bundle.assets['cleanup-worker.js'].base64, 'base64').toString(
+      'utf8',
+    )
+    assert.ok(workerAsset.length > 500)
+    assert.ok(!/from\s*["'](?:\.\.?\/|@|node:)/.test(workerAsset))
+    assert.ok(!bundle.main.includes('cleanupText.toString()'))
     const pages = [],
       settings = [],
       edits = [],
@@ -37,6 +44,14 @@ test('standalone package previews in its serialized worker and confirms through 
         snapshot: () => ({ workspaceScope: 'scope', revision: 3, sources: [source], decks: [] }),
         get: async () => ({ material: source, text: 'foo `foo`' }),
         editContent: async (request) => edits.push(request),
+      },
+      resources: {
+        read: (path) => {
+          const asset = bundle.assets?.[path]
+          return asset
+            ? new Blob([Buffer.from(asset.base64, 'base64')], { type: asset.type })
+            : undefined
+        },
       },
       tasks: {
         run: async (_options, work) => {

@@ -356,6 +356,8 @@ test('publishes only after five uploads match GitHub checksums, and prereleases 
       assert.equal(state.uploads.length, 5)
       assert.ok(state.release.body.includes(marker))
       assert.ok(state.release.body.includes('未配置代码签名或公证'))
+      assert.ok(state.release.body.includes('备份学习目录'))
+      assert.equal(state.release.body.includes('账户服务'), false)
     })
 })
 

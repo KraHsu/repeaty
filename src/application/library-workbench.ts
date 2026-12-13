@@ -126,9 +126,15 @@ export function createWorkbenchCommands(context: LibraryContext) {
       const { check } = session(update.scope)
       const text = await context.getSource(update.sourceId, undefined, update.mediaId)
       check()
-      await context.commit((library) => upsertSourceAnnotation(library, update, text), {
-        undoLabel: '编辑批注',
-      })
+      await context.commit(
+        (library) => {
+          check()
+          return upsertSourceAnnotation(library, update, text)
+        },
+        {
+          undoLabel: '编辑批注',
+        },
+      )
     },
     async removeSourceAnnotation(sourceId: string, id: string, scope: string) {
       const { check } = session(scope)

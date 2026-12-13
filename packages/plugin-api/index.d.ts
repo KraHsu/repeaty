@@ -353,14 +353,20 @@ export declare const UiNotice: DefineComponent<{
 export declare const UiStatus: DefineComponent<{
   tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'busy'
 }>
-export declare const UiButton: DefineComponent<{
-  type?: 'button' | 'submit' | 'reset'
-  variant?: UiButtonVariant
-  tone?: UiButtonTone
-  icon?: boolean
-  disabled?: boolean
-  busy?: boolean
-}>
+export declare const UiButton: DefineComponent<
+  HTMLAttributes & {
+    type?: 'button' | 'submit' | 'reset'
+    variant?: UiButtonVariant
+    tone?: UiButtonTone
+    icon?: boolean
+    disabled?: boolean
+    busy?: boolean
+    href?: string
+    target?: string
+    rel?: string
+    download?: string | boolean
+  }
+>
 export declare const UiIconButton: DefineComponent<{
   label: string
   title?: string

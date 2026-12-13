@@ -21,7 +21,7 @@ export function useSourceActions({
   workspace,
   readingProgress,
   now,
-  notice,
+  actionNotice,
   run,
 }: {
   library: ReturnType<typeof useLibrary>['library']
@@ -29,11 +29,37 @@ export function useSourceActions({
   workspace: ReturnType<typeof useLibrary>
   readingProgress: ReturnType<typeof useReadingProgress>
   now: ReturnType<typeof useStudyClock>['now']
-  notice: ReturnType<typeof useOperationRunner>['notice']
+  actionNotice: ReturnType<typeof useOperationRunner>['actionNotice']
   run: ReturnType<typeof useOperationRunner>['run']
 }) {
-  const sourceBindings = computed(() => {
+  const readProperties = computed(() => {
     const ownerScope = workspace.scope.value
+    return (id: string) => workspace.readSourceProperties(id, ownerScope)
+  })
+  const workbench = computed<MaterialWorkbenchActions>(() => {
+    const ownerScope = workspace.scope.value
+    return {
+      setPriority: (kind, id, value) =>
+        run(() => workspace.setStudyPriority(kind, id, value, ownerScope), '学习优先级已保存'),
+      prepareEditor: workspace.prepareSourceEditor,
+      writeDraft: workspace.writeSourceDraft,
+      discardDraft: workspace.discardSourceDraft,
+      editContent: (update) => run(() => workspace.editSourceContent(update), '材料已保存'),
+      annotate: (update) => run(() => workspace.upsertSourceAnnotation(update), '批注已保存'),
+      removeAnnotation: (id, annotationId, scope) =>
+        run(() => workspace.removeSourceAnnotation(id, annotationId, scope), '批注已删除'),
+      createFolder: (name, parentId) =>
+        run(() => workspace.createMaterialFolder(ownerScope, name, parentId)),
+      renameFolder: (id, name) => run(() => workspace.renameMaterialFolder(ownerScope, id, name)),
+      removeFolder: (id) => run(() => workspace.removeMaterialFolder(ownerScope, id)),
+      move: (move) => run(() => workspace.moveMaterial(ownerScope, move)),
+    }
+  })
+  const sourceBindings = computed(() => {
+    const currentError =
+      actionNotice.value?.error && actionNotice.value.context?.startsWith('source-')
+        ? actionNotice.value.text
+        : undefined
     return {
       library: library.value,
       busy: busy.value,
@@ -52,30 +78,18 @@ export function useSourceActions({
       canUndoReading: workspace.canUndoReading.value,
       readingUndoId: workspace.readingUndo.value?.id,
       saveReading,
-      actionError: notice.value?.error
-        ? t(semanticizeNotification(notice.value.text, { level: 'error' }).text)
+      actionError: currentError
+        ? t(semanticizeNotification(currentError, { level: 'error' }).text)
         : undefined,
-      readProperties: (id: string) => workspace.readSourceProperties(id, ownerScope),
-      workbench: {
-        setPriority: (kind, id, value) =>
-          run(() => workspace.setStudyPriority(kind, id, value, ownerScope), '学习优先级已保存'),
-        prepareEditor: workspace.prepareSourceEditor,
-        writeDraft: workspace.writeSourceDraft,
-        discardDraft: workspace.discardSourceDraft,
-        editContent: (update) => run(() => workspace.editSourceContent(update), '材料已保存'),
-        annotate: (update) => run(() => workspace.upsertSourceAnnotation(update), '批注已保存'),
-        removeAnnotation: (id, annotationId, scope) =>
-          run(() => workspace.removeSourceAnnotation(id, annotationId, scope), '批注已删除'),
-        createFolder: (name, parentId) =>
-          run(() => workspace.createMaterialFolder(ownerScope, name, parentId)),
-        renameFolder: (id, name) => run(() => workspace.renameMaterialFolder(ownerScope, id, name)),
-        removeFolder: (id) => run(() => workspace.removeMaterialFolder(ownerScope, id)),
-        move: (move) => run(() => workspace.moveMaterial(ownerScope, move)),
-      } satisfies MaterialWorkbenchActions,
+      readProperties: readProperties.value,
+      workbench: workbench.value,
     }
   })
   async function saveSource(input: SourceInput, scope: string) {
-    return run(() => workspace.saveSource(input, scope), '材料已保存', { presentation: 'toast' })
+    return run(() => workspace.saveSource(input, scope), '材料已保存', {
+      presentation: 'toast',
+      context: 'source-import',
+    })
   }
   async function editSourceDetails(update: SourceDetailsUpdate) {
     return run(() => workspace.editSourceDetails(update), '材料信息已保存', {
@@ -90,13 +104,22 @@ export function useSourceActions({
     })
   }
   async function deleteSource(id: string, scope: string) {
-    return run(() => workspace.deleteSource(id, scope), '材料已删除', { presentation: 'toast' })
+    return run(() => workspace.deleteSource(id, scope), '材料已删除', {
+      presentation: 'toast',
+      context: 'source-delete',
+    })
   }
   async function arrangeSource(update: SourceQueueUpdate) {
-    return run(() => workspace.arrangeSource(update), '阅读安排已保存', { presentation: 'toast' })
+    return run(() => workspace.arrangeSource(update), '阅读安排已保存', {
+      presentation: 'toast',
+      context: 'source-arrange',
+    })
   }
   async function arrangeSources(update: SourceBatchUpdate) {
-    return run(() => workspace.arrangeSources(update), '阅读安排已保存', { presentation: 'toast' })
+    return run(() => workspace.arrangeSources(update), '阅读安排已保存', {
+      presentation: 'toast',
+      context: 'source-arrange',
+    })
   }
   async function undoReading() {
     return run(() => workspace.undoReadingArrangement(workspace.scope.value), '阅读安排已撤销')

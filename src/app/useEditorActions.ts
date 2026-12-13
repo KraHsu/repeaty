@@ -1,5 +1,5 @@
 import { msg, type DisplayMessage } from '../i18n'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, reactive, ref, watch } from 'vue'
 import ReviewSession from '../components/ReviewSession.vue'
 import type { SourceExcerpt } from '../core/source-data'
 import { desktopEdition } from '../edition'
@@ -38,6 +38,10 @@ export function useEditorActions({
   selectedDeck: ReturnType<typeof useAppNavigation>['selectedDeck']
   cards: ReturnType<typeof useLibraryQueries>['cards']
 }) {
+  let alive = true
+  onScopeDispose(() => {
+    alive = false
+  })
   const reviewEditTarget = ref<{ id: string; noteId: string; scope: string }>()
   let reviewEditorOwner: InstanceType<typeof ReviewSession> | undefined
   const editingId = ref<string>()
@@ -111,7 +115,12 @@ export function useEditorActions({
   }
   async function saveDeck() {
     const isNew = !editingId.value
-    if (await run(() => workspace.saveDeck({ ...deckForm }, editingId.value), '卡组已保存')) {
+    if (
+      await run(() => workspace.saveDeck({ ...deckForm }, editingId.value), '卡组已保存', {
+        context: 'modal:deck',
+      })
+    ) {
+      if (!alive) return
       modal.value = null
       if (isNew) {
         navigate('cards', () => {
@@ -144,21 +153,34 @@ export function useEditorActions({
             )
           : workspace.saveNote(input, resolvedNoteId, assets, allowRemove),
       '笔记与卡片已保存',
+      { context: 'modal:card' },
     )
     if (!saved) return false
     if (
+      alive &&
       target?.scope === workspace.scope.value &&
       reviewEditTarget.value === target &&
       owner === activeReview.value
     ) {
       await nextTick()
-      owner?.restart(target.id, target.noteId)
+      if (
+        alive &&
+        target.scope === workspace.scope.value &&
+        reviewEditTarget.value === target &&
+        owner === activeReview.value
+      ) {
+        owner?.restart(target.id, target.noteId)
+      }
     }
     if (resolvedNoteId) return resolvedNoteId
     return library.value.notes.find((entry) => !knownNoteIds?.has(entry.id))?.id ?? true
   }
   function createFromExcerpt(excerpt: SourceExcerpt, format: 'plain' | 'markdown', type?: 'cloze') {
     notice.value = null
+    if (!library.value.decks.length) {
+      editDeck()
+      return
+    }
     editingId.value = undefined
     sourceDraft.value =
       type === 'cloze'
@@ -238,12 +260,15 @@ export function useEditorActions({
       action: async () => {
         await workspace.changeCards(resettable, 'reset')
         if (
+          alive &&
           reviewTarget &&
           owner === activeReview.value &&
           expectedScope === workspace.scope.value
         ) {
           await nextTick()
-          owner?.restart(reviewTarget.id, reviewTarget.noteId)
+          if (alive && owner === activeReview.value && expectedScope === workspace.scope.value) {
+            owner?.restart(reviewTarget.id, reviewTarget.noteId)
+          }
         }
       },
     }
@@ -251,13 +276,18 @@ export function useEditorActions({
   }
   async function confirmAction() {
     const current = confirmation.value
-    if (current && (await run(current.action, current.successMessage ?? '已删除')))
+    if (
+      current &&
+      (await run(current.action, current.successMessage ?? '已删除', { context: 'modal:confirm' }))
+    )
       modal.value = null
   }
   watch(modal, (value) => {
     if (value !== 'card') reviewEditTarget.value = undefined
   })
   function resetEditor() {
+    editingId.value = undefined
+    confirmation.value = undefined
     sourceDraft.value = undefined
     reviewEditTarget.value = undefined
     reviewEditorOwner = undefined

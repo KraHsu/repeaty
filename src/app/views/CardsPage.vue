@@ -14,7 +14,7 @@ const {
   workspace,
   library,
   busy,
-  now,
+  coarseNow,
   selectedDeck,
   searchQuery,
   filterState,
@@ -75,7 +75,7 @@ const balanceIds = ref<string[]>()
       v-model:query="searchQuery"
       v-model:state="filterState"
       :library="library"
-      :now="now"
+      :now="coarseNow"
       :busy="busy"
       :change="changeCards"
       :batch-edit="batchEdit"

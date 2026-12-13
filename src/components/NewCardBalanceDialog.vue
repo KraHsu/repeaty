@@ -12,14 +12,19 @@ const props = defineProps<{
   apply: (plan: NewCardBalancePlan, expectedScope: string) => Promise<unknown>
 }>()
 const emit = defineEmits<{ close: []; applied: [] }>()
-let alive = true
+let alive = true,
+  generation = 0
 onBeforeUnmount(() => {
   alive = false
+  generation++
 })
 watch(
   () => props.scope,
   () => {
+    generation++
+    busy.value = false
     plan.value = undefined
+    error.value = ''
     emit('close')
   },
 )
@@ -32,11 +37,17 @@ const valid = computed(
   () => Number.isInteger(windowDays.value) && windowDays.value >= 1 && windowDays.value <= 99,
 )
 watch([windowDays, start], () => {
+  generation++
+  busy.value = false
   plan.value = undefined
   error.value = ''
 })
 async function preview() {
   if (busy.value || !valid.value) return
+  const expectedScope = props.scope
+  const expectedGeneration = ++generation
+  const isCurrent = () =>
+    alive && props.scope === expectedScope && generation === expectedGeneration
   busy.value = true
   error.value = ''
   try {
@@ -45,26 +56,34 @@ async function preview() {
       windowDays: windowDays.value,
       startOffsetDays: Number(start.value),
     })
-    if (alive) plan.value = result
+    if (isCurrent()) plan.value = result
   } catch (reason) {
-    error.value = t(reason as Error)
-    plan.value = undefined
+    if (isCurrent()) {
+      error.value = t(reason as Error)
+      plan.value = undefined
+    }
   } finally {
-    busy.value = false
+    if (isCurrent()) busy.value = false
   }
 }
 async function apply() {
   if (busy.value || !plan.value || plan.value.unallocated.length) return
+  const expectedScope = props.scope
+  const expectedGeneration = ++generation
+  const isCurrent = () =>
+    alive && props.scope === expectedScope && generation === expectedGeneration
   busy.value = true
   error.value = ''
   try {
-    await props.apply(plan.value, props.scope)
-    if (alive) emit('applied')
+    await props.apply(plan.value, expectedScope)
+    if (isCurrent()) emit('applied')
   } catch (reason) {
-    error.value = t(reason as Error)
-    plan.value = undefined
+    if (isCurrent()) {
+      error.value = t(reason as Error)
+      plan.value = undefined
+    }
   } finally {
-    busy.value = false
+    if (isCurrent()) busy.value = false
   }
 }
 </script>

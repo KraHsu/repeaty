@@ -1,6 +1,11 @@
+import type { PluginHttpRequest, PluginHttpResponse } from '@repeaty/plugin-api'
 import { convertReadwise, record } from './content'
 
 export type NativeHost = (operation: string, payload: unknown) => Promise<unknown>
+export type HttpRequest = (
+  input: PluginHttpRequest,
+  signal?: AbortSignal,
+) => Promise<PluginHttpResponse | unknown>
 export interface ReadwiseContext {
   signal: AbortSignal
   progress(value: { completed: number; total?: number; message?: string }): void
@@ -46,7 +51,11 @@ export function retryDelay(value: unknown) {
   const date = typeof value === 'string' ? Date.parse(value) : NaN
   return Number.isFinite(date) ? Math.min(120_000, Math.max(1000, date - Date.now())) : 5000
 }
-export function createReadwiseApi(native: NativeHost, wait = abortableDelay) {
+export function createReadwiseApi(
+  native: NativeHost,
+  request: HttpRequest = (input) => native('http', input),
+  wait = abortableDelay,
+) {
   async function state() {
     const result = record(await native('secrets', { action: 'state' }))
     if (!Array.isArray(result.slots)) throw new Error('无法读取此设备的 Readwise 连接状态。')
@@ -77,15 +86,18 @@ export function createReadwiseApi(native: NativeHost, wait = abortableDelay) {
       let raw: ReturnType<typeof response>
       try {
         raw = response(
-          await native('http', {
-            url: `${origin}${path}`,
-            method: 'GET',
-            secret: {
-              slot,
-              expectedRevision: revision,
-              headers: { Authorization: 'Token {{token}}' },
+          await request(
+            {
+              url: `${origin}${path}`,
+              method: 'GET',
+              secret: {
+                slot,
+                expectedRevision: revision,
+                headers: { Authorization: 'Token {{token}}' },
+              },
             },
-          }),
+            context.signal,
+          ),
         )
       } catch (error) {
         context.signal.throwIfAborted()

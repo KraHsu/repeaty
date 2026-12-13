@@ -245,3 +245,58 @@ it('reuses unchanged attachment values but releases media on source, version and
   expect(revokeUrl).toHaveBeenCalledWith('blob:4')
   expect(createUrl).toHaveBeenCalledTimes(5)
 })
+
+it('does not construct or leak a ResizeObserver when unmounted before restore() resolves', async () => {
+  let constructed = 0
+  let disconnected = 0
+  const OriginalResizeObserver = globalThis.ResizeObserver
+  class TrackingResizeObserver {
+    constructor() {
+      constructed++
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {
+      disconnected++
+    }
+  }
+  vi.stubGlobal('ResizeObserver', TrackingResizeObserver)
+  const rafCallbacks: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    rafCallbacks.push(cb)
+    return rafCallbacks.length
+  })
+  try {
+    const text = '# Heading\n\nParagraph content for restore test.'
+    const { source } = prepareSource({
+      title: 'Reader',
+      content: text,
+      format: 'markdown',
+      url: '',
+    })
+    source.reading = {
+      offset: 10,
+      fraction: 0.25,
+      view: 'preview',
+      updatedAt: new Date().toISOString(),
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    app = createApp({
+      render: () => h(SourceReader, { source, text, scope: 'library-one' }),
+    })
+    app.mount(host)
+    await nextTick()
+    // Unmount while restore()'s rAF promise is still pending.
+    app.unmount()
+    app = undefined
+    while (rafCallbacks.length) rafCallbacks.shift()!(0)
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+    expect(constructed).toBe(disconnected)
+  } finally {
+    vi.stubGlobal('ResizeObserver', OriginalResizeObserver)
+    vi.unstubAllGlobals()
+  }
+})

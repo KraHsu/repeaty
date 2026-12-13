@@ -18,7 +18,7 @@ const {
   busy,
   selectedDeck,
   modal,
-  notice,
+  modalError,
   editingId,
   sourceDraft,
   deckForm,
@@ -31,10 +31,14 @@ const {
   importNotes,
   importAnki,
 } = useApplication()
+function dialogError(context: string) {
+  const message = modalError?.(context)
+  return message ? t(message) : undefined
+}
 </script>
 <template>
   <AppModal
-    :error="notice?.error ? t(notice.text) : undefined"
+    :error="dialogError('modal:deck')"
     v-if="modal === 'deck'"
     :title="editingId ? t('编辑卡组') : t('创建卡组')"
     :busy="busy"
@@ -159,7 +163,7 @@ const {
     </form></AppModal
   >
   <AppModal
-    :error="notice?.error ? t(notice.text) : undefined"
+    :error="dialogError('modal:card')"
     v-if="modal === 'card'"
     wide
     prevent-outside-close
@@ -183,7 +187,7 @@ const {
     wide
     :title="t('批量导入笔记')"
     :busy="busy"
-    :error="notice?.error ? t(notice.text) : undefined"
+    :error="dialogError('modal:bulkImport')"
     @close="modal = null"
     ><ImportNotes
       :library="library"
@@ -197,7 +201,7 @@ const {
       @close="modal = null"
   /></AppModal>
   <AppModal
-    :error="notice?.error ? t(notice.text) : undefined"
+    :error="dialogError('modal:confirm')"
     v-if="modal === 'confirm' && confirmation"
     :title="t(confirmation.title)"
     :busy="busy"
@@ -208,7 +212,7 @@ const {
         {{ t('取消') }}</UiButton
       ><UiButton
         :variant="confirmation.confirmVariant ?? 'danger'"
-        type="submit"
+        type="button"
         :disabled="busy"
         @click="confirmAction"
       >

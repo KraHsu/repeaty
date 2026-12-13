@@ -70,6 +70,10 @@ jobs:
         run: npm run desktop:build -- --bundles ${{ matrix.bundles }}
       - name: Exercise MCP stdio without a graphical session
         run: node scripts/test-mcp-stdio.mjs
+      - name: Exercise CLI without a graphical session
+        env:
+          REPEATY_DESKTOP_BINARY: src-tauri/target/release/repeaty-desktop${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: node scripts/test-cli.mjs
       - name: Exercise native WebKit and Rust IPC
         if: runner.os == 'Linux'
         env:

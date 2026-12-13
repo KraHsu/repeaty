@@ -66,7 +66,7 @@ export function createOptimizer(api: StudyHostApi, run: RunTraining, preferences
         apply: false,
       },
   )
-  const current = () => active && (!scope || state.value?.workspaceScope === scope)
+  const current = () => active && (!scope || !state.value || state.value.workspaceScope === scope)
 
   async function refresh() {
     if (!active) return
@@ -125,8 +125,9 @@ export function createOptimizer(api: StudyHostApi, run: RunTraining, preferences
     try {
       snapshot = await api.trainingSnapshot({ deckId }, controller.signal)
       controller.signal.throwIfAborted()
-      if (!active || snapshot.workspaceScope !== scope)
+      if (!active || (scope && snapshot.workspaceScope !== scope))
         throw new DOMException('Stale library', 'AbortError')
+      scope ??= snapshot.workspaceScope
       phase.value = 'training'
       const result = await run(snapshot, {
         signal: controller.signal,
@@ -248,7 +249,9 @@ export function createOptimizer(api: StudyHostApi, run: RunTraining, preferences
         if (!options?.automatic || (key !== 'library' && !key.startsWith('deck:'))) continue
         const deckId = deckFromKey(key)
         const target = await api.trainingState({ deckId })
-        if (!active || target.workspaceScope !== scope || busy.value) return
+        if (!active || busy.value) return
+        if (scope && target.workspaceScope !== scope) return dispose()
+        scope ??= target.workspaceScope
         const activity = api.activity()
         if (!activity.foreground || activity.studying || activity.idleMs < IDLE_MS) return
         const previous = Math.max(
@@ -274,7 +277,13 @@ export function createOptimizer(api: StudyHostApi, run: RunTraining, preferences
 
   function activityChanged() {
     if (!active) return
-    const activity = api.activity()
+    let activity: ReturnType<StudyHostApi['activity']>
+    try {
+      activity = api.activity()
+    } catch (reason) {
+      if (active) error.value = reason
+      return
+    }
     if (
       operation &&
       (!activity.foreground || activity.studying || (jobAutomatic && activity.idleMs < IDLE_MS))

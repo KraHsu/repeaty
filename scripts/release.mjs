@@ -264,7 +264,7 @@ export async function publishRelease(api, context, plan, directory) {
         prerelease: plan.prerelease,
         body:
           notes.body +
-          '\n\n### 安装包\n\nLinux x86_64（.deb、Arch Linux .pkg.tar.zst）、Windows x64（.exe）、macOS Apple Silicon（.dmg）。Windows / macOS 安装包未配置代码签名或公证。\n\n升级前请导出完整备份；账户服务另备份数据目录。已知限制见 [发布清单](https://github.com/' +
+          '\n\n### 安装包\n\nLinux x86_64（.deb、Arch Linux .pkg.tar.zst）、Windows x64（.exe）、macOS Apple Silicon（.dmg）。Windows / macOS 安装包未配置代码签名或公证。\n\n升级前请导出完整备份或备份学习目录。已知限制见 [发布清单](https://github.com/' +
           plan.repository +
           '/blob/' +
           plan.sha +

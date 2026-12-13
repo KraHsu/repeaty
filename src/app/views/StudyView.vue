@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import ReviewSession from '../../components/ReviewSession.vue'
 import { useApplication } from '../context'
 import { SourcePanel, MixedSession } from '../view-components'
@@ -37,6 +38,14 @@ function bindMixedController(instance: unknown) {
 function bindActiveReview(instance: unknown) {
   activeReview.value = instance as typeof activeReview.value
 }
+const reviewKey = computed(() => {
+  const active = review.value
+  if (!active) return ''
+  const mode = active.study
+    ? `${active.study.reschedule ? 'reschedule' : 'practice'}:${active.study.ids.join(',')}`
+    : 'due'
+  return `${workspace.scope.value}:${active.deckId ?? ''}:${mode}`
+})
 </script>
 <template>
   <MixedSession
@@ -89,6 +98,7 @@ function bindActiveReview(instance: unknown) {
   </MixedSession>
   <ReviewSession
     v-else-if="review"
+    :key="reviewKey"
     :ref="bindActiveReview"
     v-bind="reviewBindings"
     :deck-id="review.deckId"

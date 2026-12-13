@@ -41,6 +41,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  toRaw,
   watch,
 } from 'vue'
 import {
@@ -152,7 +153,9 @@ onMounted(() => {
   viewport.addEventListener('resize', updateKeyboardInset)
   viewport.addEventListener('scroll', updateKeyboardInset)
 })
+let alive = true
 onUnmounted(() => {
+  alive = false
   mobileMediaQuery?.removeEventListener('change', updateMobileSheet)
   if (typeof window !== 'undefined') window.removeEventListener('resize', updateMobileSheet)
   const viewport = typeof window !== 'undefined' ? window.visualViewport : null
@@ -175,12 +178,28 @@ const activeSessionNoteId = computed(() =>
 )
 const isReviewingSessionNote = computed(() => Boolean(activeSessionNoteId.value))
 const activeNoteId = computed(() => props.note?.id ?? activeSessionNoteId.value)
+function unwrapReactive(value: unknown): unknown {
+  const raw = toRaw(value)
+  if (Array.isArray(raw)) return raw.map(unwrapReactive)
+  if (raw && typeof raw === 'object') {
+    const proto = Object.getPrototypeOf(raw)
+    if (proto === Object.prototype || proto === null) {
+      return Object.fromEntries(
+        Object.entries(raw).map(([key, entry]) => [key, unwrapReactive(entry)]),
+      )
+    }
+  }
+  return raw
+}
+function clonePlain<T>(value: T): T {
+  return structuredClone(unwrapReactive(value)) as T
+}
 const form = reactive<NoteInput>({
   deckId:
     props.note?.deckId ?? props.initial?.deckId ?? props.deckId ?? props.library.decks[0]?.id ?? '',
   type: props.note?.type ?? props.initial?.type ?? 'basic',
   format: props.note?.format ?? props.initial?.format ?? 'markdown',
-  plugin: props.note?.plugin,
+  plugin: props.note?.plugin ? clonePlain(props.note.plugin) : undefined,
   excerpt: props.note?.excerpt ?? props.initial?.excerpt,
   front: props.note?.front ?? props.initial?.front ?? '',
   back: props.note?.back ?? props.initial?.back ?? '',
@@ -295,7 +314,7 @@ function captureNewCardDraft(): EditorDraftState {
     deckId: form.deckId,
     type: form.type,
     format: form.format,
-    plugin: form.plugin ? structuredClone(form.plugin) : undefined,
+    plugin: form.plugin ? clonePlain(form.plugin) : undefined,
     front: form.front,
     back: form.back,
     tagsText: tagsText.value,
@@ -310,7 +329,7 @@ function loadNoteIntoForm(target: Note) {
   form.deckId = target.deckId
   form.type = target.type
   form.format = target.format
-  form.plugin = target.plugin ? structuredClone(target.plugin) : undefined
+  form.plugin = target.plugin ? clonePlain(target.plugin) : undefined
   form.excerpt = target.excerpt
   form.front = target.front
   form.back = target.back
@@ -334,7 +353,7 @@ function restoreNewCardSlot(resetBlank = false) {
     form.deckId = draftState.deckId
     form.type = draftState.type
     form.format = draftState.format
-    form.plugin = draftState.plugin ? structuredClone(draftState.plugin) : undefined
+    form.plugin = draftState.plugin ? clonePlain(draftState.plugin) : undefined
     form.excerpt = undefined
     form.front = draftState.front
     form.back = draftState.back
@@ -394,6 +413,7 @@ async function navigateSession(step: -1 | 1) {
     }
   }
   await nextTick()
+  if (!alive) return
   if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
   else frontInput.value?.textareaRef?.focus()
 }
@@ -474,6 +494,7 @@ async function formatMarkdown(action: MarkdownFormatAction, explicitSide?: 'fron
   form[side] = result.text
   error.value = ''
   await nextTick()
+  if (!alive) return
   textarea.focus()
   textarea.setSelectionRange(result.selectionStart, result.selectionEnd)
 }
@@ -529,8 +550,10 @@ async function addCloze() {
     form.type = 'cloze'
     error.value = ''
     await nextTick()
-    frontInput.value?.textareaRef.focus()
-    frontInput.value?.textareaRef.setSelectionRange(result.cursor, result.cursor)
+    if (!alive) return
+    const target = frontInput.value?.textareaRef
+    target?.focus()
+    target?.setSelectionRange(result.cursor, result.cursor)
   } catch (issue) {
     notifyEditor(issue as Error, 'warning', '无法插入挖空')
   }
@@ -560,7 +583,7 @@ function shortcut(event: KeyboardEvent) {
     void addCloze()
   } else if (matchesInputShortcut(inputCommands, 'editor.save', event)) {
     event.preventDefault()
-    void save(!props.note && !props.initial?.excerpt)
+    void save(continuousMode.value)
   } else if (form.format === 'markdown' && (isFront || isBack)) {
     const side = isFront ? 'front' : 'back'
     const markdownAction = matchMarkdownShortcut(event)
@@ -590,6 +613,7 @@ function shortcut(event: KeyboardEvent) {
         )
         form[side] = continued.text
         void nextTick(() => {
+          if (!alive) return
           textarea.focus()
           textarea.setSelectionRange(continued.selectionStart, continued.selectionEnd)
         })
@@ -677,6 +701,7 @@ async function save(continueAdding = false) {
             '卡片已保存',
           )
           await nextTick()
+          if (!alive) return
           if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
           else frontInput.value?.textareaRef?.focus()
         } else {
@@ -697,6 +722,7 @@ async function save(continueAdding = false) {
         restoreNewCardSlot(true)
         notifyEditor(msg('已保存 {p0} 条笔记。', { p0: savedCount.value }), 'info', '卡片已保存')
         await nextTick()
+        if (!alive) return
         frontInput.value?.textareaRef?.focus()
       } else emit('close')
     }

@@ -30,6 +30,7 @@ function setup() {
 it('returns worker results and terminates worker resources', async () => {
   const { worker, cleanup } = setup(),
     result = runCleanup('foo ', options)
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce())
   worker.onmessage!({ data: { text: 'foo' } })
   expect(await result).toBe('foo')
   cleanup.forEach((stop) => stop())
@@ -39,6 +40,7 @@ it('terminates pathological regular expressions after the bounded timeout', asyn
   vi.useFakeTimers()
   const { worker } = setup(),
     result = runCleanup('foo', options)
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce())
   const rejection = expect(result).rejects.toThrow('超过 2 秒')
   await vi.advanceTimersByTimeAsync(2000)
   await rejection
@@ -47,9 +49,12 @@ it('terminates pathological regular expressions after the bounded timeout', asyn
 it('cancels on scope/plugin lifetime changes without returning stale output', async () => {
   const { worker, controller } = setup(),
     result = runCleanup('foo', options)
+  await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledOnce())
+  const onmessage = worker.onmessage!
   const rejection = expect(result).rejects.toMatchObject({ name: 'AbortError' })
   controller.abort()
-  worker.onmessage!({ data: { text: 'late' } })
+  expect(worker.onmessage).toBeNull()
+  onmessage({ data: { text: 'late' } })
   await rejection
   expect(worker.terminate).toHaveBeenCalledTimes(1)
 })

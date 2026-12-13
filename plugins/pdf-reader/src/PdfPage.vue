@@ -15,7 +15,7 @@ import {
   type PdfProjection,
   type PdfRegion,
 } from './projection'
-import type { PageGeometry } from './selection'
+import { textOffsetRange, type PageGeometry } from './selection'
 
 const props = defineProps<{
   document: PDFDocumentProxy
@@ -150,18 +150,31 @@ function markLocation() {
     for (const span of textLayer.textDivs) {
       const start = Number(span.dataset.pdfStart),
         end = Number(span.dataset.pdfEnd)
-      if (!span.firstChild || end <= location.start || start >= location.end) continue
-      const range = document.createRange()
-      range.setStart(span.firstChild, Math.max(0, location.start - start))
-      range.setEnd(span.firstChild, Math.min(end, location.end) - start)
-      for (const rect of range.getClientRects())
-        if (rect.width && rect.height)
-          rectangles.push({
-            x: rect.left - bounds.left,
-            y: rect.top - bounds.top,
-            width: rect.width,
-            height: rect.height,
-          })
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        end <= location.start ||
+        start >= location.end
+      )
+        continue
+      const range = textOffsetRange(
+        span,
+        Math.max(0, location.start - start),
+        Math.min(end, location.end) - start,
+      )
+      if (!range) continue
+      try {
+        for (const rect of range.getClientRects())
+          if (rect.width && rect.height)
+            rectangles.push({
+              x: rect.left - bounds.left,
+              y: rect.top - bounds.top,
+              width: rect.width,
+              height: rect.height,
+            })
+      } catch {
+        // Ignore transient DOM layout errors on detached or mutated text layers.
+      }
     }
   locations.value = rectangles
 }

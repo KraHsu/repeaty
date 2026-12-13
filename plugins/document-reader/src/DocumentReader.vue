@@ -256,8 +256,11 @@ async function load() {
       if (!resource) continue
       const url = URL.createObjectURL(resource)
       urls.push(url)
-      for (const element of elements.filter((item) => item.dataset.docResource === path))
+      for (const element of elements.filter((item) => item.dataset.docResource === path)) {
         element.setAttribute('src', url)
+        if (element.tagName.toLowerCase() === 'source')
+          (element.closest('audio, video') as HTMLMediaElement | null)?.load?.()
+      }
     }
     const selected =
       props.selection?.projection?.start ??
@@ -350,13 +353,15 @@ onBeforeUnmount(() => {
           'You can browse this chapter. Complete the previous chapter to add this one to the study queue.',
         )
       }}</UiNotice>
-      <UiCollapsible
-        v-if="book.warnings.length"
-        :title="t('部分资源未加载', 'Some resources were not loaded')"
-      >
-        <ul>
-          <li v-for="warning in book.warnings" :key="warning">{{ warning }}</li>
-        </ul>
+      <UiCollapsible v-if="book.warnings.length">
+        <UiButton variant="ghost">{{
+          t('部分资源未加载', 'Some resources were not loaded')
+        }}</UiButton>
+        <template #content>
+          <ul>
+            <li v-for="warning in book.warnings" :key="warning">{{ warning }}</li>
+          </ul>
+        </template>
       </UiCollapsible>
       <div
         class="document-layout"

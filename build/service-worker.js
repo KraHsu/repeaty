@@ -3,6 +3,9 @@ const FILES = __PRECACHE_FILES__
 const VERSION = __CACHE_VERSION__
 const PREFIX = 'repeaty-shell-' + encodeURIComponent(self.registration.scope) + '-'
 const CACHE = PREFIX + VERSION
+const SCOPE_PATH = new URL(self.registration.scope).pathname.replace(/\/?$/, '/')
+const STATIC_ASSET_EXT =
+  /\.(?:md|txt|csv|json|svg|png|jpe?g|webp|ico|webmanifest|repeaty-plugin|js|mjs|css|wasm|woff2?|ttf|otf|xml)$/i
 const url = (path) => new URL(path, self.registration.scope).href
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -33,17 +36,22 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return
   const { pathname } = new URL(request.url)
-  if (pathname.startsWith('/v1/') || pathname === '/healthz') return
+  const relativePath = pathname.startsWith(SCOPE_PATH)
+    ? pathname.slice(SCOPE_PATH.length)
+    : pathname.replace(/^\/+/, '')
+  if (relativePath.startsWith('v1/') || relativePath === 'healthz') return
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE)
-      if (request.mode === 'navigate') {
-        const shell = await cache.match(url('index.html'))
-        if (shell) return shell
-      }
       // This versioned cache contains only the build's static shell. CORS requests
       // can add Origin after precaching; a server's Vary header must not hide it.
       const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true })
+      if (request.mode === 'navigate') {
+        if (cached) return cached
+        if (STATIC_ASSET_EXT.test(relativePath)) return fetch(request)
+        const shell = await cache.match(url('index.html'), { ignoreVary: true })
+        if (shell) return shell
+      }
       return cached ?? fetch(request)
     })(),
   )

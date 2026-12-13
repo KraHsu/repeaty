@@ -43,11 +43,10 @@ export function useLibraryQueries({
     () => readyReading.value.filter((source) => source.kind === 'excerpt').length,
   )
   const newCount = computed(() => due.value.filter((card) => card.schedule.state === 0).length)
-  const todayReviews = computed(() =>
-    library.value.reviews.filter(
-      (entry) => entry.studyDay === studyDay(now.value, studySettings(library.value)),
-    ),
-  )
+  const todayReviews = computed(() => {
+    const todayKey = studyDay(now.value, studySettings(library.value))
+    return library.value.reviews.filter((entry) => entry.studyDay === todayKey)
+  })
   const activity = computed(() => weekActivity(library.value, coarseNow.value))
   const maxActivity = computed(() => Math.max(4, ...activity.value.map((day) => day.count)))
   const currentDeck = computed(() =>

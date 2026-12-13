@@ -33,7 +33,9 @@ describe('immutable training prefixes', () => {
     ).toThrow('insufficient-training-history')
   })
   it('executes the real threadless WASM optimizer and explicitly returns FSRS-6 weights', async () => {
-    const bytes = await readFile(new URL('../assets/optimizer.wasm', import.meta.url))
+    const bytes = await readFile(
+      new URL(import.meta.resolve('@open-spaced-repetition/binding-wasm32-wasip1/wasm')),
+    )
     const instance = await createInstance(await WebAssembly.compile(bytes), {
       initialMemoryPages: 1024,
       maximumMemoryPages: 8192,

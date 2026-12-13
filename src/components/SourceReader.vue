@@ -302,14 +302,31 @@ function toolFailed() {
 }
 async function exportOriginal() {
   if (exportingOriginal.value) return
+  const expectedScope = props.scope,
+    expectedSourceId = props.source.id,
+    expectedMediaId = props.source.mediaId
+  const stillCurrent = () =>
+    alive &&
+    expectedScope === props.scope &&
+    expectedSourceId === props.source.id &&
+    expectedMediaId === props.source.mediaId
   exportingOriginal.value = true
+  let writable: WritableStream<Uint8Array> | undefined
   try {
     const blob = original.value ?? (await originalBytes())
+    if (!stillCurrent()) return
     const name =
       props.originalName ??
       `${props.source.title}.${({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[blob.type] ?? props.source.document?.format ?? 'bin'}`
-    if (createExportFile) await blob.stream().pipeTo(await createExportFile(name))
-    else {
+    if (createExportFile) {
+      writable = await createExportFile(name)
+      if (!stillCurrent()) {
+        await writable.abort().catch(() => {})
+        writable = undefined
+        return
+      }
+      await blob.stream().pipeTo(writable)
+    } else {
       const url = URL.createObjectURL(blob),
         link = document.createElement('a')
       link.href = url
@@ -318,7 +335,8 @@ async function exportOriginal() {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     }
   } catch (issue) {
-    if (alive && !(issue instanceof DOMException && issue.name === 'AbortError'))
+    await writable?.abort().catch(() => {})
+    if (stillCurrent() && !(issue instanceof DOMException && issue.name === 'AbortError'))
       materialError.value = t(issue as Error)
   } finally {
     if (alive) exportingOriginal.value = false
@@ -648,9 +666,19 @@ async function locate(origin: SourceOrigin) {
     quote: selection.quote,
   }
   if (contributed.value && (locator.kind !== 'text' || contributed.value.supportsTextLocation)) {
+    const expectedScope = props.scope,
+      expectedSourceId = props.source.id,
+      expectedMediaId = props.source.mediaId
     validateMaterialLocator(props.source, locator)
     textOnly.value = false
     await nextTick()
+    if (
+      !alive ||
+      expectedScope !== props.scope ||
+      expectedSourceId !== props.source.id ||
+      expectedMediaId !== props.source.mediaId
+    )
+      return false
     currentSelection.value = {
       locator,
       text: selection.quote,
@@ -698,10 +726,11 @@ onMounted(async () => {
       if (alive && sequence === originalSequence) originalLoading.value = false
     }
   }
-  if (props.source.reading) await document.fonts.ready
+  if (props.source.reading && document.fonts?.ready) await document.fonts.ready
   if (!alive) return
   // Explicit resume may already have started while fonts were loading.
   if (restoreSequence === 0) await restore(last)
+  if (!alive) return
   observer = new ResizeObserver(() => {
     if (!restoring.value && alive) void restore(last)
   })
