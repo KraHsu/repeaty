@@ -1,7 +1,9 @@
 /* Shared by application UI and independently loaded plugins. Values scale with
    the user's default font size; content rendering keeps its own relative scale.
-   Follows macOS Vibrancy three-depth gray, 1px hairline border, max 12px radius,
-   serif heading + sans-serif body + monospace code, and colors-only 200ms ease-out transitions. */
+   Follows neutral macOS system gray chrome (Repeaty green is reserved for primary
+   actions, selection and progress), 1px hairline borders, max 12px radius,
+   serif heading + sans-serif body + monospace code, and colors-only 200ms ease-out
+   transitions (plus the 220ms whole-page fade on navigation). */
 :root {
   --font-heading:
     'IBM Plex Serif', Georgia, 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', serif;
@@ -53,11 +55,23 @@
   --z-dock: 40;
   --z-sheet: 1000;
   --z-toast: 1200;
-  /* Subtle hairline elevation (strictly <= 2px; surfaces separate via 1px border + three-depth tone). */
+  /* Page cards stay flat (<= 2px). Overlays (modals, popovers, menus) float with
+     soft macOS elevation: a 0.5px outline ring plus a wide, low-opacity blur. */
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-popover: 0 1px 2px rgba(0, 0, 0, 0.08);
-  --shadow-modal: 0 1px 2px rgba(0, 0, 0, 0.12);
-  --scrim: rgba(0, 0, 0, 0.36);
+  --shadow-popover:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-modal:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+  /* Overlay backdrop darkens the window instead of hazing it white. */
+  --scrim: rgba(0, 0, 0, 0.28);
+  /* macOS sheet surfaces: the modal body and header share one surface; grouped
+     inset rows sit on a lighter group surface; fields stay distinguishable. */
+  --app-modal-surface: #f2f2f5;
+  --app-sheet-group-bg: #ffffff;
+  --app-sheet-field-bg: #ffffff;
+  --app-sheet-row-min: 44px;
+  /* Page enter motion (whole-page fade on navigation only). */
+  --motion-page: calc(220ms * var(--motion-scale));
   /* Subtle colors-only transition tokens (200ms ease-out; reduced-motion zeroes --motion-scale). */
   --motion-scale: 1;
   --motion-fast: calc(200ms * var(--motion-scale));
@@ -98,6 +112,13 @@
   --lavender: #f0edf6;
   --blue: #e8f0f8;
   --rose: #faeae9;
+  /* Mid-saturation deck identity swatches (dots, icons, selection rings). The
+     pale names above remain card tints; neither replaces primary or rating colors. */
+  --deck-sage-swatch: #5c9a76;
+  --deck-sand-swatch: #c38f3a;
+  --deck-lavender-swatch: #8a74b8;
+  --deck-blue-swatch: #568cc4;
+  --deck-rose-swatch: #cc6a66;
   --app-rating-again-fg: #b32e26;
   --app-rating-again-bg: transparent;
   --app-rating-again-hover: rgba(179, 46, 38, 0.12);
@@ -126,9 +147,14 @@
 :root.dark {
   /* Strict macOS Vibrancy three-depth system: #1c1c1e (deep) | #2c2c2e (mid) | #3a3a3c (surface). */
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.16);
-  --shadow-popover: 0 1px 2px rgba(0, 0, 0, 0.22);
-  --shadow-modal: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --scrim: rgba(0, 0, 0, 0.52);
+  --shadow-popover: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 32px rgba(0, 0, 0, 0.45);
+  --shadow-modal: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 16px 48px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.5);
+  /* Front layers get lighter in dark mode: sheet #2c2c2e above the dimmed window,
+     groups #3a3a3c, fields #48484a so inputs never blend into their surface. */
+  --app-modal-surface: #2c2c2e;
+  --app-sheet-group-bg: #3a3a3c;
+  --app-sheet-field-bg: #48484a;
   --scrollbar-track: transparent;
   --scrollbar-thumb: rgba(255, 255, 255, 0.26);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.4);
@@ -159,6 +185,11 @@
   --lavender: #312b3d;
   --blue: #233345;
   --rose: #3d2827;
+  --deck-sage-swatch: #7cc49a;
+  --deck-sand-swatch: #ddb064;
+  --deck-lavender-swatch: #a993d8;
+  --deck-blue-swatch: #7eaee6;
+  --deck-rose-swatch: #e68f89;
   --app-rating-again-fg: #ff8a80;
   --app-rating-again-bg: transparent;
   --app-rating-again-hover: rgba(255, 138, 128, 0.14);

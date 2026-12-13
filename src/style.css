@@ -840,10 +840,175 @@
     line-height: var(--line-height-ui);
   }
   .confirmation-text {
+    margin: 0;
     font-size: var(--font-size-body);
     color: var(--muted);
     line-height: var(--line-height-ui);
     overflow-wrap: anywhere;
+  }
+
+  /* macOS grouped inset sheet form, shared by host dialogs and SDK plugins.
+     .sheet-form > .sheet-section > (.sheet-group-title, .sheet-group > .sheet-row*,
+     .sheet-group-footnote). Rows put a 13px/500 label on the left and the control
+     on the right; inset hairlines start at the label edge. */
+  .sheet-form {
+    display: grid;
+    gap: 20px;
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .sheet-section {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sheet-group-title {
+    margin: 0;
+    padding: 0 12px;
+    font-family: var(--font-ui);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-heading);
+    color: var(--app-text-tertiary);
+  }
+  .sheet-group-footnote {
+    margin: 0;
+    padding: 0 12px;
+    font-size: var(--font-size-caption);
+    line-height: 1.45;
+    color: var(--app-text-tertiary);
+    overflow-wrap: anywhere;
+  }
+  .sheet-group {
+    /* Fields inside a group get their own surface (lighter than the group in dark). */
+    --ui-bg: var(--app-sheet-field-bg);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--app-soft-line);
+    border-radius: 10px;
+    background: var(--app-sheet-group-bg);
+  }
+  .sheet-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+    min-height: var(--app-sheet-row-min, 44px);
+    padding: 6px 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-group > * + .sheet-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 12px;
+    right: 0;
+    height: 1px;
+    background: var(--app-soft-line);
+    pointer-events: none;
+  }
+  .sheet-row-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-heading);
+    color: var(--ui-text);
+  }
+  .sheet-row-control {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Text rows: fixed label column and a control that fills the rest. */
+  .sheet-row-fill .sheet-row-label {
+    flex: 0 0 5.5rem;
+  }
+  .sheet-row-fill .sheet-row-control {
+    flex: 1 1 auto;
+  }
+  .sheet-row-fill .sheet-row-control > * {
+    width: 100%;
+  }
+  .sheet-row-top {
+    align-items: flex-start;
+  }
+  .sheet-row-top .sheet-row-label {
+    padding-top: calc((var(--ui-control-height, 32px) - 1.3em) / 2);
+  }
+  .sheet-row-info {
+    display: inline-flex;
+    align-items: center;
+    color: var(--ui-text-dimmed);
+    cursor: help;
+  }
+  .sheet-number {
+    width: 88px;
+    flex: 0 0 88px;
+  }
+  .sheet-number input {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-value {
+    min-width: 3ch;
+    font-size: var(--font-size-meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-text-muted);
+    text-align: right;
+  }
+  @media (pointer: fine) {
+    .sheet-row {
+      min-height: 40px;
+    }
+  }
+  @container (max-width: 380px) {
+    .sheet-row-fill {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .sheet-row-fill .sheet-row-label {
+      flex: none;
+    }
+  }
+
+  /* Deck identity swatches (D3): map a stored deck color to its display swatch. */
+  [data-deck-color='sage'] {
+    --deck-swatch: var(--deck-sage-swatch);
+  }
+  [data-deck-color='sand'] {
+    --deck-swatch: var(--deck-sand-swatch);
+  }
+  [data-deck-color='lavender'] {
+    --deck-swatch: var(--deck-lavender-swatch);
+  }
+  [data-deck-color='blue'] {
+    --deck-swatch: var(--deck-blue-swatch);
+  }
+  [data-deck-color='rose'] {
+    --deck-swatch: var(--deck-rose-swatch);
+  }
+  .deck-dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--deck-swatch, var(--deck-sage-swatch));
   }
   .import-warning {
     margin-top: 0.75rem;

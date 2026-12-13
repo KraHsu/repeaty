@@ -327,3 +327,170 @@ it('anchors desktop modal inset rules via body:has(.desktop-window) instead of b
   expect(appModalSource).toContain('body:has(.desktop-window) .app-modal-layer .app-modal-panel')
   expect(appModalSource).not.toContain(':has(> .desktop-titlebar)')
 })
+
+async function mountWith(
+  props: Record<string, unknown>,
+  slots: Record<string, (scope?: Record<string, unknown>) => unknown>,
+) {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const state = reactive({ ...props })
+  const close = vi.fn()
+  const app = createApp({
+    render: () => h(AppModal, { title: 'Sheet', ...state, onClose: close }, slots),
+  })
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    host.remove()
+  })
+  await settle()
+  const layers = () => [...document.querySelectorAll<HTMLElement>('[data-app-modal-content]')]
+  return { state, close, layers, layer: layers()[0]! }
+}
+function escapeKey(target: HTMLElement) {
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }),
+  )
+}
+
+it('maps size tiers, keeps wide as the xl alias and the legacy default width', async () => {
+  const { layer, state } = await mountWith({ size: 'sm' }, { default: () => h('p', 'Body') })
+  const panel = layer.querySelector<HTMLElement>('.app-modal-panel')!
+  expect(panel.classList.contains('app-modal-panel-sm')).toBe(true)
+  state.size = 'md'
+  await nextTick()
+  expect(panel.dataset.size).toBe('md')
+  state.size = undefined
+  state.wide = true
+  await nextTick()
+  expect(panel.classList.contains('app-modal-panel-xl')).toBe(true)
+  expect(panel.classList.contains('app-modal-panel-wide')).toBe(true)
+  state.wide = false
+  await nextTick()
+  expect(panel.dataset.size).toBeUndefined()
+  for (const width of ['420px', '560px', '760px', '1080px', '640px']) {
+    expect(appModalSource).toContain(`min(${width}, 100%)`)
+  }
+})
+
+it('renders a pinned footer with quiet start actions and a sans-serif header on the body surface', async () => {
+  const { layer } = await mountWith(
+    {},
+    {
+      default: () => h('p', 'Body'),
+      'footer-start': () => h('button', { class: 'start-action' }, 'Delete…'),
+      footer: () => [h('button', { class: 'cancel' }, 'Cancel'), h('button', 'Save')],
+    },
+  )
+  const footer = layer.querySelector('.app-modal-footer')!
+  expect(footer.querySelector('.app-modal-footer-start .start-action')).not.toBeNull()
+  expect(footer.querySelector('.app-modal-footer-end .cancel')).not.toBeNull()
+  expect(appModalSource).toMatch(/\.modal-header h2 \{[^}]*font-family: var\(--font-ui\)/)
+  expect(appModalSource).not.toMatch(
+    /\[data-slot='header'\] \{[^}]*background: var\(--app-panel-mid\)/,
+  )
+  expect(appModalSource).toContain('background: var(--app-modal-surface)')
+})
+
+it('asks before discarding dirty changes from Escape, the close button, backdrop and requestClose', async () => {
+  const { layer, close, layers, state } = await mountWith(
+    { dirty: true },
+    {
+      default: () => h('input', { id: 'dirty-field' }),
+      footer: ({ requestClose }: { requestClose?: (source: string) => void } = {}) =>
+        h('button', { class: 'cancel', onClick: () => requestClose?.('cancel') }, 'Cancel'),
+    },
+  )
+  const panel = layer.querySelector<HTMLElement>('.app-modal-panel')!
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+    left: 100,
+    right: 500,
+    top: 100,
+    bottom: 400,
+  } as DOMRect)
+  const attempts: (() => void)[] = [
+    () => escapeKey(layer),
+    () => layer.querySelector<HTMLButtonElement>('.app-modal-close')!.click(),
+    () => {
+      pointer(layer, 'pointerdown', 40)
+      pointer(layer, 'pointerup', 40)
+    },
+    () => layer.querySelector<HTMLButtonElement>('.cancel')!.click(),
+  ]
+  for (const attempt of attempts) {
+    attempt()
+    await settle()
+    const stacked = layers()
+    expect(stacked).toHaveLength(2)
+    expect(stacked[1]!.getAttribute('role')).toBe('alertdialog')
+    expect(close).not.toHaveBeenCalled()
+    // Keep editing returns to the untouched sheet.
+    stacked[1]!.querySelector<HTMLButtonElement>('[data-modal-initial-focus]')!.click()
+    await settle()
+    expect(layers()).toHaveLength(1)
+  }
+  layer.querySelector<HTMLButtonElement>('.cancel')!.click()
+  await settle()
+  const discard = [...layers()[1]!.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button.textContent?.trim() === '放弃修改',
+  )!
+  discard.click()
+  await settle()
+  expect(close).toHaveBeenCalledTimes(1)
+  state.dirty = false
+  await nextTick()
+  escapeKey(layer)
+  expect(close).toHaveBeenCalledTimes(2)
+})
+
+it('starts alertdialogs on the safe Cancel button', async () => {
+  const { layer } = await mountWith(
+    { role: 'alertdialog', size: 'sm' },
+    {
+      default: () => h('p', 'Delete this?'),
+      footer: () => [
+        h('button', { id: 'safe-cancel', type: 'button' }, 'Cancel'),
+        h('button', { type: 'button' }, 'Delete'),
+      ],
+    },
+  )
+  expect(layer.getAttribute('role')).toBe('alertdialog')
+  expect(document.activeElement?.id).toBe('safe-cancel')
+})
+
+it('shakes a protected sheet on a backdrop attempt and submits forms whose button lives in the footer', async () => {
+  const submit = vi.fn((event: Event) => event.preventDefault())
+  const outsideAttempt = vi.fn()
+  const { layer, close } = await mountWith(
+    { preventOutsideClose: true, bodyPadding: false, onOutsideAttempt: outsideAttempt },
+    {
+      default: () =>
+        h('form', { id: 'footer-form', onSubmit: submit }, [h('textarea', { id: 'body-field' })]),
+      footer: () => h('button', { type: 'submit', form: 'footer-form' }, 'Save'),
+    },
+  )
+  const panel = layer.querySelector<HTMLElement>('.app-modal-panel')!
+  expect(panel.classList.contains('app-modal-panel-flush')).toBe(true)
+  expect(layer.querySelector('.app-modal-body-flush')).not.toBeNull()
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+    left: 100,
+    right: 500,
+    top: 100,
+    bottom: 400,
+  } as DOMRect)
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  pointer(layer, 'pointerdown', 50)
+  pointer(layer, 'pointerup', 50)
+  await settle()
+  expect(outsideAttempt).toHaveBeenCalledTimes(1)
+  expect(close).not.toHaveBeenCalled()
+  expect(panel.classList.contains('app-modal-panel-shake')).toBe(true)
+  expect(document.activeElement?.id).toBe('body-field')
+
+  const field = layer.querySelector<HTMLTextAreaElement>('#body-field')!
+  field.dispatchEvent(
+    new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', ctrlKey: true }),
+  )
+  expect(submit).toHaveBeenCalledTimes(1)
+})
