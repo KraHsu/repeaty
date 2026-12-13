@@ -15,6 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+#[path = "windows_permissions.rs"]
+mod windows_permissions;
+
 pub type Result<T> = std::result::Result<T, String>;
 
 const MAX_CONFIG_BYTES: u64 = 16 * 1024;
@@ -384,16 +388,22 @@ fn load_config(path: &Path) -> std::result::Result<StoredProxyConfig, ()> {
 
 fn save_config(path: &Path, config: &StoredProxyConfig) -> Result<()> {
     let parent = path.parent().ok_or("desktop-proxy-save-failed")?;
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(parent).map_err(|_| "desktop-proxy-save-failed")?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        temporary
-            .as_file()
-            .set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|_| "desktop-proxy-save-failed")?;
-    }
+    #[cfg(windows)]
+    let mut temporary = windows_permissions::create_restricted_temp(parent)
+        .map_err(|_| "desktop-proxy-save-failed")?;
+    #[cfg(not(windows))]
+    let mut temporary = {
+        let file =
+            tempfile::NamedTempFile::new_in(parent).map_err(|_| "desktop-proxy-save-failed")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|_| "desktop-proxy-save-failed")?;
+        }
+        file
+    };
     temporary
         .write_all(&serde_json::to_vec(config).map_err(|_| "desktop-proxy-save-failed")?)
         .map_err(|_| "desktop-proxy-save-failed")?;
@@ -404,10 +414,6 @@ fn save_config(path: &Path, config: &StoredProxyConfig) -> Result<()> {
     temporary
         .persist(path)
         .map_err(|_| "desktop-proxy-save-failed")?;
-    #[cfg(windows)]
-    {
-        let _ = crate::device_sync::restrict_owner_only(path);
-    }
     Ok(())
 }
 

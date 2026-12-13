@@ -638,6 +638,64 @@ fn hard_linked_data_cannot_read_or_overwrite_files_outside_the_plugin() {
     }
     assert_eq!(std::fs::read_to_string(target).unwrap(), "unchanged");
 }
+#[test]
+fn corrupted_or_oversized_plugin_data_files_can_be_overwritten_and_runtime_trust_covers_assets() {
+    let (workspace, _device, host, root) = fixture();
+    let mut pkg = bundle("sample");
+    pkg["assets"] = json!({"worker.mjs":{"type":"text/javascript","base64":"Ly8geAo="}});
+    manage(&host, &root, "sample", "install", pkg).unwrap();
+    let hash = package(&root, "sample").unwrap().hash();
+    assert_eq!(package_for_runtime(&root, "sample").unwrap().hash(), hash);
+    manage(&host, &root, "sample", "trust", json!({"hash":hash})).unwrap();
+
+    let data_dir = workspace.path().join(".repeaty/plugin-data/sample");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::write(data_dir.join("corrupt.json"), [0xff, 0xfe, 0x00]).unwrap();
+    File::create(data_dir.join("oversized.json"))
+        .unwrap()
+        .set_len(FILE_LIMIT as u64 + 1)
+        .unwrap();
+
+    for name in ["corrupt.json", "oversized.json"] {
+        runtime(
+            &host,
+            &root,
+            "sample",
+            "files",
+            json!({"action":"write","path":name,"body":"{\"repaired\":true}"}),
+        )
+        .unwrap();
+        assert_eq!(
+            runtime(
+                &host,
+                &root,
+                "sample",
+                "files",
+                json!({"action":"read","path":name}),
+            )
+            .unwrap(),
+            "{\"repaired\":true}"
+        );
+    }
+
+    // Tampering with assets.json invalidates runtime trust without needing full base64 decode.
+    std::fs::write(
+        workspace.path().join(".repeaty/plugins/sample/assets.json"),
+        json!({"worker.mjs":{"type":"text/javascript","base64":"Ly8geQo="}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        runtime(
+            &host,
+            &root,
+            "sample",
+            "files",
+            json!({"action":"read","path":"corrupt.json"}),
+        )
+        .unwrap_err(),
+        "plugin-not-trusted"
+    );
+}
 #[tokio::test]
 async fn workspace_token_guards_prevent_old_plugin_operations_after_switch() {
     let (workspace, device, host, _root) = fixture();

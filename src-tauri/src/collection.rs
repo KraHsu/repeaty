@@ -638,20 +638,28 @@ pub fn collection_bind_scope(
     Ok(())
 }
 #[tauri::command]
-pub fn collection_directories(
+pub async fn collection_directories(
     window: tauri::WebviewWindow,
     state: State<'_, Collection>,
     expected_scope: String,
 ) -> Result<Vec<Connection>> {
     crate::main_window(&window)?;
-    let inner = state.0.lock().map_err(|_| "source-read-failed")?;
-    inner.check(&expected_scope)?;
-    Ok(inner
-        .grants
-        .iter()
-        .filter(|grant| grant.scope == expected_scope)
-        .map(connection)
-        .collect())
+    let manager = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let grants = {
+            let inner = manager.lock().map_err(|_| "source-read-failed")?;
+            inner.check(&expected_scope)?;
+            inner
+                .grants
+                .iter()
+                .filter(|grant| grant.scope == expected_scope)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        Ok(grants.iter().map(connection).collect())
+    })
+    .await
+    .map_err(|_| "source-read-failed".to_owned())?
 }
 #[tauri::command]
 pub async fn collection_directory_choose(

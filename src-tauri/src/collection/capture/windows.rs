@@ -14,7 +14,16 @@ use windows::{
     core::Interface,
 };
 pub fn selection(limit: usize) -> Result<String> {
-    // Each capture runs on a blocking thread. COM references stay on this thread.
+    // Run UIA on a fresh dedicated OS thread so COM apartment mode never conflicts
+    // (RPC_E_CHANGED_MODE) with STA/MTA state on reused Tokio blocking pool threads.
+    let handle = std::thread::Builder::new()
+        .name("repeaty-uia-capture".into())
+        .spawn(move || selection_on_dedicated_thread(limit))
+        .map_err(|_| "selection-unavailable")?;
+    handle.join().map_err(|_| "selection-unavailable")?
+}
+
+fn selection_on_dedicated_thread(limit: usize) -> Result<String> {
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED)
             .ok()

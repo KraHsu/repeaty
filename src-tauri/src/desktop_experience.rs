@@ -123,6 +123,9 @@ impl Experience {
             token.cancel();
         }
     }
+    pub fn reset_quit(&self) {
+        self.quitting.store(false, Ordering::Release);
+    }
 }
 fn key() -> Option<&'static str> {
     option_env!("REPEATY_UPDATER_PUBLIC_KEY").filter(|value| !value.trim().is_empty())
@@ -225,39 +228,47 @@ pub fn desktop_experience_status(
     status(&app, &state)
 }
 #[tauri::command]
-pub fn desktop_experience_configure(
+pub async fn desktop_experience_configure(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
-    state: State<'_, Experience>,
     configuration: Configuration,
 ) -> Result<Status> {
     super::main_window(&window)?;
-    if (configuration.start_hidden || configuration.close_to_tray)
-        && !state.tray_available.load(Ordering::Acquire)
-    {
-        return Err("desktop-tray-unavailable".into());
-    }
-    state.save(configuration)?;
-    status(&app, &state)
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Experience>();
+        if (configuration.start_hidden || configuration.close_to_tray)
+            && !state.tray_available.load(Ordering::Acquire)
+        {
+            return Err("desktop-tray-unavailable".into());
+        }
+        state.save(configuration)?;
+        status(&app, &state)
+    })
+    .await
+    .map_err(|_| "desktop-settings-unavailable".to_owned())?
 }
 #[tauri::command]
-pub fn desktop_autostart(
+pub async fn desktop_autostart(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
-    state: State<'_, Experience>,
     enabled: bool,
 ) -> Result<Status> {
     super::main_window(&window)?;
-    if !status(&app, &state)?.autostart_supported {
-        return Err("desktop-startup-unavailable".into());
-    }
-    let result = if enabled {
-        app.autolaunch().enable()
-    } else {
-        app.autolaunch().disable()
-    };
-    result.map_err(|_| "desktop-startup-failed")?;
-    status(&app, &state)
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Experience>();
+        if !status(&app, &state)?.autostart_supported {
+            return Err("desktop-startup-unavailable".into());
+        }
+        let result = if enabled {
+            app.autolaunch().enable()
+        } else {
+            app.autolaunch().disable()
+        };
+        result.map_err(|_| "desktop-startup-failed")?;
+        status(&app, &state)
+    })
+    .await
+    .map_err(|_| "desktop-startup-failed".to_owned())?
 }
 #[tauri::command]
 pub fn desktop_close_action(
@@ -494,6 +505,21 @@ pub async fn desktop_update_check(
     }
     Ok(Some(result))
 }
+fn download_error(error: tauri_plugin_updater::Error) -> String {
+    match error {
+        tauri_plugin_updater::Error::Reqwest(_)
+        | tauri_plugin_updater::Error::Network(_)
+        | tauri_plugin_updater::Error::Http(_)
+        | tauri_plugin_updater::Error::Io(_) => "desktop-update-network",
+        tauri_plugin_updater::Error::Minisign(_)
+        | tauri_plugin_updater::Error::Base64(_)
+        | tauri_plugin_updater::Error::SignatureUtf8(_)
+        | tauri_plugin_updater::Error::SignedVersionMismatch { .. }
+        | tauri_plugin_updater::Error::MissingSignedVersion => "desktop-update-verification-failed",
+        _ => "desktop-update-verification-failed",
+    }
+    .into()
+}
 #[tauri::command]
 pub async fn desktop_update_download(
     window: tauri::WebviewWindow,
@@ -512,7 +538,7 @@ pub async fn desktop_update_download(
             downloaded = downloaded.saturating_add(chunk as u64);
             if downloaded > MAX_DOWNLOAD || total.is_some_and(|size| size > MAX_DOWNLOAD) { limited = true; token.cancel(); }
             let _ = window.emit("repeaty-update-progress", serde_json::json!({"downloaded":downloaded,"total":total}));
-        }, || {}) => result.map_err(|_| "desktop-update-verification-failed".to_owned()),
+        }, || {}) => result.map_err(download_error),
     };
     *state.transfer.lock().map_err(|_| "desktop-update-busy")? = None;
     if limited {
@@ -540,20 +566,27 @@ pub async fn desktop_update_install(
     state: State<'_, Experience>,
 ) -> Result<()> {
     super::main_window(&window)?;
-    let candidate = state.update.try_lock().map_err(|_| "desktop-update-busy")?;
-    let candidate = candidate.as_ref().ok_or("desktop-update-check-required")?;
-    let bytes = candidate
-        .bytes
-        .as_ref()
-        .ok_or("desktop-update-download-required")?;
-    candidate
-        .update
-        .verify(bytes)
-        .map_err(|_| "desktop-update-verification-failed")?;
-    candidate
-        .update
-        .install(bytes)
-        .map_err(|_| "desktop-update-install-failed")?;
+    let result: Result<()> = (|| {
+        let candidate = state.update.try_lock().map_err(|_| "desktop-update-busy")?;
+        let candidate = candidate.as_ref().ok_or("desktop-update-check-required")?;
+        let bytes = candidate
+            .bytes
+            .as_ref()
+            .ok_or("desktop-update-download-required")?;
+        candidate
+            .update
+            .verify(bytes)
+            .map_err(|_| "desktop-update-verification-failed")?;
+        candidate
+            .update
+            .install(bytes)
+            .map_err(|_| "desktop-update-install-failed")?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        state.reset_quit();
+        return Err(error);
+    }
     app.restart();
 }
 #[tauri::command]
@@ -687,5 +720,33 @@ mod tests {
         ] {
             assert!(!trusted_download(&value.parse().unwrap()));
         }
+    }
+    #[test]
+    fn download_errors_distinguish_network_failures_from_signature_failures_and_reset_quit_clears_flag()
+     {
+        assert_eq!(
+            download_error(tauri_plugin_updater::Error::Network("timeout".into())),
+            "desktop-update-network"
+        );
+        assert_eq!(
+            download_error(tauri_plugin_updater::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "reset",
+            ))),
+            "desktop-update-network"
+        );
+        assert_eq!(
+            download_error(tauri_plugin_updater::Error::SignatureUtf8("bad".into())),
+            "desktop-update-verification-failed"
+        );
+        assert_eq!(
+            download_error(tauri_plugin_updater::Error::MissingSignedVersion),
+            "desktop-update-verification-failed"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let state = Experience::new(dir.path());
+        state.quitting.store(true, Ordering::Release);
+        state.reset_quit();
+        assert!(!state.quitting.load(Ordering::Acquire));
     }
 }
