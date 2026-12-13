@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { input, fixture, now } from './test-fixtures'
 import { saveNote, localDay } from './model'
+import { studySettingsSchema } from './study-settings'
+import { locale } from '../i18n'
 import {
   blockedByLimit,
   canResetCard,
@@ -110,6 +112,68 @@ describe('daily limits and availability', () => {
     library = saveNote(library, { ...input, deckId: 'second' }, undefined, false, now)
     expect(dueCards(library, now, 'deck')).toHaveLength(0)
     expect(dueCards(library, now).map((card) => card.deckId)).toEqual(['second'])
+  })
+  it('validates target card directly in reviewCard under weighted priority and enforces per-deck daily limits', () => {
+    let library = fixture()
+    library.decks[0]!.newLimit = 1
+    library.decks.push({ ...library.decks[0]!, id: 'second', name: 'Second', newLimit: 10 })
+    library.studySettings = [
+      studySettingsSchema.parse({ priorityMode: 'weighted', priorityRatio: 80 }),
+    ]
+    for (let index = 0; index < 10; index++) {
+      library = saveNote(
+        library,
+        { ...input, front: `Deck1-${index}`, studyPriority: index % 5 },
+        undefined,
+        false,
+        now,
+      )
+      library = saveNote(
+        library,
+        { ...input, deckId: 'second', front: `Deck2-${index}`, studyPriority: 1 },
+        undefined,
+        false,
+        now,
+      )
+    }
+    // Every deck-1 card is due and deck 1 still has 1 remaining new-card slot; reviewing
+    // a card chosen by deck-scoped dueCards must never fail due to global weighted order.
+    const deckDue = dueCards(library, now, 'deck')
+    expect(deckDue).toHaveLength(1)
+    const afterFirst = reviewCard(library, deckDue[0]!.id, 3, now)
+    expect(afterFirst.reviews).toHaveLength(1)
+    // A second distinct new card from deck 1 must be rejected because deck 1's newLimit is now exhausted.
+    const otherDeck1Card = afterFirst.cards.find(
+      (card) =>
+        card.id !== deckDue[0]!.id &&
+        afterFirst.notes.find((note) => note.id === card.noteId)!.deckId === 'deck',
+    )!
+    expect(() => reviewCard(afterFirst, otherDeck1Card.id, 3, now)).toThrow('今日额度')
+    // Deck 2 still has remaining budget and can be reviewed cleanly.
+    const deck2Due = dueCards(afterFirst, now, 'second')
+    expect(reviewCard(afterFirst, deck2Due[0]!.id, 3, now).reviews).toHaveLength(2)
+  })
+  it('aligns weekActivity weekday labels with studyDayStart between midnight and dayStartHour', () => {
+    vi.stubEnv('TZ', 'UTC')
+    try {
+      const library = fixture()
+      library.studySettings = [studySettingsSchema.parse({ dayStartHour: 4 })]
+      // Sunday 2026-11-01 02:30 UTC belongs to study day Saturday 2026-10-31.
+      const beforeBoundary = new Date('2026-11-01T02:30:00Z')
+      const reviewed = reviewCard(library, library.cards[0]!.id, 3, beforeBoundary)
+      const activity = weekActivity(reviewed, beforeBoundary)
+      expect(activity).toHaveLength(7)
+      const last = activity.at(-1)!
+      expect(last.key).toBe('2026-10-31')
+      expect(last.count).toBe(1)
+      const expectedLabel = new Intl.DateTimeFormat(locale.value, { weekday: 'short' }).format(
+        new Date(2026, 9, 31, 4),
+      )
+      expect(last.label).toBe(expectedLabel)
+      expect(activity[0]!.key).toBe('2026-10-25')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
   it('burying expires at local midnight and suspension persists until resumed', () => {
     const library = fixture()
