@@ -23,6 +23,7 @@ const MAX_META_CIPHERTEXT_BYTES: usize = 64 * 1024;
 const MAX_CHUNK_CIPHERTEXT_BYTES: usize = CHUNK_SIZE as usize + GCM_TAG_BYTES;
 const MAX_EVENT_BATCH: usize = 256;
 const MAX_EVENT_CIPHERTEXT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_PULL_RESPONSE_BYTES: usize = 12 * 1024 * 1024;
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -413,6 +414,8 @@ impl Store {
         };
 
         let mut out = Vec::new();
+        let mut total_bytes: usize = 0;
+        let mut budget_reached = false;
         {
             let mut stmt = tx
                 .prepare(
@@ -424,7 +427,7 @@ impl Store {
                 .map_err(|_| StoreError::Internal("pull_events_prepare_failed"))?;
 
             for device_id in device_ids {
-                if out.len() >= effective_limit {
+                if out.len() >= effective_limit || budget_reached {
                     break;
                 }
                 let have = clock.get(&device_id).copied().unwrap_or(0);
@@ -446,6 +449,18 @@ impl Store {
                 for row in rows {
                     let (seq, nonce, ciphertext) =
                         row.map_err(|_| StoreError::Internal("pull_events_row_failed"))?;
+                    let env_bytes = device_id
+                        .len()
+                        .saturating_add(nonce.len())
+                        .saturating_add(ciphertext.len())
+                        .saturating_add(96);
+                    if !out.is_empty()
+                        && total_bytes.saturating_add(env_bytes) > MAX_PULL_RESPONSE_BYTES
+                    {
+                        budget_reached = true;
+                        break;
+                    }
+                    total_bytes = total_bytes.saturating_add(env_bytes);
                     out.push(EncryptedEventEnvelope {
                         device_id: device_id.clone(),
                         sequence: u64::try_from(seq).unwrap_or(0),

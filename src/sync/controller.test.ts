@@ -740,3 +740,52 @@ it('drains a cancelled in-flight task and an active refresh before executing the
   await Promise.all([background, next])
   expect(calls.includes('resume')).toBe(true)
 })
+
+it('adaptively halves batch limit on sync-message-limit during push and pull', async () => {
+  const localEvents = Array.from({ length: 6 }, (_, i) =>
+    event(i + 1, null, `local-${i + 1}`, 'this-device'),
+  )
+  const remoteEvents = Array.from({ length: 5 }, (_, i) =>
+    event(i + 1, null, `remote-${i + 1}`, 'other'),
+  )
+  const test = harness(localEvents)
+  const original = test.request.getMockImplementation()!
+  const pushBatchSizes: number[] = []
+  const pullLimits: number[] = []
+  const pushedIds: string[] = []
+  const pulledIds: string[] = []
+
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') {
+      const batch = (payload as { events: SyncEvent[] }).events
+      pushBatchSizes.push(batch.length)
+      if (batch.length > 2) throw new Error('sync-message-limit')
+      pushedIds.push(...batch.map((e) => e.id))
+      return { receivedClock: { 'this-device': batch.at(-1)!.sequence } }
+    }
+    if (method === 'relay/events/pull') {
+      const args = payload as { clock: SyncClock; limit: number }
+      pullLimits.push(args.limit)
+      if (args.limit > 2) throw new Error('sync-message-limit')
+      return remoteEvents
+        .filter((e) => e.sequence > (args.clock[e.deviceId] ?? 0))
+        .slice(0, args.limit)
+    }
+    if (method === 'journal/receive') {
+      const batch = (payload as { events: SyncEvent[] }).events
+      pulledIds.push(...batch.map((e) => e.id))
+      return { receivedClock: { other: batch.at(-1)!.sequence } }
+    }
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(pushedIds).toEqual(localEvents.map((e) => e.id))
+  expect(pulledIds).toEqual(remoteEvents.map((e) => e.id))
+  expect(pushBatchSizes[0]).toBe(6)
+  expect(pushBatchSizes).toContain(3)
+  expect(pullLimits.slice(0, 7)).toEqual([128, 64, 32, 16, 8, 4, 2])
+})

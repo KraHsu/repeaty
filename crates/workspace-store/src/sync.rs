@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+const EVENT_SPLIT_TARGET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_EVENT_PLAINTEXT_BYTES: usize = 10 * 1024 * 1024;
+const MAX_LIST_BATCH_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CHANGES_PER_EVENT: usize = 10_000;
+
 pub type Clock = BTreeMap<String, u64>;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -288,27 +293,33 @@ pub fn start(db: &mut Connection, group: &str, device: &str) -> Result<Value> {
             }
         }
     }
-    // Baselines are split by complete records, within the same transaction.
+    // Baselines are split by complete records within the same transaction.
+    append_chunked(&tx, device, changes)?;
+    tx.pragma_update(None, "user_version", 18)?;
+    tx.commit()?;
+    status(db)
+}
+fn append_chunked(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()> {
     let mut chunk = Vec::new();
-    let mut bytes = 0;
+    let mut bytes = 0usize;
     for change in changes {
         let size = change.to_string().len();
-        if size > 32 * 1024 * 1024 {
+        if size > MAX_EVENT_PLAINTEXT_BYTES {
             return Err(fail("sync-event-limit"));
         }
-        if !chunk.is_empty() && (bytes + size > 32 * 1024 * 1024 || chunk.len() >= 10_000) {
-            append(&tx, device, std::mem::take(&mut chunk))?;
+        if !chunk.is_empty()
+            && (bytes + size > EVENT_SPLIT_TARGET_BYTES || chunk.len() >= MAX_CHANGES_PER_EVENT)
+        {
+            append(tx, device, std::mem::take(&mut chunk))?;
             bytes = 0;
         }
         bytes += size;
         chunk.push(change);
     }
     if !chunk.is_empty() {
-        append(&tx, device, chunk)?;
+        append(tx, device, chunk)?;
     }
-    tx.pragma_update(None, "user_version", 18)?;
-    tx.commit()?;
-    status(db)
+    Ok(())
 }
 fn append(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()> {
     if changes.is_empty() {
@@ -333,12 +344,13 @@ fn append(tx: &Transaction<'_>, device: &str, changes: Vec<Value>) -> Result<()>
         .ok_or_else(Error::invalid)?;
     let id = format!("{device}:{sequence}");
     let event = json!({"protocol":1,"groupId":group,"id":id,"deviceId":device,"sequence":sequence,"clock":clock,"changes":changes});
-    if event.to_string().len() > 64 * 1024 * 1024 {
+    let serialized = event.to_string();
+    if serialized.len() > MAX_EVENT_PLAINTEXT_BYTES {
         return Err(fail("sync-event-limit"));
     }
     tx.execute(
         "INSERT INTO sync_events(id,device,sequence,data) VALUES(?1,?2,?3,?4)",
-        params![id, device, sequence as i64, event.to_string()],
+        params![id, device, sequence as i64, serialized],
     )?;
     clock.insert(device.into(), sequence);
     tx.execute(
@@ -368,7 +380,7 @@ pub fn flush(tx: &Transaction<'_>, device: Option<&str>) -> Result<()> {
     }
     drop(stmt);
     if !changes.is_empty() {
-        append(tx, device.ok_or(fail("sync-device-required"))?, changes)?;
+        append_chunked(tx, device.ok_or(fail("sync-device-required"))?, changes)?;
     }
     tx.execute("DELETE FROM sync_changes", [])?;
     Ok(())
@@ -385,7 +397,7 @@ pub fn list(db: &Connection, clock: &Clock, limit: usize) -> Result<Value> {
     let mut bytes = 0;
     for row in rows {
         let raw = row?;
-        if bytes + raw.len() > 48 * 1024 * 1024 && !events.is_empty() {
+        if bytes + raw.len() > MAX_LIST_BATCH_BYTES && !events.is_empty() {
             break;
         }
         bytes += raw.len();
@@ -574,7 +586,7 @@ pub fn apply(tx: &Transaction<'_>, request: &Apply, device: Option<&str>) -> Res
     // Imported projection writes are not new local edits. Only the explicit causal
     // resolution is authored here, including a no-op when the user chose the remote branch.
     if !request.resolutions.is_empty() {
-        append(
+        append_chunked(
             tx,
             device.ok_or(fail("sync-device-required"))?,
             request.resolutions.clone(),
@@ -889,5 +901,95 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn event_and_batch_limits_split_at_4mib_cap_at_10mib_and_list_at_8mib() {
+        let (_dir, mut lib) = library();
+        let big_payload = "x".repeat(1_500_000);
+        // 4 baseline entries * 1.5 MiB = 6 MiB -> must split into 2 events under 4 MiB target
+        for idx in 0..4 {
+            value(&mut lib, &format!("base-{idx}"), json!(big_payload));
+        }
+        let group = uuid::Uuid::new_v4().to_string();
+        begin(&mut lib, &group);
+        let baseline_events = list(&lib.db.connection, &Clock::new(), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(baseline_events.len(), 2);
+        for ev in &baseline_events {
+            assert!(ev.to_string().len() <= EVENT_SPLIT_TARGET_BYTES + 4096);
+        }
+
+        // Single flush commit > 4 MiB also splits into chunks <= 4 MiB
+        {
+            let tx = lib.db.connection.transaction().unwrap();
+            for idx in 0..4 {
+                tx.execute(
+                    "INSERT INTO values_store VALUES('plugin:sample',?1,?2)",
+                    params![format!("flush-{idx}"), json!(big_payload).to_string()],
+                )
+                .unwrap();
+            }
+            flush(&tx, lib.db.sync_device.as_deref()).unwrap();
+            tx.commit().unwrap();
+        }
+        // Now total 4 events (~3 MiB each = ~12 MiB total). list() must cap batch at 8 MiB -> 2 events!
+        let first_page = list(&lib.db.connection, &Clock::new(), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(first_page.len(), 2);
+        let writer = lib.db.sync_device.clone().unwrap();
+        let second_page = list(
+            &lib.db.connection,
+            &Clock::from([(writer.clone(), 2)]),
+            128,
+        )
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone();
+        assert_eq!(second_page.len(), 2);
+
+        // Single event between 8 MiB and 10 MiB is allowed and always returned by list() (>= 1 event)
+        let nine_mib = "y".repeat(9 * 1024 * 1024);
+        {
+            let tx = lib.db.connection.transaction().unwrap();
+            append(
+                &tx,
+                &writer,
+                vec![json!({"store":"values:plugin:sample","id":"large-ok","before":null,"after":nine_mib,"position":0})],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        let large_page = list(
+            &lib.db.connection,
+            &Clock::from([(writer.clone(), 4)]),
+            128,
+        )
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone();
+        assert_eq!(large_page.len(), 1);
+        assert_eq!(large_page[0]["sequence"], 5);
+
+        // Single event > 10 MiB is rejected with sync-event-limit
+        let over_ten_mib = "z".repeat(MAX_EVENT_PLAINTEXT_BYTES + 1024);
+        {
+            let tx = lib.db.connection.transaction().unwrap();
+            let err = append(
+                &tx,
+                &writer,
+                vec![json!({"store":"values:plugin:sample","id":"too-big","before":null,"after":over_ten_mib,"position":0})],
+            )
+            .unwrap_err();
+            assert_eq!(err.0, "sync-event-limit");
+        }
     }
 }

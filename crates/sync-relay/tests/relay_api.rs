@@ -1832,3 +1832,129 @@ async fn out_of_order_event_gap_backfills_idempotently_while_rejecting_equivocat
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn pull_events_respects_12_mib_byte_budget_and_always_returns_at_least_one_event() {
+    let tmp = TempDir::new().unwrap();
+    let mut cfg = Config::for_data_dir(tmp.path());
+    cfg.max_body_bytes = 24 * 1024 * 1024;
+    let server = TestServer::start(cfg).await;
+    let client = Client::new();
+    let group_id = "pull-budget-group";
+    let group_auth = hex_sha256("pull-budget-auth");
+
+    // Push 3 events, each ~5.33 MiB base64 (~4 MiB raw ciphertext) -> 3 events = ~16 MiB > 12 MiB budget
+    let four_mib_ct = STANDARD.encode(vec![0x55u8; 4 * 1024 * 1024]);
+    for seq in 1..=3u64 {
+        let st = auth_req(
+            &client,
+            reqwest::Method::POST,
+            format!("{}/v1/groups/{group_id}/events", server.base_url),
+            &group_auth,
+            "dev-1",
+            None,
+        )
+        .json(&json!({
+            "events": [{
+                "deviceId": "dev-1",
+                "sequence": seq,
+                "nonce": b64_nonce(seq as u8),
+                "ciphertext": four_mib_ct,
+            }]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .status();
+        assert_eq!(st, StatusCode::OK);
+    }
+
+    // Pull with limit 128 should stop after 2 events (~10.67 MiB <= 12 MiB) instead of returning all 3 (~16 MiB)
+    let (st, body) = json_body(
+        auth_req(
+            &client,
+            reqwest::Method::POST,
+            format!("{}/v1/groups/{group_id}/events/pull", server.base_url),
+            &group_auth,
+            "dev-2",
+            None,
+        )
+        .json(&json!({ "clock": {}, "limit": 128 }))
+        .send()
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let page1 = body["events"].as_array().unwrap();
+    assert_eq!(page1.len(), 2);
+    assert_eq!(page1[0]["sequence"], 1);
+    assert_eq!(page1[1]["sequence"], 2);
+
+    // Next pull returns the 3rd event cleanly
+    let (st, body) = json_body(
+        auth_req(
+            &client,
+            reqwest::Method::POST,
+            format!("{}/v1/groups/{group_id}/events/pull", server.base_url),
+            &group_auth,
+            "dev-2",
+            None,
+        )
+        .json(&json!({ "clock": { "dev-1": 2 }, "limit": 128 }))
+        .send()
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let page2 = body["events"].as_array().unwrap();
+    assert_eq!(page2.len(), 1);
+    assert_eq!(page2[0]["sequence"], 3);
+
+    // Push a single large event > 12 MiB base64 (~13.3 MiB base64 = 10 MiB raw ciphertext) -> pull MUST still return 1 event
+    let ten_mib_ct = STANDARD.encode(vec![0x77u8; 10 * 1024 * 1024]);
+    let st = auth_req(
+        &client,
+        reqwest::Method::POST,
+        format!("{}/v1/groups/{group_id}/events", server.base_url),
+        &group_auth,
+        "dev-1",
+        None,
+    )
+    .json(&json!({
+        "events": [{
+            "deviceId": "dev-1",
+            "sequence": 4,
+            "nonce": b64_nonce(4),
+            "ciphertext": ten_mib_ct,
+        }]
+    }))
+    .send()
+    .await
+    .unwrap()
+    .status();
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, body) = json_body(
+        auth_req(
+            &client,
+            reqwest::Method::POST,
+            format!("{}/v1/groups/{group_id}/events/pull", server.base_url),
+            &group_auth,
+            "dev-2",
+            None,
+        )
+        .json(&json!({ "clock": { "dev-1": 3 }, "limit": 128 }))
+        .send()
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let page3 = body["events"].as_array().unwrap();
+    assert_eq!(page3.len(), 1);
+    assert_eq!(page3[0]["sequence"], 4);
+
+    server.stop().await;
+}

@@ -410,16 +410,25 @@ export function createSyncController(
     const relay = relayStatusSchema.parse(await call('relay/status'))
     if (relay.groupId !== groupId) throw new Error('sync-wrong-group')
     const cursor = parseSyncClock(relay.receivedClock)
+    let limit = 128
     while (true) {
       const batch = parseSyncEvents(
-        await call('journal/list', { clock: cursor, limit: 128 }),
+        await call('journal/list', { clock: cursor, limit }),
         groupId,
       )
       if (!batch.length) return
-      const response = z
-        .object({ receivedClock: z.unknown() })
-        .parse(await call('relay/events/push', { events: batch }))
-      parseSyncClock(response.receivedClock)
+      try {
+        const response = z
+          .object({ receivedClock: z.unknown() })
+          .parse(await call('relay/events/push', { events: batch }))
+        parseSyncClock(response.receivedClock)
+      } catch (issue) {
+        if (issue instanceof Error && issue.message === 'sync-message-limit' && batch.length > 1) {
+          limit = Math.max(1, Math.floor(Math.min(limit, batch.length) / 2))
+          continue
+        }
+        throw issue
+      }
       for (const event of batch) {
         if (event.sequence <= (cursor[event.deviceId] ?? 0)) throw invalid()
         cursor[event.deviceId] = event.sequence
@@ -451,11 +460,21 @@ export function createSyncController(
     if (local.groupId !== groupId) throw new Error('sync-workspace-changed')
     // This traversal cursor never becomes the applied frontier. The receiver acknowledges only contiguous receipt.
     const cursor = parseSyncClock(local.receivedClock ?? {})
+    let limit = 128
     while (true) {
-      const batch = parseSyncEvents(
-        await call('relay/events/pull', { clock: cursor, limit: 128 }),
-        groupId,
-      )
+      let batch: SyncEvent[]
+      try {
+        batch = parseSyncEvents(
+          await call('relay/events/pull', { clock: cursor, limit }),
+          groupId,
+        )
+      } catch (issue) {
+        if (issue instanceof Error && issue.message === 'sync-message-limit' && limit > 1) {
+          limit = Math.max(1, Math.floor(limit / 2))
+          continue
+        }
+        throw issue
+      }
       if (!batch.length) return
       const response = z
         .object({ receivedClock: z.unknown() })

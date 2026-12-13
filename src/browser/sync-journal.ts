@@ -65,6 +65,11 @@ export interface SyncGroupRecord {
   accessToken: string
 }
 
+export const SYNC_EVENT_SPLIT_TARGET_BYTES = 4 * 1024 * 1024
+export const SYNC_EVENT_MAX_PLAINTEXT_BYTES = 10 * 1024 * 1024
+export const SYNC_LIST_BATCH_MAX_BYTES = 8 * 1024 * 1024
+export const SYNC_EVENT_MAX_CHANGES = 10_000
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DEVICE_RE = /^[A-Za-z0-9_-]{1,100}$/
 const GROUP_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -279,7 +284,7 @@ export function buildLocalEvent(
     changes,
   }
   const serialized = canonicalSyncValue(event)
-  if (new TextEncoder().encode(serialized).byteLength > 64 * 1024 * 1024) {
+  if (new TextEncoder().encode(serialized).byteLength > SYNC_EVENT_MAX_PLAINTEXT_BYTES) {
     throw new Error('sync-event-limit')
   }
   const nextClock: SyncClock = { ...beforeClock, [deviceId]: sequence }
@@ -293,8 +298,11 @@ export function splitBaselineChanges(changes: SyncChange[]): SyncChange[][] {
   const encoder = new TextEncoder()
   for (const change of changes) {
     const size = encoder.encode(JSON.stringify(change)).byteLength
-    if (size > 32 * 1024 * 1024) throw new Error('sync-event-limit')
-    if (current.length && (bytes + size > 32 * 1024 * 1024 || current.length >= 10_000)) {
+    if (size > SYNC_EVENT_MAX_PLAINTEXT_BYTES) throw new Error('sync-event-limit')
+    if (
+      current.length &&
+      (bytes + size > SYNC_EVENT_SPLIT_TARGET_BYTES || current.length >= SYNC_EVENT_MAX_CHANGES)
+    ) {
       chunks.push(current)
       current = []
       bytes = 0
@@ -304,6 +312,24 @@ export function splitBaselineChanges(changes: SyncChange[]): SyncChange[][] {
   }
   if (current.length) chunks.push(current)
   return chunks
+}
+
+export function selectSyncEventsBatch(
+  events: readonly SyncEvent[],
+  limit: number,
+  maxBytes = SYNC_LIST_BATCH_MAX_BYTES,
+): SyncEvent[] {
+  const selected: SyncEvent[] = []
+  let bytes = 0
+  const encoder = new TextEncoder()
+  for (const event of events) {
+    if (selected.length >= limit) break
+    const size = encoder.encode(JSON.stringify(event)).byteLength
+    if (bytes + size > maxBytes && selected.length > 0) break
+    bytes += size
+    selected.push(event)
+  }
+  return selected
 }
 
 export function validateAppliedClock(

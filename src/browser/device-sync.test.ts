@@ -4,6 +4,14 @@ import { createRepository } from '../core/storage'
 import { emptyLibrary, saveNote, type Deck, type MediaUpload } from '../core/model'
 import { createBrowserDeviceSync } from './device-sync'
 import {
+  SYNC_EVENT_MAX_PLAINTEXT_BYTES,
+  SYNC_EVENT_SPLIT_TARGET_BYTES,
+  SYNC_LIST_BATCH_MAX_BYTES,
+  buildLocalEvent,
+  selectSyncEventsBatch,
+  splitBaselineChanges,
+} from './sync-journal'
+import {
   CHUNK_SIZE,
   PROTOCOL_VERSION,
   canonicalJson,
@@ -560,5 +568,52 @@ describe('browser E2EE device sync end-to-end', () => {
     expect(await decryptBytes(encKey, aad, sealed.nonce, sealed.ciphertext)).toEqual(bytes)
     expect(() => canonicalJson(Number.NaN)).toThrow('sync-invalid-data')
     expect(() => canonicalJson(Number.POSITIVE_INFINITY)).toThrow('sync-invalid-data')
+  })
+
+  it('enforces aligned 4 MiB split, 10 MiB event cap, and 8 MiB list batch limits in sync-journal', () => {
+    expect(SYNC_EVENT_SPLIT_TARGET_BYTES).toBe(4 * 1024 * 1024)
+    expect(SYNC_EVENT_MAX_PLAINTEXT_BYTES).toBe(10 * 1024 * 1024)
+    expect(SYNC_LIST_BATCH_MAX_BYTES).toBe(8 * 1024 * 1024)
+
+    const big = 'a'.repeat(1_500_000)
+    const changes = Array.from({ length: 4 }, (_, i) => ({
+      store: 'values:plugin:sample',
+      id: `k-${i}`,
+      before: null,
+      after: big,
+      position: 0,
+    }))
+    const chunks = splitBaselineChanges(changes)
+    expect(chunks).toHaveLength(2)
+    expect(chunks[0]).toHaveLength(2)
+    expect(chunks[1]).toHaveLength(2)
+
+    const groupId = '11111111-2222-4333-8444-555555555555'
+    expect(() =>
+      buildLocalEvent(groupId, 'dev1', {}, [
+        {
+          store: 'values:plugin:sample',
+          id: 'too-large',
+          before: null,
+          after: 'b'.repeat(SYNC_EVENT_MAX_PLAINTEXT_BYTES + 1024),
+        },
+      ]),
+    ).toThrow('sync-event-limit')
+
+    const ev1 = buildLocalEvent(groupId, 'dev1', {}, chunks[0]!).event
+    const ev2 = buildLocalEvent(groupId, 'dev1', { dev1: 1 }, chunks[1]!).event
+    const ev3 = buildLocalEvent(groupId, 'dev1', { dev1: 2 }, chunks[0]!).event
+    // 3 * ~3 MiB = ~9 MiB > 8 MiB list cap -> first batch must hold 2 events
+    expect(selectSyncEventsBatch([ev1, ev2, ev3], 128)).toHaveLength(2)
+    // Single 9 MiB event still returned (always at least 1 event)
+    const evNineMib = buildLocalEvent(groupId, 'dev1', { dev1: 3 }, [
+      {
+        store: 'values:plugin:sample',
+        id: 'nine',
+        before: null,
+        after: 'c'.repeat(9 * 1024 * 1024),
+      },
+    ]).event
+    expect(selectSyncEventsBatch([evNineMib], 128)).toHaveLength(1)
   })
 })
