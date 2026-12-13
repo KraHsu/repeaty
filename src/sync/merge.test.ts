@@ -482,9 +482,19 @@ describe('causal planning and content conflict resolution', () => {
       a: 1,
     })
     expect(result.blocked).toBe(true)
-    expect(
-      result.conflicts.some((conflict) => conflict.kind === 'structure' && !conflict.resolvable),
-    ).toBe(true)
+    const structure = result.conflicts.find(
+      (conflict) => conflict.kind === 'structure' && !conflict.resolvable,
+    )
+    expect(structure).toBeDefined()
+    expect(structure?.affectedRecords).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          store: 'notes',
+          recordId: id,
+          reason: '卡片与笔记生成规则不匹配',
+        }),
+      ]),
+    )
     expect(result.snapshot).toEqual(snapshotFromLibrary(left))
   })
   it('blocks delete/edit conflicts and dangling references atomically', () => {
@@ -502,7 +512,46 @@ describe('causal planning and content conflict resolution', () => {
     expect(plan.conflicts[0]!.kind).toBe('delete-edit')
     const resolve = planSync(input, { [plan.conflicts[0]!.id]: 'remote' })
     expect(resolve.blocked).toBe(true)
-    expect(resolve.conflicts.some((conflict) => conflict.kind === 'structure')).toBe(true)
+    const structure = resolve.conflicts.find((conflict) => conflict.kind === 'structure')
+    expect(structure).toBeDefined()
+    expect(structure?.affectedRecords).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          store: 'cards',
+          recordId: base.cards[0]!.id,
+          reason: '卡片所属笔记不存在',
+        }),
+      ]),
+    )
+  })
+  it('attaches local-only affectedRecords for missing deck and dangling review structural failures without altering conflict identity', () => {
+    const base = fixture()
+    const deck = base.decks[0]!
+    const note = base.notes[0]!
+    const deleteDeck = event('b', 1, [
+      { store: 'decks', id: deck.id, before: clean(deck), after: null },
+    ])
+    const plan = run(snapshotFromLibrary(base), [deleteDeck], { a: 1 })
+    expect(plan.blocked).toBe(true)
+    const structure = plan.conflicts.find((c) => c.kind === 'structure')!
+    expect(structure).toBeDefined()
+    expect(structure.resolvable).toBe(false)
+    expect(structure.affectedRecords).toEqual(
+      expect.arrayContaining([{ store: 'notes', recordId: note.id, reason: '笔记所属卡组不存在' }]),
+    )
+    const expectedId = `sync-conflict:${syncFingerprint({
+      store: 'library',
+      recordId: '',
+      path: '',
+      kind: 'structure',
+      base: { present: true, value: null },
+      local: {
+        present: true,
+        value: { eventIds: ['b:1'], state: syncFingerprint(snapshotFromLibrary(base)) },
+      },
+      remote: { present: true, value: { state: syncFingerprint(plan.proposedSnapshot) } },
+    })}`
+    expect(structure.id).toBe(expectedId)
   })
 })
 

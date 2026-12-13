@@ -174,7 +174,7 @@ for (const theme of ['light', 'dark'] as const) {
       animations: 'disabled',
     })
 
-    await page.locator('.main-nav').getByRole('button', { name: '数据与备份', exact: true }).click()
+    await page.locator('.main-nav').getByRole('button', { name: '备份与恢复', exact: true }).click()
     await page.getByRole('button', { name: '立即创建快照', exact: true }).click()
     const snapshot = page.locator('.snapshot-list li').first()
     await expectReadable(snapshot.locator('strong'))
@@ -208,7 +208,7 @@ test.describe('read-only workspace appearance', () => {
       await page.emulateMedia({ colorScheme: 'dark' })
       await page.goto('./')
       await expectTheme(page, 'dark')
-      await page.locator('.main-nav').getByRole('button', { name: '工作目录', exact: true }).click()
+      await page.locator('.main-nav').getByRole('button', { name: '学习库', exact: true }).click()
       await page.getByLabel('选择工作目录文件夹', { exact: true }).setInputFiles(env.path)
       await expect(page.getByRole('region', { name: '工作目录预览' })).toBeVisible({
         timeout: 30_000,

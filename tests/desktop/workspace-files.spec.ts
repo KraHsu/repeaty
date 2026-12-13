@@ -23,7 +23,7 @@ async function root(page: Page) {
   })
 }
 async function files(page: Page) {
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
 }
 async function scan(page: Page, path: string) {
@@ -109,7 +109,10 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
   expect((await storedLibrary(page)).notes).toHaveLength(0)
   await expect(page.locator('.workspace-retired')).toContainText('恢复笔记')
   // Undo must recreate the original path, including its comments and line endings.
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await expect
     .poll(async () => values<{ id: string }>((await storedLibrary(page)).notes).length)
     .toBe(1)

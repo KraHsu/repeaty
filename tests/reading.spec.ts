@@ -215,7 +215,8 @@ test('changing priority across list pages keeps the current material and support
     assets.set(asset.meta.id, asset.blob)
   }
   const archive = (await exportArchive(library, async (id) => assets.get(id)))!
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'pages.repeaty',
     mimeType: 'application/zip',

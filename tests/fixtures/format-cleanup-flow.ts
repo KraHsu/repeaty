@@ -83,7 +83,10 @@ export async function formatCleanupFlow(page: Page, edition: 'web' | 'desktop') 
   expect(current.versions?.some((item) => item.mediaId === source.mediaId)).toBe(true)
   expect(applied.cards).toEqual(before.cards)
   expect(applied.notes).toEqual(before.notes)
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await expect.poll(async () => (await library(page)).sources[0]!.mediaId).toBe(source.mediaId)
   await body(page, original)
   // Run a new preview after undo; the old operation must never resurrect its result.

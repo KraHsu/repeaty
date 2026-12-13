@@ -8,7 +8,7 @@ test('a fresh workspace teaches FSRS with ordered cards, math, images and playab
 }) => {
   await page.goto('./')
   await expect(page.locator('.deck-title')).toHaveText('从这里开始：FSRS 与 Repeaty')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
@@ -68,7 +68,7 @@ test('a fresh workspace teaches FSRS with ordered cards, math, images and playab
     sawCode: true,
   })
   await page.getByRole('button', { name: '返回', exact: true }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
   const backup = JSON.parse(await readFile((await (await download).path())!, 'utf8'))
@@ -92,9 +92,9 @@ test('deleting the welcome deck persists; adding another language preserves exis
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
   await page.getByRole('button', { name: '显示答案' }).click()
   await page.getByRole('button', { name: /良好/ }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await setInterfaceLanguage(page, 'en')
-  await page.getByRole('button', { name: 'Data & backups', exact: true }).click()
+  await page.getByRole('button', { name: 'Backup & recovery', exact: true }).click()
   await page.getByRole('button', { name: 'Add starter deck', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('Starter deck added')
   await page.reload()
@@ -102,7 +102,7 @@ test('deleting the welcome deck persists; adding another language preserves exis
     '从这里开始：FSRS 与 Repeaty',
     'Start here: FSRS & Repeaty',
   ])
-  await page.getByRole('button', { name: 'Data & backups', exact: true }).click()
+  await page.getByRole('button', { name: 'Backup & recovery', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export legacy JSON', exact: true }).click()
   const backup = JSON.parse(await readFile((await (await download).path())!, 'utf8'))

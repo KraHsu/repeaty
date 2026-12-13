@@ -1,22 +1,28 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createApp, nextTick, shallowRef } from 'vue'
 import SyncSettings from './SyncSettings.vue'
+import SyncSetupWizard from './SyncSetupWizard.vue'
 import { setLocale } from '../i18n'
 import { useLogs } from '../logs'
 import { useNotifications } from '../notifications'
+import { computeWordDiff, groupConflicts, parseInvitePreview } from './conflict-display'
 import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncUiState } from './ui'
 
 let unmount: (() => void) | undefined
-const clipboard = vi.fn(async (_value: string) => {})
+const clipboardWrite = vi.fn(async (_value: string) => {})
+const clipboardRead = vi.fn(async () => '')
 
 beforeEach(() => {
   setLocale('zh-CN')
   vi.clearAllMocks()
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
-    value: { writeText: clipboard },
+    value: {
+      writeText: clipboardWrite,
+      readText: clipboardRead,
+    },
   })
 })
 
@@ -30,21 +36,40 @@ function initial(overrides: Partial<SyncUiState> = {}): SyncUiState {
   return {
     available: true,
     phase: 'idle',
+    stage: 'idle',
+    progress: null,
     enabled: true,
     paused: false,
-    deviceId: 'device-this',
-    groupId: 'group-this',
+    deviceId: 'device-this-1234',
+    groupId: 'group-this-5678',
     relayUrl: 'https://relay.example.com',
     hasAccessToken: false,
     invite: null,
     pending: 0,
+    outgoingCount: 0,
+    lastSyncedAt: null,
+    devices: [
+      { id: 'device-this-1234', current: true },
+      { id: 'device-peer-abcd', current: false },
+    ],
     conflicts: [],
+    unresolvedConflictCount: 0,
     preview: null,
+    previewSummary: null,
+    autoApply: true,
+    autoApplyPending: false,
+    diagnostics: null,
     message: null,
     error: null,
     blockedReason: null,
     ...overrides,
   }
+}
+
+async function flush() {
+  await nextTick()
+  await Promise.resolve()
+  await nextTick()
 }
 
 async function mount(
@@ -59,7 +84,7 @@ async function mount(
   app.provide(syncUiKey, { state, run })
   app.mount(host)
   unmount = () => app.unmount()
-  await nextTick()
+  await flush()
   return { host, state, run }
 }
 
@@ -71,410 +96,908 @@ function button(label: string, root: ParentNode = document) {
   return result!
 }
 
-async function click(label: string) {
-  button(label).click()
-  await nextTick()
-  await Promise.resolve()
-  await nextTick()
+function buttonContaining(snippet: string, root: ParentNode = document) {
+  const result = [...root.querySelectorAll<HTMLButtonElement>('button')].find((entry) =>
+    entry.textContent?.includes(snippet),
+  )
+  expect(result, `Button containing: ${snippet}`).toBeDefined()
+  return result!
 }
 
-async function input(element: HTMLInputElement, value: string) {
+async function click(label: string, root: ParentNode = document) {
+  button(label, root).click()
+  await flush()
+}
+
+async function clickContaining(snippet: string, root: ParentNode = document) {
+  buttonContaining(snippet, root).click()
+  await flush()
+}
+
+async function input(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   element.value = value
   element.dispatchEvent(new Event('input', { bubbles: true }))
-  await nextTick()
+  await flush()
 }
 
-it('only accepts valid HTTPS relay URLs and explicit HTTP loopback addresses', () => {
-  for (const url of [
-    'https://relay.example.com',
-    'https://relay.example.com:8443/repeaty',
-    'https://relay.example.com/',
-    'http://localhost:8787',
-    'http://localhost',
-    'http://127.0.0.1:8787',
-    'http://[::1]:8787',
-    'http://[::1]/sync',
-  ]) {
-    expect(isValidRelayUrl(url), url).toBe(true)
-  }
-  for (const url of [
-    '',
-    '   ',
-    'http://relay.example.com',
-    'http://192.168.1.8:8787',
-    'http://127.0.0.2:8787',
-    'ftp://relay.example.com',
-    'https://user:pass@relay.example.com',
-    'https://user@relay.example.com',
-    'https://:@relay.example.com',
-    'https://relay.example.com?token=1',
-    'https://relay.example.com?',
-    'https://relay.example.com#section',
-    'https://relay.example.com#',
-    'https:relay.example.com',
-    'https://relay.example.com/with space',
-    `https://relay.example.com/${'a'.repeat(2048)}`,
-  ]) {
-    expect(isValidRelayUrl(url), url).toBe(false)
-  }
+const VALID_INVITE = JSON.stringify({
+  version: 2,
+  groupId: 'group-secret-id',
+  relayUrl: 'https://relay.example.com',
+  groupKey: 'super-secret-group-key-never-expose',
+  accessToken: 'super-secret-bearer-token',
 })
 
-it('clearly explains that no default official relay node is deployed and content is E2EE', async () => {
-  const { host } = await mount()
-  expect(host.textContent).toContain('公网中继同步')
-  expect(host.textContent).toContain('当前尚未提供默认官方公网中继节点')
-  expect(host.textContent).toContain('本机端到端加密')
-})
-
-it('never starts a network action or exposes an invitation on mount', async () => {
-  const secret =
-    '{"version":2,"groupId":"group-this","relayUrl":"https://relay.example.com","groupKey":"secret-key"}'
-  const { host, run, state } = await mount({ invite: secret })
-  expect(run).not.toHaveBeenCalled()
-  expect(clipboard).not.toHaveBeenCalled()
-  expect(host.innerHTML).not.toContain(secret)
-  await click('配置中继或添加设备')
-  await click('显示邀请')
-  expect(host.querySelector('textarea')?.value).toBe(secret)
-  await click('隐藏邀请')
-  expect(host.querySelector('textarea')).toBeNull()
-  await click('复制邀请')
-  expect(clipboard).toHaveBeenCalledExactlyOnceWith(secret)
-  await click('显示邀请')
-  state.value = { ...state.value, groupId: 'different-group', invite: 'new-secret' }
-  await nextTick()
-  expect(host.querySelector('textarea')).toBeNull()
-  expect(host.textContent).not.toContain('邀请已复制。')
-})
-
-it('keeps setup collapsed for a configured group and opens it when no group or relay URL is set', async () => {
-  const { host, state } = await mount()
-  expect(host.querySelector('#sync-relay-url')).toBeNull()
-  expect(button('配置中继或添加设备').getAttribute('aria-expanded')).toBe('false')
-  state.value = initial({ groupId: null, enabled: false, relayUrl: '' })
-  await nextTick()
-  await vi.waitFor(() => expect(host.querySelector('#sync-relay-url')).not.toBeNull())
-  expect(button('配置中继或添加设备').getAttribute('aria-expanded')).toBe('true')
-})
-
-it('rejects non-HTTPS remote relay URLs, supports saving/testing config, and redacts failed action errors', async () => {
-  const { host, run } = await mount({}, async () => {
-    throw new Error('secret-token-in-error')
-  })
-  await click('配置中继或添加设备')
-  const urlInput = host.querySelector<HTMLInputElement>('#sync-relay-url')!
-  const tokenInput = host.querySelector<HTMLInputElement>('#sync-access-token')!
-
-  await input(urlInput, 'http://relay.example.com')
-  await click('保存中继配置')
-  expect(run).not.toHaveBeenCalled()
-  expect(host.textContent).toContain('请输入有效的 HTTPS 中继地址')
-
-  await input(urlInput, 'https://sync.example.org')
-  await input(tokenInput, 'my-secret-token')
-  await click('测试中继连接')
-  expect(run).toHaveBeenCalledWith({
-    type: 'check',
-    relayUrl: 'https://sync.example.org',
-    accessToken: 'my-secret-token',
+describe('sync URL, invite preview, and conflict display helpers', () => {
+  it('only accepts valid HTTPS relay URLs and explicit HTTP loopback addresses', () => {
+    for (const url of [
+      'https://relay.example.com',
+      'https://relay.example.com:8443/repeaty',
+      'https://relay.example.com/',
+      'http://localhost:8787',
+      'http://localhost',
+      'http://127.0.0.1:8787',
+      'http://[::1]:8787',
+      'http://[::1]/sync',
+    ]) {
+      expect(isValidRelayUrl(url), url).toBe(true)
+    }
+    for (const url of [
+      '',
+      '   ',
+      'http://relay.example.com',
+      'http://192.168.1.8:8787',
+      'http://127.0.0.2:8787',
+      'ftp://relay.example.com',
+      'https://user:pass@relay.example.com',
+      'https://user@relay.example.com',
+      'https://:@relay.example.com',
+      'https://relay.example.com?token=1',
+      'https://relay.example.com?',
+      'https://relay.example.com#section',
+      'https://relay.example.com#',
+      'https:relay.example.com',
+      'https://relay.example.com/with space',
+      `https://relay.example.com/${'a'.repeat(2048)}`,
+    ]) {
+      expect(isValidRelayUrl(url), url).toBe(false)
+    }
   })
 
-  await click('保存中继配置')
-  expect(run).toHaveBeenLastCalledWith({
-    type: 'configure',
-    relayUrl: 'https://sync.example.org',
-    accessToken: 'my-secret-token',
-  })
-  expect(urlInput.value).toBe('https://sync.example.org')
-  expect(host.textContent).toContain('同步操作未完成，请重试。')
-  expect(host.textContent).not.toContain('secret-token-in-error')
-})
-
-it('allows clearing a saved access token when hasAccessToken is true', async () => {
-  const { host, run } = await mount({ hasAccessToken: true })
-  await click('配置中继或添加设备')
-  const checkbox = host.querySelector<HTMLButtonElement>('#sync-clear-token')!
-  expect(checkbox).not.toBeNull()
-  checkbox.click()
-  await nextTick()
-  await click('保存中继配置')
-  expect(run).toHaveBeenLastCalledWith({
-    type: 'configure',
-    relayUrl: 'https://relay.example.com',
-    clearAccessToken: true,
-  })
-})
-
-it('forwards clearAccessToken on relay connection test and clears invite on unmount', async () => {
-  const secret =
-    '{"version":2,"groupId":"group-this","relayUrl":"https://relay.example.com","groupKey":"secret-key"}'
-  const { host, run } = await mount({ hasAccessToken: true, invite: secret })
-  await click('配置中继或添加设备')
-  const checkbox = host.querySelector<HTMLButtonElement>('#sync-clear-token')!
-  checkbox.click()
-  await nextTick()
-  await click('测试中继连接')
-  expect(run).toHaveBeenLastCalledWith({
-    type: 'check',
-    relayUrl: 'https://relay.example.com',
-    clearAccessToken: true,
-  })
-
-  unmount?.()
-  unmount = undefined
-  expect(run).toHaveBeenCalledWith({ type: 'clearInvite' })
-})
-
-it('blocks applying during study and requires a preview with no unresolved conflict', async () => {
-  const { state, run } = await mount({ pending: 2, blockedReason: '请先结束当前复习。' })
-  expect(button('确认合入学习库').disabled).toBe(true)
-  await click('预览合入')
-  expect(run).toHaveBeenLastCalledWith({ type: 'preview' })
-  state.value = { ...state.value, preview: { changes: 1, events: 1 } }
-  await nextTick()
-  expect(button('确认合入学习库').disabled).toBe(true)
-  state.value = { ...state.value, blockedReason: null }
-  await nextTick()
-  await click('确认合入学习库')
-  expect(run).toHaveBeenLastCalledWith({ type: 'apply' })
-  state.value = {
-    ...state.value,
-    conflicts: [
-      {
-        id: 'c1',
-        store: 'notes',
-        recordId: 'note-one',
-        label: 'Visible question',
-        fields: ['front'],
-        local: 'Local text',
-        remote: 'Remote text',
-      },
-    ],
-  }
-  await nextTick()
-  expect(button('确认合入学习库').disabled).toBe(true)
-  expect(document.body.textContent).toContain('Visible question')
-  expect(document.body.textContent).toContain('笔记 · 问题')
-  expect(document.body.textContent).not.toContain('notes · front')
-  await click('查看并处理')
-  await vi.waitFor(() => expect(document.body.textContent).toContain('Remote text'))
-  await click('使用远端版本')
-  expect(run).toHaveBeenLastCalledWith({ type: 'resolve', id: 'c1', choice: 'remote' })
-  expect(run.mock.calls.filter(([action]) => action.type === 'apply')).toHaveLength(1)
-})
-
-it('summarizes a schedule choice while keeping both review histories and hiding technical details', async () => {
-  const { run } = await mount({
-    conflicts: [
-      {
-        id: 'schedule-choice',
-        store: 'cards',
-        recordId: 'card-one',
-        label: 'A question',
-        fields: ['schedule'],
-        local: { due: '2026-11-01T10:00:00Z', reps: 5, lapses: 1 },
-        remote: { due: '2026-11-02T10:00:00Z', reps: 6, lapses: 2 },
-      },
-    ],
-  })
-  await click('查看并处理')
-  await vi.waitFor(() => expect(document.body.textContent).toContain('两边的评分历史都会保留'))
-  expect(document.body.textContent).toContain('下次复习时间')
-  expect(document.body.textContent).toContain('复习次数')
-  expect(document.body.textContent).toContain('遗忘次数')
-  expect(document.body.textContent).not.toContain('"due"')
-  await click('使用本机版本')
-  expect(run).toHaveBeenLastCalledWith({ type: 'resolve', id: 'schedule-choice', choice: 'local' })
-})
-
-it('clears invitation and token inputs on a workspace change and ignores late failures', async () => {
-  let reject!: (reason: Error) => void
-  const { host, state } = await mount(
-    {},
-    () =>
-      new Promise((_resolve, fail) => {
-        reject = fail
-      }),
-  )
-  await click('配置中继或添加设备')
-  await input(host.querySelector<HTMLInputElement>('#sync-access-token')!, 'private-token')
-  await input(host.querySelector<HTMLInputElement>('#sync-join-invite')!, 'private-invite')
-  await click('加入同步组')
-  state.value = initial({ groupId: 'next-group', deviceId: 'next-device' })
-  await nextTick()
-  reject(new Error('private-invite'))
-  await Promise.resolve()
-  await nextTick()
-  await click('配置中继或添加设备')
-  expect(host.querySelector<HTMLInputElement>('#sync-access-token')!.value).toBe('')
-  expect(host.querySelector<HTMLInputElement>('#sync-join-invite')!.value).toBe('')
-  expect(host.textContent).not.toContain('同步操作未完成')
-  expect(host.textContent).not.toContain('private-invite')
-})
-
-it('requires confirmation to leave while explaining that learning data is kept', async () => {
-  const { run } = await mount()
-  await click('退出同步组')
-  expect(run).not.toHaveBeenCalled()
-  await vi.waitFor(() => expect(document.body.textContent).toContain('学习内容和插件数据保留'))
-  await click('确认退出同步组')
-  expect(run).toHaveBeenLastCalledWith({ type: 'leave' })
-})
-
-it('allows cancellation while a command is pending and ignores completion after unmount', async () => {
-  let finish!: () => void
-  const { run } = await mount({}, async (action) => {
-    if (action.type === 'exchange')
-      await new Promise<void>((resolve) => {
-        finish = resolve
-      })
-  })
-  await click('立即同步')
-  expect(button('取消当前操作').disabled).toBe(false)
-  await click('取消当前操作')
-  expect(run).toHaveBeenLastCalledWith({ type: 'cancel' })
-  unmount?.()
-  unmount = undefined
-  finish()
-  await Promise.resolve()
-  expect(document.body.textContent).toBe('')
-})
-
-it('renders a usable unavailable state without an injected desktop service', async () => {
-  const host = document.createElement('div')
-  document.body.append(host)
-  const app = createApp(SyncSettings)
-  app.mount(host)
-  unmount = () => app.unmount()
-  await nextTick()
-  expect(host.textContent).toContain('请先打开桌面工作目录。')
-  expect(button('创建同步组').disabled).toBe(true)
-})
-
-it('uses the registered English catalog for sync controls and guidance', async () => {
-  setLocale('en')
-  const { host } = await mount({ hasAccessToken: true })
-  await click('Configure relay or add a device')
-  expect(host.textContent).toContain('Public relay sync')
-  expect(host.textContent).toContain('No default official public relay node is currently deployed')
-  expect(host.textContent).toContain('Sync now')
-  expect(host.textContent).toContain('Save relay settings')
-  expect(host.textContent).toContain('Test relay connection')
-  expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/)
-})
-
-it('renders a semantic diagnostics summary and sends status notices as floating popups', async () => {
-  const pinia = createPinia()
-  const logs = useLogs(pinia)
-  const notifications = useNotifications(pinia)
-  const rawJson = JSON.stringify(
-    {
-      protocol: 2,
-      mode: 'public-relay',
-      enabled: true,
-      paused: false,
-      relayConfigured: true,
+  it('parses v2 invite host preview without exposing secrets and rejects malformed invites', () => {
+    const preview = parseInvitePreview(VALID_INVITE)
+    expect(preview).toEqual({
+      valid: true,
+      host: 'relay.example.com',
       hasAccessToken: true,
-      issues: ['中继请求过于频繁，请稍后重试。'],
-    },
-    null,
-    2,
-  )
-  const state = shallowRef(initial())
-  const host = document.createElement('div')
-  document.body.append(host)
-  const app = createApp(SyncSettings).use(pinia)
-  app.provide(syncUiKey, {
-    state,
-    run: async (action) => {
-      if (action.type === 'check') {
-        state.value = {
-          ...state.value,
-          message: '中继连接正常，协议兼容。',
-        }
-      } else if (action.type === 'diagnostics') {
-        state.value = {
-          ...state.value,
-          message: '同步诊断完成：协议 v2，记录了 1 项近期问题。',
-          diagnostics: {
-            protocol: 2,
-            mode: 'public-relay',
-            enabled: true,
-            paused: false,
-            relayConfigured: true,
-            hasAccessToken: true,
-            issues: ['中继请求过于频繁，请稍后重试。'],
-            rawJson,
-          },
-        }
-      }
-    },
+    })
+    expect(JSON.stringify(preview)).not.toContain('super-secret-group-key')
+    expect(JSON.stringify(preview)).not.toContain('super-secret-bearer-token')
+    expect(JSON.stringify(preview)).not.toContain('group-secret-id')
+
+    expect(parseInvitePreview('')).toEqual({ valid: false, reason: 'empty' })
+    expect(parseInvitePreview('{broken')).toEqual({ valid: false, reason: 'invalid' })
+    expect(
+      parseInvitePreview(
+        JSON.stringify({ version: 1, groupId: 'g', relayUrl: 'https://r.test', groupKey: 'k' }),
+      ),
+    ).toEqual({ valid: false, reason: 'invalid' })
+    expect(
+      parseInvitePreview(
+        JSON.stringify({ version: 2, groupId: 'g', relayUrl: 'http://remote.test', groupKey: 'k' }),
+      ),
+    ).toEqual({ valid: false, reason: 'invalid' })
   })
-  app.mount(host)
-  unmount = () => {
-    app.unmount()
-    disposePinia(pinia)
-    setActivePinia(undefined)
-  }
-  await nextTick()
 
-  await click('配置中继或添加设备')
-  await click('测试中继连接')
-  await nextTick()
-  // Status notice goes to the floating popup center rather than an inline banner at top of settings.
-  expect(host.textContent).not.toContain('中继连接正常，协议兼容。')
-  expect(
-    notifications.notifications.value.some((entry) =>
-      String(entry.text).includes('中继连接正常，协议兼容。'),
-    ),
-  ).toBe(true)
+  it('computes CJK and word-level diffs against base and groups conflicts by record', () => {
+    const diff = computeWordDiff('葡萄糖和氧', '葡萄糖和 O₂')
+    expect(diff.some((seg) => seg.type === 'del' && seg.text.includes('氧'))).toBe(true)
+    expect(diff.some((seg) => seg.type === 'add' && seg.text.includes('O₂'))).toBe(true)
 
-  await click('查看同步诊断')
-  await nextTick()
-  expect(
-    notifications.notifications.value.some((entry) =>
-      String(entry.text).includes('同步诊断完成：协议 v2'),
-    ),
-  ).toBe(true)
-  expect(host.textContent).toContain('公网中继')
-  expect(host.textContent).not.toContain('"relayConfigured"')
-  expect(logs.entries.value).toHaveLength(1)
-  expect(logs.entries.value[0]!.channel).toBe('sync')
-  expect(logs.entries.value[0]!.raw).toContain('"relayConfigured": true')
-
-  await click('在日志面板查看')
-  expect(logs.open.value).toBe(true)
-  expect(logs.selectedId.value).toBe(logs.entries.value[0]!.id)
-})
-
-it('renders non-resolvable structure conflicts as read-only diagnostics with resetChoices action', async () => {
-  const { run } = await mount({
-    conflicts: [
+    const groups = groupConflicts([
       {
-        id: 'struct-1',
+        id: 'c-struct',
         store: 'library',
         recordId: '',
-        label: '关联记录存在冲突',
         fields: [],
         kind: 'structure',
         resolvable: false,
-        local: { eventIds: ['other:1'], state: 'aaa' },
-        remote: { state: 'bbb' },
+        local: {},
+        remote: {},
       },
-    ],
+      {
+        id: 'c-1',
+        store: 'notes',
+        recordId: 'n1',
+        label: '光合作用',
+        fields: ['front'],
+        local: 'A',
+        remote: 'B',
+        choice: 'local',
+      },
+      {
+        id: 'c-2',
+        store: 'notes',
+        recordId: 'n1',
+        label: '光合作用',
+        fields: ['back'],
+        local: 'C',
+        remote: 'D',
+        choice: null,
+      },
+    ])
+    expect(groups).toHaveLength(2)
+    expect(groups[0]!.isStructure).toBe(false)
+    expect(groups[0]!.items).toHaveLength(2)
+    expect(groups[0]!.resolvedCount).toBe(1)
+    expect(groups[1]!.isStructure).toBe(true)
   })
-  expect(document.body.textContent).toContain('学习库结构')
-  expect(document.body.textContent).toContain('关联记录存在冲突，当前无法合入；双方版本仍保留。')
-  await click('查看详情')
-  await vi.waitFor(() => expect(document.body.textContent).toContain('结构冲突详情'))
-  // Read-only diagnostic modal hides local/remote choice buttons
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')].map((b) =>
-    b.textContent?.trim(),
-  )
-  expect(buttons).not.toContain('使用本机版本')
-  expect(buttons).not.toContain('使用远端版本')
-  expect(buttons).toContain('重置冲突选择')
+})
 
-  await click('重置冲突选择')
-  expect(run).toHaveBeenLastCalledWith({ type: 'resetChoices' })
+describe('unavailable and web read-only trial mode', () => {
+  it('renders only a single neutral notice with no forms or disabled groups when unavailable', async () => {
+    const { host } = await mount({ available: false, enabled: false, groupId: null })
+    expect(host.querySelectorAll('.ui-notice')).toHaveLength(1)
+    expect(host.querySelectorAll('form')).toHaveLength(0)
+    expect(host.querySelectorAll('input, textarea')).toHaveLength(0)
+    expect(host.querySelectorAll('button')).toHaveLength(0)
+    expect(host.textContent).toContain('浏览器只读试用模式不支持设备同步')
+  })
+
+  it('renders only a single notice without an injected sync controller', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp(SyncSettings)
+    app.mount(host)
+    unmount = () => app.unmount()
+    await flush()
+    expect(host.querySelectorAll('.ui-notice')).toHaveLength(1)
+    expect(host.querySelectorAll('button')).toHaveLength(0)
+    expect(host.textContent).toContain('请先打开桌面工作目录。')
+  })
+})
+
+describe('SyncSetupWizard (unconfigured state)', () => {
+  it('presents two equal-weight choice cards with E2EE copy and no create trap', async () => {
+    const { host } = await mount({ groupId: null, enabled: false, relayUrl: '' })
+    expect(host.textContent).toContain('在多台设备间同步学习库')
+    expect(host.textContent).toContain('端到端加密')
+    expect(host.textContent).toContain('这是我的第一台设备')
+    expect(host.textContent).toContain('加入我的其他设备')
+    expect(host.textContent).not.toContain('创建同步组')
+    expect(host.querySelector('#sync-relay-url')).toBeNull()
+  })
+
+  it('runs Route A 3-step linear flow: check then configure, start, then open invite dialog', async () => {
+    const calls: SyncAction[] = []
+    let failCheck = true
+    const { host, state, run } = await mount(
+      { groupId: null, enabled: false, relayUrl: '' },
+      async (action) => {
+        calls.push(action)
+        if (action.type === 'check' && failCheck) {
+          state.value = {
+            ...state.value,
+            phase: 'error',
+            error: '无法连接公网中继，请检查中继地址和网络连接。',
+          }
+          return
+        }
+        state.value = { ...state.value, phase: 'idle', error: null }
+        if (action.type === 'configure') {
+          state.value = {
+            ...state.value,
+            relayUrl: action.relayUrl,
+            hasAccessToken: Boolean(action.accessToken),
+          }
+        } else if (action.type === 'start') {
+          state.value = { ...state.value, groupId: 'new-group-1', enabled: true }
+        } else if (action.type === 'invite') {
+          state.value = { ...state.value, invite: VALID_INVITE }
+        }
+      },
+    )
+
+    await clickContaining('这是我的第一台设备')
+    expect(host.textContent).toContain('1 连接')
+    expect(host.textContent).toContain('2 加密')
+    expect(host.textContent).toContain('3 邀请')
+    // Step 2 button is unreachable on step 1
+    expect(host.textContent).not.toContain('开始同步')
+
+    // Rejects invalid non-HTTPS URL inline without calling controller
+    const urlInput = host.querySelector<HTMLInputElement>('#sync-relay-url')!
+    await input(urlInput, 'http://relay.example.com')
+    await click('检查并继续')
+    expect(run).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('请输入有效的 HTTPS 服务器地址')
+
+    // Failed check keeps user on step 1 with inline error and never calls configure
+    await input(urlInput, 'https://relay.example.com')
+    await clickContaining('服务器需要访问令牌')
+    const tokenInput = host.querySelector<HTMLInputElement>('#sync-access-token')!
+    await input(tokenInput, 'tok-123')
+    await click('检查并继续')
+    expect(calls).toEqual([
+      { type: 'check', relayUrl: 'https://relay.example.com', accessToken: 'tok-123' },
+    ])
+    expect(host.textContent).toContain('无法连接同步服务器')
+    expect(host.textContent).not.toContain('开始同步')
+
+    // Successful check runs configure automatically and advances to step 2
+    failCheck = false
+    await click('检查并继续')
+    expect(calls.slice(1)).toEqual([
+      { type: 'check', relayUrl: 'https://relay.example.com', accessToken: 'tok-123' },
+      { type: 'configure', relayUrl: 'https://relay.example.com', accessToken: 'tok-123' },
+    ])
+    expect(host.textContent).toContain('已连接服务器：relay.example.com')
+
+    // Step 2: start advances to step 3 even though groupId/enabled became truthy
+    await click('开始同步')
+    expect(calls.at(-1)).toEqual({ type: 'start' })
+    expect(host.textContent).toContain('已在这台设备开启加密同步')
+
+    // Step 3: opens SyncInviteDialog and generates masked invite
+    await click('添加另一台设备')
+    expect(calls.at(-1)).toEqual({ type: 'invite' })
+    expect(document.body.innerHTML).not.toContain('super-secret-group-key-never-expose')
+    expect(document.body.textContent).toContain('邀请等同于你的同步钥匙')
+  })
+
+  it('runs Route B join flow with K7 masked input, clipboard paste, host-only preview, and auto-exchange', async () => {
+    const calls: SyncAction[] = []
+    clipboardRead.mockResolvedValueOnce(VALID_INVITE)
+    const { host, state } = await mount(
+      { groupId: null, enabled: false, relayUrl: '' },
+      async (action) => {
+        calls.push(action)
+        if (action.type === 'join') {
+          state.value = {
+            ...state.value,
+            groupId: 'group-secret-id',
+            enabled: true,
+            relayUrl: 'https://relay.example.com',
+          }
+        }
+      },
+    )
+
+    await clickContaining('加入我的其他设备')
+    // Never renders create or relay config fields in join route
+    expect(host.querySelector('#sync-relay-url')).toBeNull()
+    expect(host.textContent).not.toContain('开始同步')
+    expect(host.textContent).not.toContain('创建同步组')
+
+    // Masked by default (K7)
+    const maskedInput = host.querySelector<HTMLInputElement>('#sync-join-invite')!
+    expect(maskedInput.tagName).toBe('INPUT')
+    expect(maskedInput.type).toBe('password')
+
+    // Paste from clipboard populates masked input and renders ONLY server host preview
+    await click('从剪贴板粘贴')
+    expect(host.textContent).toContain('将连接到 relay.example.com')
+    expect(host.textContent).not.toContain('super-secret-group-key-never-expose')
+    expect(host.textContent).not.toContain('super-secret-bearer-token')
+
+    // Toggle reveal / hide
+    await click('显示')
+    expect(host.querySelector<HTMLTextAreaElement>('#sync-join-invite')?.tagName).toBe('TEXTAREA')
+    await click('隐藏')
+    expect(host.querySelector<HTMLInputElement>('#sync-join-invite')?.type).toBe('password')
+
+    // Join automatically runs exchange after join succeeds
+    await click('加入并同步')
+    expect(calls).toEqual([{ type: 'join', invite: VALID_INVITE }, { type: 'exchange' }])
+  })
+
+  it('guards joining in SyncSetupWizard when the library is already in a sync group', async () => {
+    const runAction = vi.fn(async () => true)
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp(SyncSetupWizard, {
+      state: initial({ groupId: 'existing-group', enabled: true }),
+      busy: false,
+      unavailable: false,
+      runAction,
+    })
+    app.mount(host)
+    unmount = () => app.unmount()
+    await flush()
+
+    await clickContaining('加入我的其他设备', host)
+    expect(host.textContent).toContain('高级 → 退出同步')
+    expect(button('加入并同步', host).disabled).toBe(true)
+    expect(host.querySelector<HTMLInputElement>('#sync-join-invite')?.disabled).toBe(true)
+  })
+})
+
+describe('SyncSettings configured 5-section IA and actions', () => {
+  it('renders 5-section IA, single state-driven CTA, auto-apply toggle, and no duplicate toasts', async () => {
+    const pinia = createPinia()
+    const notifications = useNotifications(pinia)
+    const state = shallowRef(
+      initial({
+        outgoingCount: 2,
+        lastSyncedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        autoApply: true,
+      }),
+    )
+    const run = vi.fn(async (action: SyncAction) => {
+      if (action.type === 'setAutoApply') {
+        state.value = { ...state.value, autoApply: action.enabled }
+      }
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp(SyncSettings).use(pinia)
+    app.provide(syncUiKey, { state, run })
+    app.mount(host)
+    unmount = () => {
+      app.unmount()
+      disposePinia(pinia)
+      setActivePinia(undefined)
+    }
+    await flush()
+
+    // Status, outgoing, devices, server summary, advanced collapsed; no pending section or refresh button
+    expect(host.textContent).toContain('已是最新')
+    expect(host.textContent).toContain('2 项本地改动待上传')
+    expect(host.textContent).toContain('这台设备（本机）')
+    expect(host.textContent).toContain('另一台设备 · device-p')
+    expect(host.textContent).toContain('relay.example.com · 未配置访问令牌')
+    expect(host.textContent).not.toContain('刷新状态')
+    expect(host.textContent).not.toContain('待处理')
+    // No permanent blocked helper text when unblocked
+    expect(host.textContent).not.toContain('复习、阅读或编辑进行中时不能合入')
+    expect(button('立即同步').disabled).toBe(false)
+
+    // Message / error changes must NOT double-fire component-local toasts (moved to useSyncFeedback)
+    state.value = { ...state.value, message: '收到 3 项更新' }
+    await flush()
+    state.value = {
+      ...state.value,
+      phase: 'error',
+      error: '连接中继超时，请检查网络或中继状态后重试。',
+    }
+    await flush()
+    expect(notifications.notifications.value).toHaveLength(0)
+    // Error state switches primary CTA to 重试 and shows friendly inline notice
+    expect(button('重试').disabled).toBe(false)
+    expect(host.textContent).toContain('连接同步服务器超时')
+
+    // Clear error and test auto-apply switch
+    state.value = { ...state.value, phase: 'idle', error: null }
+    await flush()
+    const autoApplySwitch = host.querySelector<HTMLButtonElement>('#sync-auto-apply')!
+    expect(autoApplySwitch).not.toBeNull()
+    autoApplySwitch.click()
+    await flush()
+    expect(run).toHaveBeenLastCalledWith({ type: 'setAutoApply', enabled: false })
+    expect(state.value.autoApply).toBe(false)
+
+    // Paused state switches CTA to 恢复同步
+    state.value = { ...state.value, paused: true }
+    await flush()
+    await click('恢复同步')
+    expect(run).toHaveBeenLastCalledWith({ type: 'resume' })
+
+    // Pending conflict-free updates with previewSummary
+    state.value = {
+      ...state.value,
+      paused: false,
+      pending: 3,
+      previewSummary: {
+        total: 13,
+        cards: 3,
+        notes: 0,
+        reviews: 9,
+        sources: 1,
+        decks: 0,
+        plugins: 0,
+        other: 0,
+      },
+    }
+    await flush()
+    expect(host.textContent).toContain('待处理')
+    expect(host.textContent).toContain('3 张卡片 · 9 次评分 · 1 份材料')
+    await click('合入 13 项更新')
+    expect(run).toHaveBeenLastCalledWith({ type: 'apply' })
+
+    // Blocked state shows warning notice ONLY when blockedReason is set, with disabled CTA
+    state.value = {
+      ...state.value,
+      blockedReason: '请先结束当前复习，再合入同步更新。',
+      autoApplyPending: true,
+    }
+    await flush()
+    expect(host.textContent).toContain('请先结束当前复习，再合入同步更新。')
+    expect(host.textContent).toContain('已排队：当前活动结束后将自动合入。')
+    expect(button('复习/编辑结束后可合入').disabled).toBe(true)
+
+    // Busy stage progress + cancellation
+    state.value = {
+      ...state.value,
+      blockedReason: null,
+      phase: 'busy',
+      stage: 'uploading-attachments',
+      progress: { done: 3, total: 12 },
+    }
+    await flush()
+    expect(host.textContent).toContain('正在上传附件 (3/12)')
+    await click('取消')
+    expect(run).toHaveBeenLastCalledWith({ type: 'cancel' })
+  })
+
+  it('never starts a network action or exposes an invitation on mount, and clears invite on close and unmount', async () => {
+    const { host, run } = await mount({ invite: VALID_INVITE })
+    expect(run).not.toHaveBeenCalled()
+    expect(clipboardWrite).not.toHaveBeenCalled()
+    expect(host.innerHTML).not.toContain('super-secret-group-key-never-expose')
+
+    await clickContaining('添加另一台设备')
+    expect(document.body.innerHTML).not.toContain('super-secret-group-key-never-expose')
+    await click('显示邀请')
+    expect(document.querySelector<HTMLTextAreaElement>('#sync-invite-preview')?.value).toBe(
+      VALID_INVITE,
+    )
+    await click('隐藏邀请')
+    expect(document.querySelector('#sync-invite-preview')).toBeNull()
+    await click('复制邀请')
+    expect(clipboardWrite).toHaveBeenCalledExactlyOnceWith(VALID_INVITE)
+    expect(document.body.textContent).toContain('邀请已复制。')
+
+    await click('关闭')
+    expect(run).toHaveBeenCalledWith({ type: 'clearInvite' })
+
+    unmount?.()
+    unmount = undefined
+    expect(run).toHaveBeenCalledWith({ type: 'clearInvite' })
+  })
+
+  it('updates server configuration via modal with check-then-configure and supports clearing access token', async () => {
+    const calls: SyncAction[] = []
+    const { run } = await mount({ hasAccessToken: true }, async (action) => {
+      calls.push(action)
+    })
+
+    await click('更改')
+    const urlInput = document.querySelector<HTMLInputElement>('#sync-relay-url')!
+    await input(urlInput, 'http://relay.example.com')
+    await click('检查并保存')
+    expect(run).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('请输入有效的 HTTPS 服务器地址')
+
+    await input(urlInput, 'https://sync.example.org')
+    const clearCheckbox = document.querySelector<HTMLButtonElement>('#sync-clear-token')!
+    clearCheckbox.click()
+    await flush()
+    await click('检查并保存')
+    expect(calls).toEqual([
+      { type: 'check', relayUrl: 'https://sync.example.org', clearAccessToken: true },
+      { type: 'configure', relayUrl: 'https://sync.example.org', clearAccessToken: true },
+    ])
+  })
+
+  it('logs diagnostics to sync channel inside Advanced and opens log panel cleanly', async () => {
+    const pinia = createPinia()
+    const logs = useLogs(pinia)
+    const rawJson = JSON.stringify(
+      {
+        protocol: 2,
+        mode: 'public-relay',
+        enabled: true,
+        paused: false,
+        relayConfigured: true,
+        hasAccessToken: true,
+        issues: ['中继请求过于频繁，请稍后重试。'],
+      },
+      null,
+      2,
+    )
+    const state = shallowRef(initial())
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp(SyncSettings).use(pinia)
+    app.provide(syncUiKey, {
+      state,
+      run: async (action) => {
+        if (action.type === 'diagnostics') {
+          state.value = {
+            ...state.value,
+            diagnostics: {
+              protocol: 2,
+              mode: 'public-relay',
+              enabled: true,
+              paused: false,
+              relayConfigured: true,
+              hasAccessToken: true,
+              issues: ['中继请求过于频繁，请稍后重试。'],
+              rawJson,
+            },
+          }
+        }
+      },
+    })
+    app.mount(host)
+    unmount = () => {
+      app.unmount()
+      disposePinia(pinia)
+      setActivePinia(undefined)
+    }
+    await flush()
+
+    await click('高级')
+    expect(host.textContent).toContain('诊断仅包含协议版本、配置状态与错误分类')
+    expect(host.textContent).toContain('device-this-1234')
+    expect(host.textContent).toContain('group-this-5678')
+    await click('运行诊断')
+    expect(host.textContent).toContain('同步服务器')
+    expect(host.textContent).not.toContain('"relayConfigured"')
+    expect(logs.entries.value).toHaveLength(1)
+    expect(logs.entries.value[0]!.channel).toBe('sync')
+    expect(logs.entries.value[0]!.raw).toContain('"relayConfigured": true')
+
+    await click('在日志面板查看')
+    expect(logs.open.value).toBe(true)
+    expect(logs.selectedId.value).toBe(logs.entries.value[0]!.id)
+  })
+
+  it('places Leave Sync in Advanced danger zone and warns prominently when pending > 0', async () => {
+    const { run } = await mount({ pending: 5 })
+    await click('高级')
+    const leaveBtn = button('退出同步')
+    expect(leaveBtn.dataset.variant).toBe('danger')
+    leaveBtn.click()
+    await flush()
+
+    expect(run).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain(
+      '保留：本地卡片、笔记、学习材料、评分历史与插件数据',
+    )
+    expect(document.body.textContent).toContain(
+      '还有 5 项来自其他设备的更新尚未合入，退出后将不再合入。',
+    )
+    expect(button('先查看并合入').disabled).toBe(false)
+
+    await click('确认退出同步')
+    expect(run).toHaveBeenLastCalledWith({ type: 'leave' })
+  })
+
+  it('ignores late rejected promises and resets state on workspace change without leaking error text', async () => {
+    let reject!: (reason: Error) => void
+    const { host, state } = await mount(
+      {},
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail
+        }),
+    )
+    await click('立即同步')
+    state.value = initial({ groupId: 'next-group', deviceId: 'next-device' })
+    await flush()
+    reject(new Error('private-bearer-token-leak'))
+    await flush()
+    expect(host.textContent).not.toContain('private-bearer-token-leak')
+    expect(host.textContent).not.toContain('同步操作未完成')
+  })
+})
+
+describe('SyncConflictReview (record-grouped, editable, safe rendering, structural conflicts)', () => {
+  it('groups fields by record, keeps resolved items visible & editable, renders safe diffs, and opens on global event', async () => {
+    const { state, run } = await mount(
+      {
+        pending: 2,
+        conflicts: [
+          {
+            id: 'c-front',
+            store: 'notes',
+            recordId: 'note-bio-1',
+            label: '光合作用的产物是？',
+            fields: ['front'],
+            kind: 'content',
+            resolvable: true,
+            base: '葡萄糖和氧',
+            local: '葡萄糖和氧气',
+            remote: '葡萄糖和 O₂',
+            choice: null,
+            remoteDeviceId: 'peer-ab129999',
+            localUpdatedAt: new Date(Date.now() - 3600_000).toISOString(),
+            remoteUpdatedAt: new Date(Date.now() - 1800_000).toISOString(),
+          },
+          {
+            id: 'c-back',
+            store: 'notes',
+            recordId: 'note-bio-1',
+            label: '光合作用的产物是？',
+            fields: ['back'],
+            kind: 'content',
+            resolvable: true,
+            local: '**安全答案** <script>window.__xss=1</script>',
+            remote: '另一台答案',
+            choice: null,
+            remoteDeviceId: 'peer-ab129999',
+          },
+        ],
+        unresolvedConflictCount: 2,
+      },
+      async (action) => {
+        if (action.type === 'resolve') {
+          const next = state.value.conflicts.map((item) =>
+            item.id === action.id ? { ...item, choice: action.choice } : item,
+          )
+          const unresolved = next.filter((item) => !item.choice).length
+          state.value = {
+            ...state.value,
+            conflicts: next,
+            unresolvedConflictCount: unresolved,
+            preview: unresolved === 0 ? { changes: 2, events: 2 } : null,
+          }
+        } else if (action.type === 'resetChoices') {
+          const next = state.value.conflicts.map((item) => ({ ...item, choice: null }))
+          state.value = {
+            ...state.value,
+            conflicts: next,
+            unresolvedConflictCount: next.length,
+            preview: null,
+          }
+        }
+      },
+    )
+
+    // Opens via topbar attention event
+    window.dispatchEvent(new CustomEvent('repeaty:open-sync-conflicts'))
+    await flush()
+
+    expect(document.body.textContent).toContain('处理同步冲突 · 已选 0/2')
+    // Grouped into 1 record entry in sidebar
+    const navItems = document.querySelectorAll('.sync-conflict-nav-item')
+    expect(navItems).toHaveLength(1)
+    expect(document.body.textContent).toContain('另一台设备 · peer-ab1')
+    // Diff against base uses ins/del markers
+    expect(document.querySelectorAll('.sync-diff-add').length).toBeGreaterThan(0)
+    // Unsafe script tag sanitized out of markdown preview
+    expect(document.querySelector('script')).toBeNull()
+    expect(document.body.textContent).toContain('安全答案')
+    // Raw JSON hidden inside collapsed Technical Details
+    expect(document.body.textContent).not.toContain('"remoteDeviceId"')
+
+    // Apply button disabled until all resolved
+    expect(button('合入 2 项更新').disabled).toBe(true)
+
+    // Per-record quick batch action resolves both fields
+    await click('整条用另一台')
+    expect(run).toHaveBeenCalledWith({ type: 'resolve', id: 'c-front', choice: 'remote' })
+    expect(run).toHaveBeenCalledWith({ type: 'resolve', id: 'c-back', choice: 'remote' })
+
+    // Resolved record stays visible in sidebar with ✓ and 已选：另一台设备 (P0-S3)
+    expect(document.body.textContent).toContain('处理同步冲突 · 已选 2/2')
+    expect(document.body.textContent).toContain('已选：另一台设备')
+    expect(button('合入 2 项更新').disabled).toBe(false)
+
+    // User can change choice on an already-resolved field at any time
+    const localRadios = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].filter(
+      (el) => el.textContent?.includes('这台设备'),
+    )
+    localRadios[0]!.click()
+    await flush()
+    expect(run).toHaveBeenLastCalledWith({ type: 'resolve', id: 'c-front', choice: 'local' })
+
+    // Persistent Reset All Choices in footer
+    await click('重置所有选择')
+    expect(run).toHaveBeenLastCalledWith({ type: 'resetChoices' })
+    expect(document.body.textContent).toContain('处理同步冲突 · 已选 0/2')
+  })
+
+  it('humanizes schedule conflicts and delete-edit conflicts while hiding raw JSON', async () => {
+    await mount({
+      pending: 2,
+      conflicts: [
+        {
+          id: 'c-sched',
+          store: 'cards',
+          recordId: 'card-1',
+          label: 'FSRS 调度卡片',
+          fields: ['schedule'],
+          kind: 'schedule',
+          resolvable: true,
+          local: {
+            due: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+            scheduled_days: 7,
+            reps: 5,
+            lapses: 1,
+          },
+          remote: {
+            due: new Date(Date.now() + 86_400_000).toISOString(),
+            scheduled_days: 2,
+            reps: 6,
+            lapses: 2,
+          },
+          choice: null,
+        },
+        {
+          id: 'c-del',
+          store: 'notes',
+          recordId: 'note-2',
+          label: '已删除笔记',
+          fields: [],
+          kind: 'delete-edit',
+          resolvable: true,
+          local: { front: '保留的笔记问题', back: '答案' },
+          remote: null,
+          choice: null,
+        },
+      ],
+      unresolvedConflictCount: 2,
+    })
+
+    await click('处理 2 处冲突')
+    expect(document.body.textContent).toContain('两边的评分历史都会保留，这里只决定之后的安排。')
+    expect(document.body.textContent).toContain('复习间隔')
+    expect(document.body.textContent).toContain('复习次数')
+    expect(document.body.textContent).toContain('遗忘次数')
+    expect(document.body.textContent).not.toContain('"scheduled_days"')
+
+    // Switch to delete-edit conflict record in sidebar
+    const navItems = document.querySelectorAll<HTMLButtonElement>('.sync-conflict-nav-item')
+    navItems[1]!.click()
+    await flush()
+    expect(document.body.textContent).toContain('另一台设备删除了这条记录')
+    expect(document.body.textContent).toContain('保留的笔记问题')
+  })
+
+  it('renders structural conflicts in plain language with affected records, 3 steps, log entry, and hidden fingerprints', async () => {
+    const pinia = createPinia()
+    const logs = useLogs(pinia)
+    const state = shallowRef(
+      initial({
+        pending: 1,
+        conflicts: [
+          {
+            id: 'struct-1',
+            store: 'library',
+            recordId: '',
+            label: '关联记录存在冲突',
+            fields: [],
+            kind: 'structure',
+            resolvable: false,
+            local: { eventIds: ['other:1'], state: 'sha256-deadbeef123456' },
+            remote: { state: 'sha256-cafebabe654321' },
+            affectedRecords: [
+              { store: 'cards', recordId: 'card-orphan-1', reason: '练习对应的卡片不存在' },
+            ],
+          },
+        ],
+        unresolvedConflictCount: 1,
+      }),
+    )
+    const run = vi.fn(async () => {})
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp(SyncSettings).use(pinia)
+    app.provide(syncUiKey, { state, run })
+    app.mount(host)
+    unmount = () => {
+      app.unmount()
+      disposePinia(pinia)
+      setActivePinia(undefined)
+    }
+    await flush()
+
+    await click('处理 1 处冲突')
+    expect(document.body.textContent).toContain('这批更新暂时无法合入')
+    expect(document.body.textContent).toContain('受影响的记录（1）')
+    expect(document.body.textContent).toContain('练习对应的卡片不存在')
+    expect(document.body.textContent).toContain('先在另一台设备上同步一次')
+    expect(document.body.textContent).toContain('导出诊断到日志')
+    // Fingerprints must NOT be dumped by default
+    expect(document.body.textContent).not.toContain('sha256-deadbeef123456')
+    // Structural details logged to sync log channel
+    expect(logs.entries.value.some((entry) => entry.channel === 'sync')).toBe(true)
+    // Apply disabled on structural conflict; Reset All Choices works
+    expect(button('合入 1 项更新').disabled).toBe(true)
+    await click('重置所有选择')
+    expect(run).toHaveBeenLastCalledWith({ type: 'resetChoices' })
+  })
+
+  it('keeps SyncConflictReview open with inline notice on K4 drift and closes only after apply clears preview and conflicts', async () => {
+    let applyCount = 0
+    const { state } = await mount(
+      {
+        pending: 1,
+        preview: { changes: 1, events: 1 },
+        previewSummary: {
+          total: 1,
+          cards: 0,
+          notes: 1,
+          reviews: 0,
+          sources: 0,
+          decks: 0,
+          plugins: 0,
+          other: 0,
+        },
+        conflicts: [
+          {
+            id: 'c-k4',
+            store: 'notes',
+            recordId: 'note-k4',
+            label: 'K4 漂移测试卡片',
+            fields: ['front'],
+            kind: 'content',
+            resolvable: true,
+            base: '原题干',
+            local: '本机题干',
+            remote: '另一台题干',
+            choice: 'remote',
+          },
+        ],
+        unresolvedConflictCount: 0,
+      },
+      async (action) => {
+        if (action.type !== 'apply') return
+        applyCount++
+        if (applyCount === 1) {
+          // Simulate controller K4 drift: rebuilds preview preserving choices without setting phase: 'error'.
+          state.value = {
+            ...state.value,
+            phase: 'idle',
+            message: '学习库刚有变化，已重新核对',
+          }
+          return
+        }
+        state.value = {
+          ...state.value,
+          phase: 'idle',
+          pending: 0,
+          preview: null,
+          previewSummary: null,
+          conflicts: [],
+          unresolvedConflictCount: 0,
+          message: '已合入 1 项更新',
+        }
+      },
+    )
+
+    // Open conflict modal from pending section
+    await click('处理')
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog).not.toBeNull()
+    expect(dialog.textContent).toContain('处理同步冲突 · 已选 1/1')
+
+    // First apply hits K4 drift: modal stays open, preserves choice, and shows inline re-check notice
+    await click('合入 1 项更新', dialog)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      '学习库刚有变化，已重新核对',
+    )
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('已选：另一台设备')
+
+    // Second apply succeeds and clears preview/conflicts: modal closes
+    await click('合入 1 项更新', document.querySelector('[role="dialog"]')!)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+})
+
+describe('English catalog coverage for Sync UI', () => {
+  it('renders both unconfigured wizard and configured dashboard in English with zero Chinese characters', async () => {
+    setLocale('en')
+    const { host, state } = await mount({
+      groupId: null,
+      enabled: false,
+      relayUrl: '',
+    })
+    expect(host.textContent).toContain('Sync your library across devices')
+    expect(host.textContent).toContain('This is my first device')
+    expect(host.textContent).toContain('Join my other devices')
+    expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+
+    state.value = initial({ hasAccessToken: true })
+    await flush()
+    expect(host.textContent).toContain('Device sync')
+    expect(host.textContent).toContain('Sync now')
+    expect(host.textContent).toContain('Auto-apply when conflict-free')
+    expect(host.textContent).toContain('Devices in this sync')
+    expect(host.textContent).toContain('Sync server')
+    expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+  })
 })

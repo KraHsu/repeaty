@@ -167,7 +167,10 @@ export async function batchReadingFlow(page: Page, read: () => Promise<Library>,
   expect(reopenedUndo.sources.map(sourceArrangement)).toEqual(undone.sources.map(sourceArrangement))
   expect(reopenedUndo.cards).toEqual(persisted.cards)
   expect(reopenedUndo.reviews).toEqual(persisted.reviews)
-  await page.getByRole('button', { name: '重做', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^重做：/ })
+    .click()
   await expect(undoReading).toBeVisible()
   const replayed = await read()
   expect(replayed.sources.map(sourceArrangement)).toEqual(persisted.sources.map(sourceArrangement))
@@ -292,7 +295,7 @@ export async function nestedDailyFlow(page: Page, read: () => Promise<Library>, 
   expect(detached.notes[0]!.excerpt?.sourceId).toBe(leaf.id)
   await page.reload()
   expect((await read()).sources).toEqual(detached.sources)
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
   const backup = await parseArchive(new Blob([await readFile((await (await download).path())!)]))
@@ -324,11 +327,8 @@ export async function batchRetryFlow(
   await confirmBatch(page)
   const after = await read()
   expect(after.sources.every((source) => source.queue?.state === 'archived')).toBe(true)
-  // Errors stay visible until acknowledged; close the first failure before retrying the header action.
-  await page
-    .locator('.notification.error')
-    .getByRole('button', { name: '关闭提示', exact: true })
-    .click()
+  // Retrying the same 'source-arrange' batch action auto-dismisses the earlier failure toast.
+  await expect(page.locator('.notification.error')).toHaveCount(0)
   await reject(true)
   await page.getByRole('button', { name: '撤销阅读安排', exact: true }).click()
   await expect(page.locator('.notification.error').last()).toBeVisible()

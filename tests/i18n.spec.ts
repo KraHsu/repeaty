@@ -92,7 +92,7 @@ test('English remains available offline along with its CSV example and install m
   context,
 }) => {
   await page.goto('./')
-  await page.getByRole('button', { name: 'Data & backups', exact: true }).click()
+  await page.getByRole('button', { name: 'Backup & recovery', exact: true }).click()
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })

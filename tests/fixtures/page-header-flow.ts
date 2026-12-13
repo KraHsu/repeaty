@@ -32,7 +32,8 @@ export async function pageHeaderFlow(
 ) {
   await page.setViewportSize({ width: 1440, height: 1000 })
   // Use the public restore flow so history is available in both editions without store injection.
-  await navigate(page, '数据与备份')
+  await navigate(page, '备份与恢复', '数据与备份')
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'page-header-history.json',
     mimeType: 'application/json',
@@ -50,8 +51,8 @@ export async function pageHeaderFlow(
     ['练习历史', 'history'],
     ['设置', 'settings'],
     ['插件', 'plugins'],
-    ['工作目录', 'workspace'],
-    ['数据与备份', 'backup'],
+    ['学习库', 'workspace'],
+    ['备份与恢复', 'backup'],
   ] as const
 
   for (const [width, scale, theme] of [
@@ -81,7 +82,13 @@ export async function pageHeaderFlow(
       await navigate(
         page,
         name,
-        name === '工作目录' && edition === 'web' ? '在浏览器中打开工作目录' : name,
+        name === '学习库'
+          ? edition === 'web'
+            ? '在浏览器中打开工作目录'
+            : '工作目录'
+          : name === '备份与恢复'
+            ? '数据与备份'
+            : name,
       )
       const header = page.locator('.app-page-header')
       await expect(header.locator('.app-page-header__description')).toBeVisible()
@@ -239,7 +246,7 @@ export async function pageHeaderFlow(
   expect((await chooser).isMultiple()).toBe(false)
 
   if (edition === 'web') {
-    await navigate(page, '工作目录', '在浏览器中打开工作目录')
+    await navigate(page, '学习库', '在浏览器中打开工作目录')
     const actions = page.locator('.app-page-header__actions')
     const fallback = actions.getByRole('button', { name: '使用文件夹选择', exact: true })
     const open = (await fallback.count())

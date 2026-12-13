@@ -105,7 +105,8 @@ export async function pluginPagesFlow(page: Page, info: TestInfo, edition: 'web'
   const bundle = await buildPlugin(resolve('tests/fixtures/page-plugin'), {
     outdir: info.outputPath('external-plugin'),
   })
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'plugin-pages-library.json',
     mimeType: 'application/json',
@@ -243,7 +244,7 @@ export async function pluginPagesFlow(page: Page, info: TestInfo, edition: 'web'
   await expect(page.getByTestId('private-plugin-note')).toHaveText('saved in original library')
 
   if (edition === 'desktop') {
-    await nav(page, '工作目录').click()
+    await nav(page, '学习库').click()
     await expect.poll(async () => (await probe(page)).timers).toBe(0)
     const originalPath = await page.locator('.workspace-active .workspace-path').textContent()
     await page.getByRole('button', { name: '创建学习库', exact: true }).click()
@@ -257,7 +258,7 @@ export async function pluginPagesFlow(page: Page, info: TestInfo, edition: 'web'
     await expect(page.getByTestId('plugin-page-scope')).not.toHaveText(originalScope!)
     await expect(page.getByRole('textbox', { name: 'Plugin note', exact: true })).toHaveValue('')
     await expect(page.getByTestId('private-plugin-note')).toHaveText('')
-    await nav(page, '工作目录').click()
+    await nav(page, '学习库').click()
     await page.locator('.workspace-recent-entry').filter({ hasText: originalPath! }).click()
     await expect(page.locator('.app-page-header h1')).toHaveText('学习概览')
     await nav(page, 'Plugin notebook').click()

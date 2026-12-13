@@ -92,7 +92,8 @@ export async function studyStatisticsFlow(page: Page, info: TestInfo, workspaceS
       activeMs: 600_000,
     },
   ]
-  await nav(page, '数据与备份').click()
+  await nav(page, '备份与恢复').click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'study-statistics.json',
     mimeType: 'application/json',
@@ -125,7 +126,10 @@ export async function studyStatisticsFlow(page: Page, info: TestInfo, workspaceS
   await open(page)
   await count(page, '正式评分', 1)
   await expect(panel(page).locator('.statistics-detail-list')).toContainText('统计验证卡片')
-  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await page
+    .locator('.topbar')
+    .getByRole('button', { name: /^撤销：/ })
+    .click()
   await count(page, '正式评分', 0)
   await expect.poll(async () => (await storedLibrary(page)).reviews).toHaveLength(0)
   while (await page.getByRole('button', { name: '关闭提示', exact: true }).count()) {
@@ -235,7 +239,7 @@ export async function studyStatisticsFlow(page: Page, info: TestInfo, workspaceS
     expect(errors).toEqual([])
     return
   }
-  await nav(page, '工作目录').click()
+  await nav(page, '学习库').click()
   const originalPath = await page.locator('.workspace-active .workspace-path').textContent()
   await page.getByRole('button', { name: '创建学习库', exact: true }).click()
   await expect(page.locator('.app-page-header h1')).toHaveText('学习概览')
@@ -243,7 +247,7 @@ export async function studyStatisticsFlow(page: Page, info: TestInfo, workspaceS
   await install(page)
   await open(page)
   await count(page, '阅读完成', 0)
-  await nav(page, '工作目录').click()
+  await nav(page, '学习库').click()
   await page.locator('.workspace-recent-entry').filter({ hasText: originalPath! }).click()
   await expect(page.locator('.app-page-header h1')).toHaveText('学习概览')
   await open(page)

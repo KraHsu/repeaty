@@ -111,7 +111,7 @@ test('system dark covers workspace, settings and independent official plugin sur
     join(directory, 'notes/深色检查.md'),
     '# 工作目录里的学习笔记\n\n这份文件只存在于本测试的临时学习库。\n',
   )
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
   await page.locator('.workspace-file').filter({ hasText: 'notes/深色检查.md' }).click()
   await darkSurface(page.locator('.workspace-active'))

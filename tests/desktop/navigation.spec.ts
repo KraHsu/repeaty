@@ -27,7 +27,7 @@ for (const [width, height, language] of [
     const help = page.locator('.sidebar-help')
     await help.scrollIntoViewIfNeeded()
     await expect(help).toBeInViewport()
-    await expect(help).toHaveAccessibleName(language === 'en' ? 'Help' : '帮助')
+    await expect(help).toHaveAccessibleName(language === 'en' ? 'Keyboard shortcuts' : '快捷键')
     await help.click()
     await expect(
       page.getByRole('dialog', {

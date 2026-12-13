@@ -63,7 +63,8 @@ async function sourcePages(page: Page) {
     library,
     async (id) => uploads.find((entry) => entry.meta.id === id)?.blob,
   ))!
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'full-ui-pagination.repeaty',
     mimeType: 'application/zip',
@@ -114,7 +115,7 @@ export async function fullUiFlow(page: Page, info: TestInfo) {
   await page.getByRole('button', { name: '开始复习', exact: true }).first().click()
   const reveal = page.getByRole('button', { name: '显示答案', exact: true })
   await expect(reveal).toHaveAttribute('data-variant', 'primary')
-  const toolbarRedo = page.getByRole('button', { name: '重做', exact: true })
+  const toolbarRedo = page.locator('.topbar').getByRole('button', { name: /^重做：/ })
   await expect(toolbarRedo).toHaveClass(/\bui-button\b/)
   await expect(toolbarRedo).toBeDisabled()
   await expect(toolbarRedo).toHaveCSS('cursor', 'not-allowed')

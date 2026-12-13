@@ -167,7 +167,7 @@ test('local transport loads, judges, restores drafts, and saves an automatic rat
   await page.getByRole('button', { name: '保存评分：良好' }).click()
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
   await page.getByRole('button', { name: '返回', exact: true }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出旧版 JSON' }).click()
   const backup = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'))
@@ -503,7 +503,7 @@ test('independent history filters, paginates, opens from cards, and stays readab
 }) => {
   const remote = await connect(context)
   const library = practiceHistoryFixture()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'history.json',
     mimeType: 'application/json',

@@ -494,7 +494,43 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
                 }
                 return captureStatus()
               }
-              if (command === 'plugin_host')
+              if (command === 'device_sync_request') {
+                if (args.method === 'status') {
+                  return {
+                    transport: {
+                      protocol: 2,
+                      mode: 'public-relay',
+                      deviceId: 'desktop-fixture-device',
+                      enabled: false,
+                      paused: false,
+                      group: null,
+                      relayUrl: null,
+                      hasAccessToken: false,
+                      errors: [],
+                    },
+                    journal: {
+                      groupId: null,
+                      clock: {},
+                      pending: 0,
+                      receivedClock: {},
+                    },
+                  }
+                }
+                if (args.method === 'diagnostics') {
+                  return {
+                    protocol: 2,
+                    mode: 'public-relay',
+                    enabled: false,
+                    paused: false,
+                    relayConfigured: false,
+                    hasAccessToken: false,
+                    pending: 0,
+                    errors: [],
+                  }
+                }
+                throw `Unexpected device_sync_request method: ${String(args.method)}`
+              }
+              if (command === 'plugin_host' || command === 'plugin_manage')
                 return (
                   window as unknown as {
                     __repeatyPluginInvoke(args: Record<string, unknown>): Promise<unknown>

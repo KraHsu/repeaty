@@ -42,8 +42,10 @@ const {
   selectedDeck,
   cards,
   due,
+  deckStates,
   readyReading,
   navigate,
+  openDeck,
   startReading,
   startReview,
   editDeck,
@@ -56,16 +58,21 @@ const {
   canRedoAction,
   redoTitle,
   redoLastAction,
+  attention,
 } = useApplication()
 
 const logs = useOptionalLogs()
 
 const {
-  items,
   groupedItems,
-  hasCustomOrder,
   pendingWorkspaceCount,
   hasWorkspaceDetectionError,
+  syncPendingCount,
+  syncUnresolvedConflictCount,
+  syncHasConflicts,
+  syncHasAlert,
+  syncBadgeText,
+  hasAutoBackupError,
   itemIcon,
   usesPluginIcon,
 } = useNavigationItems()
@@ -74,34 +81,74 @@ const closeButtonRef = ref<HTMLButtonElement>()
 let opener: HTMLElement | undefined
 let outsidePointer: number | undefined
 
-const managementHeading = computed(() =>
-  groupedItems.value.management.some((item) => item.pluginId)
-    ? `${t('资料与管理')} · ${t('插件页面')}`
-    : t('资料与管理'),
-)
+const attentionCount = computed(() => {
+  if (attention?.value) return attention.value.mobileBadgeCount
+  return (
+    pendingWorkspaceCount.value +
+    (syncHasConflicts.value ? syncUnresolvedConflictCount.value : syncPendingCount.value) +
+    (hasAutoBackupError.value ? 1 : 0)
+  )
+})
 
-const hasWorkspaceBadge = computed(
-  () => pendingWorkspaceCount.value > 0 || hasWorkspaceDetectionError.value,
-)
+const hasAttentionError = computed(() => {
+  if (attention?.value) return attention.value.hasMobileBadgeError
+  return hasWorkspaceDetectionError.value || syncHasAlert.value || hasAutoBackupError.value
+})
 
-const workspaceBadgeText = computed(() =>
-  pendingWorkspaceCount.value > 0
-    ? pendingWorkspaceCount.value > 99
+const hasAttentionBadge = computed(() => attentionCount.value > 0 || hasAttentionError.value)
+
+const attentionBadgeText = computed(() =>
+  attentionCount.value > 0
+    ? attentionCount.value > 99
       ? '99+'
-      : String(pendingWorkspaceCount.value)
+      : String(attentionCount.value)
     : '!',
 )
 
 const formattedCardCount = computed(() => cards.value.length.toLocaleString())
 
 const gridButtonLabel = computed(() =>
-  pendingWorkspaceCount.value > 0
-    ? `${t('主导航')} · ${t('{count} 项文件修改待检查', { count: pendingWorkspaceCount.value })}`
-    : t('主导航'),
+  attentionCount.value > 0
+    ? `${t('主导航')} · ${t('{count} 项待处理', { count: attentionCount.value })}`
+    : hasAttentionError.value
+      ? `${t('主导航')} · ${t('有待处理事项')}`
+      : t('主导航'),
 )
 
+function tileBadgeText(item: NavigationItem): string {
+  if (item.id === 'workspace') {
+    if (pendingWorkspaceCount.value > 0) {
+      return pendingWorkspaceCount.value > 99 ? '99+' : String(pendingWorkspaceCount.value)
+    }
+    return hasWorkspaceDetectionError.value ? '!' : ''
+  }
+  if (item.id === 'settings') return syncBadgeText.value
+  if (item.id === 'data') return hasAutoBackupError.value ? '!' : ''
+  return ''
+}
+
+const focusedDeck = computed(
+  () =>
+    library.value.decks.find((deck) => deck.id === selectedDeck.value) ?? library.value.decks[0],
+)
+
+const focusedState = computed(() =>
+  focusedDeck.value ? deckStates?.value?.get(focusedDeck.value.id) : undefined,
+)
+
+const focusedReadyCount = computed(() => {
+  if (focusedState.value) return focusedState.value.ready
+  if (!focusedDeck.value) return due.value.length
+  return due.value.filter((card) => {
+    const deckId = (card as { deckId?: string }).deckId
+    return !deckId || deckId === focusedDeck.value!.id
+  }).length
+})
+
+const focusedTotalCards = computed(() => focusedState.value?.total ?? cards.value.length)
+
 const overviewCta = computed(() => {
-  if (!library.value.decks.length) {
+  if (!library.value.decks.length || !focusedDeck.value) {
     return {
       variant: 'primary' as const,
       label: t('创建卡组'),
@@ -109,12 +156,13 @@ const overviewCta = computed(() => {
       action: () => editDeck(),
     }
   }
-  if (due.value.length > 0) {
+  if (focusedReadyCount.value > 0) {
+    const deck = focusedDeck.value
     return {
       variant: 'primary' as const,
-      label: t('开始复习'),
-      count: String(due.value.length),
-      action: () => startReview(),
+      label: t('开始复习 · {deck}', { deck: deck.name }),
+      count: String(focusedReadyCount.value),
+      action: () => startReview(deck.id),
     }
   }
   if (readyReading.value.length > 0) {
@@ -125,12 +173,13 @@ const overviewCta = computed(() => {
       action: () => startReading(),
     }
   }
-  if (cards.value.length > 0) {
+  if (focusedTotalCards.value > 0) {
+    const deck = focusedDeck.value
     return {
       variant: 'secondary' as const,
-      label: t('查看复习安排'),
+      label: t('浏览卡组'),
       count: '',
-      action: () => startReview(selectedDeck.value || undefined),
+      action: () => (openDeck ? openDeck(deck) : navigate('cards')),
     }
   }
   return {
@@ -167,18 +216,12 @@ function handleTrailingAction() {
     triggerAddSource()
     return
   }
-  if (tab.value === 'settings' && canUndoAction.value) {
-    void undoLastAction()
-    return
-  }
   editCard()
 }
 
-const trailingActionKind = computed<'source' | 'undo' | 'card'>(() => {
-  if (tab.value === 'sources') return 'source'
-  if (tab.value === 'settings' && canUndoAction.value) return 'undo'
-  return 'card'
-})
+const trailingActionKind = computed<'source' | 'card'>(() =>
+  tab.value === 'sources' ? 'source' : 'card',
+)
 
 function selectNavigationItem(item: NavigationItem) {
   emit('close')
@@ -273,8 +316,8 @@ onScopeDispose(() => {
         @click="emit('toggle')"
       >
         <LayoutGrid :size="20" aria-hidden="true" />
-        <span v-if="hasWorkspaceBadge" class="mobile-cmdbar__badge" aria-hidden="true">{{
-          workspaceBadgeText
+        <span v-if="hasAttentionBadge" class="mobile-cmdbar__badge" aria-hidden="true">{{
+          attentionBadgeText
         }}</span>
       </button>
 
@@ -348,27 +391,13 @@ onScopeDispose(() => {
 
       <button
         type="button"
-        class="mobile-cmdbar__icon-btn"
-        :class="{ 'mobile-cmdbar__icon-btn--accent': trailingActionKind !== 'undo' }"
-        :disabled="trailingActionKind === 'undo' ? shortcutLocked : busy"
-        :aria-label="
-          trailingActionKind === 'source'
-            ? t('收集材料')
-            : trailingActionKind === 'undo'
-              ? t('撤销')
-              : t('添加卡片')
-        "
-        :title="
-          trailingActionKind === 'source'
-            ? t('收集材料')
-            : trailingActionKind === 'undo'
-              ? undoTitle
-              : t('添加卡片')
-        "
+        class="mobile-cmdbar__icon-btn mobile-cmdbar__icon-btn--accent"
+        :disabled="busy"
+        :aria-label="trailingActionKind === 'source' ? t('收集材料') : t('添加卡片')"
+        :title="trailingActionKind === 'source' ? t('收集材料') : t('添加卡片')"
         @click="handleTrailingAction"
       >
-        <Undo2 v-if="trailingActionKind === 'undo'" :size="20" aria-hidden="true" />
-        <Plus v-else :size="22" aria-hidden="true" />
+        <Plus :size="22" aria-hidden="true" />
       </button>
     </div>
   </div>
@@ -415,10 +444,42 @@ onScopeDispose(() => {
             class="main-nav mobile-page-grid-nav"
             :aria-label="t('主导航')"
           >
-            <template v-if="hasCustomOrder">
+            <section v-if="groupedItems.learning.length" class="mobile-grid-section">
+              <p class="mobile-grid-heading">{{ t('学习') }}</p>
               <div class="mobile-grid">
                 <button
-                  v-for="item in items"
+                  v-for="item in groupedItems.learning"
+                  :key="item.id"
+                  type="button"
+                  class="mobile-grid-tile"
+                  :class="{
+                    'is-active': item.selected,
+                    'plugin-nav-link': !!item.pluginId,
+                  }"
+                  :aria-current="item.selected ? 'page' : undefined"
+                  :aria-label="t(item.label)"
+                  :aria-description="item.description ? t(item.description) : undefined"
+                  :data-plugin-page="item.pluginId ? `${item.pluginId}/${item.pageId}` : undefined"
+                  :data-navigation-id="item.id"
+                  @click="selectNavigationItem(item)"
+                >
+                  <span v-if="usesPluginIcon(item)" class="plugin-nav-icon" aria-hidden="true">
+                    <PluginNavigationIcon :component="item.icon" />
+                  </span>
+                  <component :is="itemIcon(item)" v-else :size="20" aria-hidden="true" />
+                  <span class="mobile-grid-tile__label">{{ t(item.label) }}</span>
+                  <span v-if="item.pluginId" class="mobile-grid-tile__tag" aria-hidden="true">{{
+                    t('插件')
+                  }}</span>
+                </button>
+              </div>
+            </section>
+
+            <section v-if="groupedItems.library.length" class="mobile-grid-section">
+              <p class="mobile-grid-heading">{{ t('资料库') }}</p>
+              <div class="mobile-grid">
+                <button
+                  v-for="item in groupedItems.library"
                   :key="item.id"
                   type="button"
                   class="mobile-grid-tile"
@@ -426,7 +487,6 @@ onScopeDispose(() => {
                     'is-active': item.selected,
                     'workspace-nav': item.id === 'workspace',
                     'plugin-nav-link': !!item.pluginId,
-                    'sidebar-help': item.id === 'help',
                   }"
                   :aria-current="item.selected ? 'page' : undefined"
                   :aria-label="t(item.label)"
@@ -441,10 +501,10 @@ onScopeDispose(() => {
                   <component :is="itemIcon(item)" v-else :size="20" aria-hidden="true" />
                   <span class="mobile-grid-tile__label">{{ t(item.label) }}</span>
                   <span
-                    v-if="item.id === 'workspace' && hasWorkspaceBadge"
+                    v-if="tileBadgeText(item)"
                     class="mobile-grid-tile__badge mobile-grid-tile__badge--error"
                     aria-hidden="true"
-                    >{{ workspaceBadgeText }}</span
+                    >{{ tileBadgeText(item) }}</span
                   >
                   <span
                     v-else-if="item.pluginId"
@@ -454,97 +514,38 @@ onScopeDispose(() => {
                   >
                 </button>
               </div>
-            </template>
+            </section>
 
-            <template v-else>
-              <section v-if="groupedItems.learning.length" class="mobile-grid-section">
-                <p class="mobile-grid-heading">{{ t('学习') }}</p>
-                <div class="mobile-grid">
-                  <button
-                    v-for="item in groupedItems.learning"
-                    :key="item.id"
-                    type="button"
-                    class="mobile-grid-tile"
-                    :class="{ 'is-active': item.selected }"
-                    :aria-current="item.selected ? 'page' : undefined"
-                    :aria-label="t(item.label)"
-                    :aria-description="item.description ? t(item.description) : undefined"
-                    :data-navigation-id="item.id"
-                    @click="selectNavigationItem(item)"
+            <section v-if="groupedItems.system.length" class="mobile-grid-section">
+              <p class="mobile-grid-heading">{{ t('系统') }}</p>
+              <div class="mobile-grid">
+                <button
+                  v-for="item in groupedItems.system"
+                  :key="item.id"
+                  type="button"
+                  class="mobile-grid-tile"
+                  :class="{
+                    'is-active': item.selected,
+                    'settings-nav': item.id === 'settings',
+                    'sidebar-help': item.id === 'help',
+                  }"
+                  :aria-current="item.selected ? 'page' : undefined"
+                  :aria-label="t(item.label)"
+                  :aria-description="item.description ? t(item.description) : undefined"
+                  :data-navigation-id="item.id"
+                  @click="selectNavigationItem(item)"
+                >
+                  <component :is="itemIcon(item)" :size="20" aria-hidden="true" />
+                  <span class="mobile-grid-tile__label">{{ t(item.label) }}</span>
+                  <span
+                    v-if="tileBadgeText(item)"
+                    class="mobile-grid-tile__badge mobile-grid-tile__badge--error"
+                    aria-hidden="true"
+                    >{{ tileBadgeText(item) }}</span
                   >
-                    <component :is="itemIcon(item)" :size="20" aria-hidden="true" />
-                    <span class="mobile-grid-tile__label">{{ t(item.label) }}</span>
-                  </button>
-                </div>
-              </section>
-
-              <section v-if="groupedItems.management.length" class="mobile-grid-section">
-                <p class="mobile-grid-heading">{{ managementHeading }}</p>
-                <div class="mobile-grid">
-                  <button
-                    v-for="item in groupedItems.management"
-                    :key="item.id"
-                    type="button"
-                    class="mobile-grid-tile"
-                    :class="{
-                      'is-active': item.selected,
-                      'workspace-nav': item.id === 'workspace',
-                      'plugin-nav-link': !!item.pluginId,
-                    }"
-                    :aria-current="item.selected ? 'page' : undefined"
-                    :aria-label="t(item.label)"
-                    :aria-description="item.description ? t(item.description) : undefined"
-                    :data-plugin-page="
-                      item.pluginId ? `${item.pluginId}/${item.pageId}` : undefined
-                    "
-                    :data-navigation-id="item.id"
-                    @click="selectNavigationItem(item)"
-                  >
-                    <span v-if="usesPluginIcon(item)" class="plugin-nav-icon" aria-hidden="true">
-                      <PluginNavigationIcon :component="item.icon" />
-                    </span>
-                    <component :is="itemIcon(item)" v-else :size="20" aria-hidden="true" />
-                    <span class="mobile-grid-tile__label">{{ t(item.label) }}</span>
-                    <span
-                      v-if="item.id === 'workspace' && hasWorkspaceBadge"
-                      class="mobile-grid-tile__badge mobile-grid-tile__badge--error"
-                      aria-hidden="true"
-                      >{{ workspaceBadgeText }}</span
-                    >
-                    <span
-                      v-else-if="item.pluginId"
-                      class="mobile-grid-tile__tag"
-                      aria-hidden="true"
-                      >{{ t('插件') }}</span
-                    >
-                  </button>
-                </div>
-              </section>
-
-              <section v-if="groupedItems.utility.length" class="mobile-grid-section">
-                <p class="mobile-grid-heading">{{ t('系统') }}</p>
-                <div class="mobile-grid">
-                  <button
-                    v-for="item in groupedItems.utility"
-                    :key="item.id"
-                    type="button"
-                    class="mobile-grid-tile"
-                    :class="{
-                      'is-active': item.selected,
-                      'sidebar-help': item.id === 'help',
-                    }"
-                    :aria-current="item.selected ? 'page' : undefined"
-                    :aria-label="t(item.label)"
-                    :aria-description="item.description ? t(item.description) : undefined"
-                    :data-navigation-id="item.id"
-                    @click="selectNavigationItem(item)"
-                  >
-                    <component :is="itemIcon(item)" :size="20" aria-hidden="true" />
-                    <span class="mobile-grid-tile__label">{{ t(item.label) }}</span>
-                  </button>
-                </div>
-              </section>
-            </template>
+                </button>
+              </div>
+            </section>
           </nav>
 
           <div class="mobile-sheet__quick-actions">
@@ -552,7 +553,7 @@ onScopeDispose(() => {
               type="button"
               class="mobile-quick-action"
               :disabled="shortcutLocked || !canUndoAction"
-              :aria-label="t('撤销')"
+              :aria-label="undoTitle"
               :title="undoTitle"
               @click="runQuickAction(undoLastAction)"
             >
@@ -564,7 +565,7 @@ onScopeDispose(() => {
               type="button"
               class="mobile-quick-action"
               :disabled="shortcutLocked || !canRedoAction"
-              :aria-label="t('重做')"
+              :aria-label="redoTitle"
               :title="redoTitle"
               @click="runQuickAction(redoLastAction)"
             >

@@ -231,7 +231,7 @@ export async function dashboardAndBackupAlignmentFlow(
     const mobile = await isMobileShell(page)
     if (mobile) await openMobilePageGrid(page)
     const help = page.locator('.sidebar-help')
-    await expect(help).toHaveAccessibleName('帮助')
+    await expect(help).toHaveAccessibleName('快捷键')
     if (!(await help.innerText()).trim()) await centeredIcon(help)
     else {
       const difference = await help.evaluate((element) => {
@@ -251,7 +251,7 @@ export async function dashboardAndBackupAlignmentFlow(
       fullPage: true,
       animations: 'disabled',
     })
-    await clickMainNav(page, '数据与备份')
+    await clickMainNav(page, '备份与恢复')
     const backup = page.locator('.data-page')
     await expect(backup).toBeVisible()
     const bounds = (await backup.boundingBox())!

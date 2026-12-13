@@ -336,7 +336,7 @@ test('unfinished edits, long text, image and audio survive restart and workspace
   await page.screenshot({ path: info.outputPath('persistent-draft-editor-zh.png'), fullPage: true })
   await editor().getByRole('button', { name: '关闭弹窗' }).click()
   await queue().getByRole('button', { name: '关闭弹窗', exact: true }).click()
-  await page.getByRole('button', { name: '工作目录', exact: true }).click()
+  await page.getByRole('button', { name: '学习库', exact: true }).click()
   await page.getByRole('button', { name: '关闭目录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '打开文件夹，开始学习' })).toBeVisible()
   await page.locator('.workspace-recent-entry').first().click()

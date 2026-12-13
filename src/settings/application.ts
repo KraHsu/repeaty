@@ -1,4 +1,7 @@
 import { defineAsyncComponent, defineComponent, h, markRaw, type Component } from 'vue'
+import { license, version } from '../../package.json'
+import { desktopEdition } from '../edition'
+import { SettingGroup, UiButton, UiStatus } from '../components/ui'
 import { t, languagePreference, languageOptions, isLocale, setLanguagePreference } from '../i18n'
 import { preferences, setPreference, preferenceError } from '../preferences'
 import type { SettingsCategory, SettingsContribution, SettingsEntry, SettingsField } from './types'
@@ -16,10 +19,115 @@ const MenuSettings = defineAsyncComponent(() => import('../components/MenuSettin
 const InputSettings = defineAsyncComponent(() => import('../components/InputSettings.vue'))
 const LanguageSettings = defineAsyncComponent(() => import('../components/LanguageSettings.vue'))
 
+const SETTINGS_CATEGORY_ALIASES: Readonly<Record<string, string>> = {
+  'connections.sync': 'workspace.sync',
+  'general.reading': 'study.reading',
+}
+
+export function resolveSettingsCategoryAlias(key: string): string {
+  return Object.hasOwn(SETTINGS_CATEGORY_ALIASES, key) ? SETTINGS_CATEGORY_ALIASES[key]! : key
+}
+
 export interface ApplicationSettingsOptions {
   scope: () => string
   platformSettings?: Component
   syncSettings?: Component
+  offlineUpdateReady?: () => boolean
+  applyOfflineUpdate?: () => void
+  busy?: () => boolean
+}
+
+function createAboutSettingsComponent(options: ApplicationSettingsOptions) {
+  return defineComponent({
+    name: 'AboutSettingsEntry',
+    setup() {
+      return () =>
+        h(
+          SettingGroup,
+          {
+            title: t('关于 Repeaty'),
+            description: t(
+              desktopEdition
+                ? '使用 FSRS 安排复习，数据保存在工作目录中。'
+                : '使用 FSRS 安排复习，数据保存在当前浏览器。',
+            ),
+          },
+          {
+            actions:
+              !desktopEdition && options.offlineUpdateReady?.() && options.applyOfflineUpdate
+                ? () =>
+                    h(
+                      UiButton,
+                      {
+                        variant: 'secondary',
+                        type: 'button',
+                        disabled: Boolean(options.busy?.()),
+                        onClick: options.applyOfflineUpdate,
+                      },
+                      () => t('刷新以更新版本'),
+                    )
+                : undefined,
+            default: () =>
+              h('dl', { class: 'm-0 grid gap-1 text-[var(--font-size-meta)]' }, [
+                h(
+                  'div',
+                  {
+                    class:
+                      'flex items-center justify-between gap-4 border-b border-[var(--app-soft-line)] py-2',
+                  },
+                  [
+                    h('dt', { class: 'text-[var(--ui-text-muted)]' }, t('版本')),
+                    h('dd', { class: 'm-0' }, [
+                      h(UiStatus, { tone: 'neutral' }, () => `v${version}`),
+                    ]),
+                  ],
+                ),
+                h(
+                  'div',
+                  {
+                    class:
+                      'flex items-center justify-between gap-4 border-b border-[var(--app-soft-line)] py-2',
+                  },
+                  [
+                    h('dt', { class: 'text-[var(--ui-text-muted)]' }, t('运行环境')),
+                    h(
+                      'dd',
+                      { class: 'm-0 text-[var(--ui-text)]' },
+                      t(desktopEdition ? '桌面版' : '网页版'),
+                    ),
+                  ],
+                ),
+                h(
+                  'div',
+                  {
+                    class:
+                      'flex items-center justify-between gap-4 border-b border-[var(--app-soft-line)] py-2',
+                  },
+                  [
+                    h('dt', { class: 'text-[var(--ui-text-muted)]' }, t('开源协议')),
+                    h('dd', { class: 'm-0 font-mono text-[var(--ui-text)]' }, license),
+                  ],
+                ),
+                h('div', { class: 'flex items-center justify-between gap-4 py-2' }, [
+                  h('dt', { class: 'text-[var(--ui-text-muted)]' }, t('项目主页')),
+                  h('dd', { class: 'm-0' }, [
+                    h(
+                      'a',
+                      {
+                        href: 'https://github.com/KraHsu/repeaty',
+                        target: '_blank',
+                        rel: 'noopener noreferrer',
+                        class: 'text-[var(--ui-primary)] underline-offset-2 hover:underline',
+                      },
+                      'GitHub',
+                    ),
+                  ]),
+                ]),
+              ]),
+          },
+        )
+    },
+  })
 }
 
 function category(id: string, title: string): SettingsCategory {
@@ -155,7 +263,6 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
     ['language-packs', '语言与翻译', 'language', '语言', LanguageSettings],
     ['menus', '菜单与工具栏', 'input', '操作', MenuSettings],
     ['material-search', '材料搜索', 'search', '搜索', SearchSynonymSettings],
-    ['material-reading', '材料属性', 'reading', '阅读', SourceMetadataSettings],
   ] as const) {
     entries.push(
       entry(
@@ -167,10 +274,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
           category: [category('general', '通用'), category(categoryId, categoryTitle)],
           component: markRaw(
             defineComponent({
-              name:
-                id === 'material-search'
-                  ? 'MaterialSearchSettingsEntry'
-                  : 'MaterialReadingSettingsEntry',
+              name: `${id.replace(/(?:^|-)(\w)/g, (_, ch: string) => ch.toUpperCase())}SettingsEntry`,
               setup: () => () => (isCurrent() ? h(component, { isCurrent }) : null),
             }),
           ),
@@ -203,9 +307,27 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
       ),
     )
   }
+  entries.push(
+    entry(
+      {
+        id: 'material-reading',
+        get title() {
+          return t('材料属性')
+        },
+        category: [category('study', '学习'), category('reading', '阅读')],
+        component: markRaw(
+          defineComponent({
+            name: 'MaterialReadingSettingsEntry',
+            setup: () => () => (isCurrent() ? h(SourceMetadataSettings, { isCurrent }) : null),
+          }),
+        ),
+      },
+      true,
+    ),
+  )
   if (options.platformSettings) {
     const PlatformSettings = options.platformSettings
-    for (const section of ['workspace', 'mcp', 'capture', 'experience', 'sync', 'proxy'] as const) {
+    for (const section of ['workspace', 'sync', 'mcp', 'capture', 'experience', 'proxy'] as const) {
       entries.push(
         entry(
           {
@@ -226,19 +348,19 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
                 ? [category('general', '通用'), category('desktop', '桌面')]
                 : section === 'workspace'
                   ? [category('workspace', '工作目录')]
-                  : [
-                      category('connections', '连接'),
-                      section === 'proxy'
-                        ? category('proxy', '网络代理')
-                        : section === 'sync'
-                          ? category('sync', '设备同步')
+                  : section === 'sync'
+                    ? [category('workspace', '工作目录'), category('sync', '设备同步')]
+                    : [
+                        category('connections', '连接'),
+                        section === 'proxy'
+                          ? category('proxy', '网络代理')
                           : section === 'capture'
                             ? category('capture', '快捷收集')
                             : category('mcp', 'MCP 连接'),
-                    ],
+                      ],
             component: markRaw(
               defineComponent({
-                name: section === 'workspace' ? 'WorkspaceSettingsEntry' : 'McpSettingsEntry',
+                name: `DesktopSettings${section.charAt(0).toUpperCase()}${section.slice(1)}Entry`,
                 setup: () => () => h(PlatformSettings, { section }),
               }),
             ),
@@ -256,7 +378,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
           get title() {
             return t('设备同步')
           },
-          category: [category('connections', '连接'), category('sync', '设备同步')],
+          category: [category('workspace', '工作目录'), category('sync', '设备同步')],
           component: markRaw(
             defineComponent({
               name: 'SyncSettingsEntry',
@@ -282,5 +404,18 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
     ),
   )
   entries.push(...createAppearanceSettings(options.scope))
+  entries.push(
+    entry(
+      {
+        id: 'about',
+        get title() {
+          return t('关于')
+        },
+        category: [category('about', '关于')],
+        component: markRaw(createAboutSettingsComponent(options)),
+      },
+      true,
+    ),
+  )
   return entries
 }

@@ -13,6 +13,7 @@ import { recentSource } from '../../core/sources'
 import { studyDay } from '../../core/study-day'
 import { studySettings } from '../../core/study-settings'
 import { queuedSources } from '../../core/source-queue'
+import type { ReadingRound } from '../../core/reading-round'
 import type { ReadingProgress } from '../../composables/useReadingProgress'
 import { useReadingPanels } from '../../composables/useReadingPanels'
 import { createMaterialKnowledge } from '../../composables/material-knowledge'
@@ -180,14 +181,16 @@ export function useSourcePanelState(
     return saved
   }
 
+  const round = shallowRef<ReadingRound>()
+
   const mobile = useSourceMobileState({
     scope: () => props.scope,
     busy: () => props.busy,
     session: () => props.session,
     section,
     source,
-    isInRound: () => rounds.inRound.value,
-    hasRound: () => Boolean(rounds.round.value),
+    isInRound: () => Boolean(round.value || props.session),
+    hasRound: () => Boolean(round.value),
     isMoving: () => rounds.moving.value,
     isArranging: () => rounds.arranging.value,
     contextOpen,
@@ -203,6 +206,7 @@ export function useSourcePanelState(
   })
 
   const rounds = useReadingRoundActions({
+    round,
     library: () => props.library,
     scope: () => props.scope,
     now: () => props.now,

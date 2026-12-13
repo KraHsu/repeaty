@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, type Component } from 'vue'
-import { createApplicationSettings } from './application'
+import { createApplicationSettings, resolveSettingsCategoryAlias } from './application'
 import { locale, setLocale } from '../i18n'
 import { PREFERENCES_KEY, restorePreferences, setPreference } from '../preferences'
 import { useSettingsStore } from '../settings-store'
@@ -66,20 +66,60 @@ it('keeps builtin declarations reactive and writes only the existing preference 
   expect(entries.some(({ contribution }) => contribution.id === 'workspace')).toBe(false)
 })
 
-it('provides individual desktop configuration views without registering plugin management in settings', () => {
+it('merges duplicate Reading categories under study.reading, moves sync under workspace.sync, and registers About', () => {
+  const applyOfflineUpdate = vi.fn()
   const entries = createApplicationSettings({
     scope: () => 'workspace-one',
     platformSettings: defineComponent({
       props: { section: String },
       setup: (props) => () => h('p', { 'data-section': props.section }, props.section),
     }),
+    offlineUpdateReady: () => true,
+    applyOfflineUpdate,
+    busy: () => false,
   })
   const workspace = entries.find(({ contribution }) => contribution.id === 'workspace')!
   const mcp = entries.find(({ contribution }) => contribution.id === 'mcp')!
+  const materialReading = entries.find(
+    ({ contribution }) => contribution.id === 'material-reading',
+  )!
+  const studyReading = entries.find(({ contribution }) => contribution.id === 'study-reading')!
+  const sync = entries.find(({ contribution }) => contribution.id === 'sync')!
+  const about = entries.find(({ contribution }) => contribution.id === 'about')!
+
   expect(workspace.standalone).toBe(true)
   expect(mcp.standalone).toBe(true)
   expect(mount(workspace.contribution.component!).textContent).toBe('workspace')
   expect(mount(mcp.contribution.component!).textContent).toBe('mcp')
+
+  // Duplicate Reading categories are merged under study.reading (no general.reading).
+  expect(materialReading.contribution.category?.map(({ id }) => id)).toEqual(['study', 'reading'])
+  expect(studyReading.contribution.category?.map(({ id }) => id)).toEqual(['study', 'reading'])
+  expect(
+    entries.some(
+      ({ contribution }) =>
+        contribution.category?.map(({ id }) => id).join('.') === 'general.reading',
+    ),
+  ).toBe(false)
+
+  // Device sync lives under workspace.sync, keeping connections.sync alias.
+  expect(sync.contribution.category?.map(({ id }) => id)).toEqual(['workspace', 'sync'])
+  expect(resolveSettingsCategoryAlias('connections.sync')).toBe('workspace.sync')
+  expect(resolveSettingsCategoryAlias('general.reading')).toBe('study.reading')
+
+  // About category renders version, license, GitHub link, and web update refresh when ready.
+  expect(about.contribution.category?.map(({ id }) => id)).toEqual(['about'])
+  const aboutHost = mount(about.contribution.component!)
+  expect(aboutHost.textContent).toContain('关于 Repeaty')
+  expect(aboutHost.textContent).toContain('AGPL-3.0-only')
+  expect(aboutHost.querySelector('a[href="https://github.com/KraHsu/repeaty"]')).not.toBeNull()
+  const refreshButton = [...aboutHost.querySelectorAll('button')].find((btn) =>
+    btn.textContent?.includes('刷新以更新版本'),
+  )!
+  expect(refreshButton).toBeDefined()
+  refreshButton.click()
+  expect(applyOfflineUpdate).toHaveBeenCalledOnce()
+
   expect(entries.map(({ contribution }) => contribution.id)).toEqual([
     'appearance',
     'notifications',
@@ -87,19 +127,20 @@ it('provides individual desktop configuration views without registering plugin m
     'language-packs',
     'menus',
     'material-search',
-    'material-reading',
     'study-review',
     'study-queue',
     'study-reading',
+    'material-reading',
     'workspace',
+    'sync',
     'mcp',
     'capture',
     'experience',
-    'sync',
     'proxy',
     'ai',
     'reading-appearance',
     'navigation',
+    'about',
   ])
   expect(
     entries.some(({ contribution }) => contribution.category?.some(({ id }) => id === 'plugins')),
@@ -131,7 +172,7 @@ it('registers translated theme choices in Appearance and guards changes from an 
   expect(theme.modelValue).toBe('dark')
 })
 
-it('registers only device sync under connections when syncSettings is provided without desktop platformSettings', () => {
+it('registers device sync under workspace.sync when syncSettings is provided without desktop platformSettings', () => {
   const entries = createApplicationSettings({
     scope: () => 'local:repeaty',
     syncSettings: defineComponent({
@@ -141,14 +182,14 @@ it('registers only device sync under connections when syncSettings is provided w
   const sync = entries.find(({ contribution }) => contribution.id === 'sync')!
   expect(sync).toBeDefined()
   expect(sync.standalone).toBe(true)
-  expect(sync.contribution.category?.map(({ id }) => id)).toEqual(['connections', 'sync'])
+  expect(sync.contribution.category?.map(({ id }) => id)).toEqual(['workspace', 'sync'])
   expect(mount(sync.contribution.component!).textContent).toBe('web-sync')
   expect(entries.some(({ contribution }) => contribution.id === 'workspace')).toBe(false)
   expect(entries.some(({ contribution }) => contribution.id === 'mcp')).toBe(false)
   expect(entries.some(({ contribution }) => contribution.id === 'experience')).toBe(false)
 })
 
-it('keeps desktop connection setting titles and categories reactive across locale switches', () => {
+it('keeps desktop workspace and connection setting titles and categories reactive across locale switches', () => {
   const entries = createApplicationSettings({
     scope: () => 'workspace-locale',
     platformSettings: defineComponent({
@@ -163,7 +204,7 @@ it('keeps desktop connection setting titles and categories reactive across local
 
   expect(capture.contribution.title).toBe('快捷收集')
   expect(capture.contribution.category?.map((item) => item.title)).toEqual(['连接', '快捷收集'])
-  expect(sync.contribution.category?.map((item) => item.title)).toEqual(['连接', '设备同步'])
+  expect(sync.contribution.category?.map((item) => item.title)).toEqual(['工作目录', '设备同步'])
   expect(mcp.contribution.category?.map((item) => item.title)).toEqual(['连接', 'MCP 连接'])
   expect(proxy.contribution.category?.map((item) => item.title)).toEqual(['连接', '网络代理'])
 
@@ -174,7 +215,7 @@ it('keeps desktop connection setting titles and categories reactive across local
     'Quick capture',
   ])
   expect(sync.contribution.category?.map((item) => item.title)).toEqual([
-    'Connections',
+    'Workspace',
     'Device sync',
   ])
   expect(mcp.contribution.category?.map((item) => item.title)).toEqual([

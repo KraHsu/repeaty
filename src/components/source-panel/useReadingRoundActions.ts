@@ -48,6 +48,7 @@ export interface ReaderHandle {
 }
 
 export interface UseReadingRoundActionsOptions {
+  round?: ShallowRef<ReadingRound | undefined>
   library: () => Library
   scope: () => string
   now: () => Date
@@ -128,7 +129,7 @@ export function useReadingRoundActions(options: UseReadingRoundActionsOptions) {
     onSessionDone,
   } = options
 
-  const round = shallowRef<ReadingRound>()
+  const round = options.round ?? shallowRef<ReadingRound>()
   const inRound = computed(() => !!round.value || !!session())
   const roundFilter = shallowRef<SourceFilter>()
   const roundEnded = computed(

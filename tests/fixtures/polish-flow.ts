@@ -13,7 +13,8 @@ import { saveNote, type Library } from '../../src/core/model'
 
 export async function seedPolish(page: Page, library = fixture()) {
   await page.goto('./')
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'polish.json',
     mimeType: 'application/json',
