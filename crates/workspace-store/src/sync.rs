@@ -28,63 +28,101 @@ fn fail(code: &'static str) -> Error {
     Error(code)
 }
 pub fn schema(db: &Connection) -> Result<()> {
-    crate::sync_objects::schema(db)?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS sync_state(id INTEGER PRIMARY KEY CHECK(id=1),group_id TEXT NOT NULL,clock TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS sync_events(cursor INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,device TEXT NOT NULL,sequence INTEGER NOT NULL,data TEXT NOT NULL,UNIQUE(device,sequence));
-        CREATE TABLE IF NOT EXISTS sync_archives(group_id TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(group_id,id));
-        CREATE TABLE IF NOT EXISTS sync_changes(store TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT,position INTEGER,before_position INTEGER,PRIMARY KEY(store,id));")?;
-    if !db
-        .prepare("SELECT name FROM pragma_table_info('sync_changes') WHERE name='before_position'")?
-        .exists([])?
-    {
-        db.execute_batch("ALTER TABLE sync_changes ADD COLUMN before_position INTEGER;")?;
-    }
-    for store in STORES {
-        trigger(
-            db,
-            store,
-            &format!("'{store}'"),
-            "id",
-            "data",
-            "position",
-            "1",
-        )?;
-    }
-    for (table, store, data, position) in [
-        ("retired_notes", "'retired:notes'", "data", "0"),
-        ("retired_cards", "'retired:cards'", "data", "0"),
-        ("retired_records", "'retired:'||$store", "data", "position"),
-        ("retired_media", "'retired:media'", "data", "0"),
-        (
-            "retired_documents",
-            "'retired:documents'",
-            "json_object('id',$id,'kind','note','path',$path,'hash',$hash)",
-            "0",
-        ),
-        ("values_store", "'values:'||$namespace", "data", "0"),
-    ] {
-        let exists: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [table],
-            |r| r.get(0),
-        )?;
-        if exists {
+    db.execute_batch("SAVEPOINT sync_schema;")?;
+    let res = (|| -> Result<()> {
+        crate::sync_objects::schema(db)?;
+        for (table, create_sql) in [
+            (
+                "sync_state",
+                "CREATE TABLE sync_state(id INTEGER PRIMARY KEY CHECK(id=1),group_id TEXT NOT NULL,clock TEXT NOT NULL);",
+            ),
+            (
+                "sync_events",
+                "CREATE TABLE sync_events(cursor INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,device TEXT NOT NULL,sequence INTEGER NOT NULL,data TEXT NOT NULL,UNIQUE(device,sequence));",
+            ),
+            (
+                "sync_archives",
+                "CREATE TABLE sync_archives(group_id TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(group_id,id));",
+            ),
+            (
+                "sync_changes",
+                "CREATE TABLE sync_changes(store TEXT NOT NULL,id TEXT NOT NULL,before TEXT,after TEXT,position INTEGER,before_position INTEGER,PRIMARY KEY(store,id));",
+            ),
+        ] {
+            let exists: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )?;
+            if !exists {
+                db.execute_batch(create_sql)?;
+            }
+        }
+        if !db
+            .prepare(
+                "SELECT name FROM pragma_table_info('sync_changes') WHERE name='before_position'",
+            )?
+            .exists([])?
+        {
+            db.execute_batch("ALTER TABLE sync_changes ADD COLUMN before_position INTEGER;")?;
+        }
+        for store in STORES {
             trigger(
                 db,
-                table,
                 store,
+                &format!("'{store}'"),
                 "id",
-                data,
-                position,
-                if table == "values_store" {
-                    "($namespace LIKE 'plugin:%' OR ($namespace='settings' AND $id LIKE 'plugin:%'))"
-                } else {
-                    "1"
-                },
+                "data",
+                "position",
+                "1",
             )?;
         }
+        for (table, store, data, position) in [
+            ("retired_notes", "'retired:notes'", "data", "0"),
+            ("retired_cards", "'retired:cards'", "data", "0"),
+            ("retired_records", "'retired:'||$store", "data", "position"),
+            ("retired_media", "'retired:media'", "data", "0"),
+            (
+                "retired_documents",
+                "'retired:documents'",
+                "json_object('id',$id,'kind','note','path',$path,'hash',$hash)",
+                "0",
+            ),
+            ("values_store", "'values:'||$namespace", "data", "0"),
+        ] {
+            let exists: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |r| r.get(0),
+            )?;
+            if exists {
+                trigger(
+                    db,
+                    table,
+                    store,
+                    "id",
+                    data,
+                    position,
+                    if table == "values_store" {
+                        "($namespace LIKE 'plugin:%' OR ($namespace='settings' AND $id LIKE 'plugin:%'))"
+                    } else {
+                        "1"
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    })();
+    match res {
+        Ok(()) => {
+            db.execute_batch("RELEASE SAVEPOINT sync_schema;")?;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = db.execute_batch("ROLLBACK TO SAVEPOINT sync_schema; RELEASE SAVEPOINT sync_schema;");
+            Err(err)
+        }
     }
-    Ok(())
 }
 fn expression(raw: &str, prefix: &str) -> String {
     if raw.contains('$') {
@@ -105,6 +143,7 @@ fn trigger(
     filter: &str,
 ) -> Result<()> {
     for action in ["INSERT", "UPDATE", "DELETE"] {
+        let name = format!("{table}_sync_{action}");
         let prefix = if action == "DELETE" { "OLD" } else { "NEW" };
         let before = if action == "INSERT" {
             "NULL".into()
@@ -126,11 +165,26 @@ fn trigger(
         } else {
             expression(position, "OLD")
         };
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {table}_sync_{action}; CREATE TRIGGER {table}_sync_{action} AFTER {action} ON {table}
+        let create_sql = format!(
+            "CREATE TRIGGER {name} AFTER {action} ON {table}
             WHEN EXISTS(SELECT 1 FROM sync_state) AND {} BEGIN
             INSERT INTO sync_changes(store,id,before,after,position,before_position) VALUES({},{},{before},{after},{pos},{before_pos})
-            ON CONFLICT(store,id) DO UPDATE SET after=excluded.after,position=excluded.position; END;",
-            expression(filter,prefix),expression(store,prefix),expression(id,prefix)))?;
+            ON CONFLICT(store,id) DO UPDATE SET after=excluded.after,position=excluded.position; END",
+            expression(filter, prefix),
+            expression(store, prefix),
+            expression(id, prefix)
+        );
+        let existing: Option<String> = db
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
+                [&name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if existing.as_deref() == Some(create_sql.as_str()) {
+            continue;
+        }
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {name}; {create_sql};"))?;
     }
     Ok(())
 }
@@ -224,6 +278,15 @@ fn valid_device(value: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
+fn valid_plugin_id(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+}
 fn valid_change(change: &Value) -> bool {
     let Some(fields) = change.as_object() else {
         return false;
@@ -258,12 +321,9 @@ fn valid_change(change: &Value) -> bool {
             ]
             .contains(&s)
         })
-        || store.strip_prefix("values:plugin:").is_some_and(|s| {
-            !s.is_empty()
-                && s.len() <= 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
+        || store
+            .strip_prefix("values:plugin:")
+            .is_some_and(valid_plugin_id)
         || (store == "values:settings" && id.starts_with("plugin:"));
     valid_store
         && (change.get("position").is_none()
@@ -561,11 +621,18 @@ pub fn apply(tx: &Transaction<'_>, request: &Apply, device: Option<&str>) -> Res
         tx.execute("INSERT INTO retired_media VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![id,value.to_string()])?;
     }
     for (namespace, rows) in request.values.as_object().ok_or_else(Error::invalid)? {
-        if namespace != "settings" && !namespace.starts_with("plugin:") {
+        let valid_namespace = namespace == "settings"
+            || namespace
+                .strip_prefix("plugin:")
+                .is_some_and(valid_plugin_id);
+        if !valid_namespace {
             return Err(Error::invalid());
         }
         for (id, row) in rows.as_object().ok_or_else(Error::invalid)? {
-            if namespace == "settings" && !id.starts_with("plugin:") {
+            if id.is_empty()
+                || id.len() > 512
+                || (namespace == "settings" && !id.starts_with("plugin:"))
+            {
                 return Err(Error::invalid());
             }
             if row.is_null() {
@@ -574,7 +641,11 @@ pub fn apply(tx: &Transaction<'_>, request: &Apply, device: Option<&str>) -> Res
                     params![namespace, id],
                 )?;
             } else {
-                tx.execute("INSERT INTO values_store VALUES(?1,?2,?3) ON CONFLICT(namespace,id) DO UPDATE SET data=excluded.data",params![namespace,id,row.to_string()])?;
+                let serialized = row.to_string();
+                if serialized.len() > 2 * 1024 * 1024 {
+                    return Err(Error::invalid());
+                }
+                tx.execute("INSERT INTO values_store VALUES(?1,?2,?3) ON CONFLICT(namespace,id) DO UPDATE SET data=excluded.data",params![namespace,id,serialized])?;
             }
         }
     }
@@ -615,9 +686,10 @@ impl crate::library::Library {
                 let tx = self.db.connection.transaction()?;
                 tx.execute("INSERT INTO sync_archives SELECT s.group_id,e.id,e.data FROM sync_events e CROSS JOIN sync_state s WHERE 1 ON CONFLICT(group_id,id) DO NOTHING",[])?;
                 tx.execute_batch(
-                    "DELETE FROM sync_changes;DELETE FROM sync_events;DELETE FROM sync_state;",
+                    "DELETE FROM sync_changes;DELETE FROM sync_events;DELETE FROM sync_state;DELETE FROM sync_object_documents;",
                 )?;
                 tx.commit()?;
+                crate::sync_objects::sweep_sync_staging(&self.anchor)?;
                 status(&self.db.connection)
             }
             "start" => start(
@@ -990,6 +1062,128 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(err.0, "sync-event-limit");
+        }
+    }
+
+    #[test]
+    fn leave_clears_staged_documents_and_staging_dir_and_schema_is_idempotent() {
+        let (dir, mut lib) = library();
+        let schema_v1: i64 = lib
+            .db
+            .connection
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        schema(&lib.db.connection).unwrap();
+        let schema_v2: i64 = lib
+            .db
+            .connection
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(schema_v1, schema_v2, "idempotent sync::schema must not recreate triggers");
+
+        let group_a = uuid::Uuid::new_v4().to_string();
+        begin(&mut lib, &group_a);
+        // Stage a document object & partial transfer in Group A
+        let body = b"# Group A secret";
+        let hash = crate::files::digest(body);
+        let doc = json!({"kind":"document","id":hash,"mime":"text/markdown","hash":hash,"size":body.len()});
+        lib.sync_object_request(
+            "objects/write",
+            json!({"object":doc,"offset":0,"data":base64::Engine::encode(&base64::engine::general_purpose::STANDARD, body),"chunkHash":hash}),
+        )
+        .unwrap();
+        lib.sync_object_request("objects/finish", json!({"object":doc}))
+            .unwrap();
+        let partial_body = b"partial bytes";
+        let partial_hash = crate::files::digest(partial_body);
+        let partial_obj = json!({"kind":"media","id":"partial-a","mime":"application/octet-stream","hash":partial_hash,"size":partial_body.len()});
+        lib.sync_object_request(
+            "objects/write",
+            json!({"object":partial_obj,"offset":0,"data":base64::Engine::encode(&base64::engine::general_purpose::STANDARD, partial_body),"chunkHash":partial_hash}),
+        )
+        .unwrap();
+        let partial_stage = dir
+            .path()
+            .join(".repeaty/staging")
+            .join(format!("sync-media-{partial_hash}"));
+        assert!(partial_stage.exists());
+        assert_eq!(
+            lib.db
+                .connection
+                .query_row("SELECT count(*) FROM sync_object_documents", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap(),
+            1
+        );
+
+        lib.sync_request("leave", Value::Null).unwrap();
+        assert_eq!(
+            lib.db
+                .connection
+                .query_row("SELECT count(*) FROM sync_object_documents", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap(),
+            0
+        );
+        assert!(!partial_stage.exists());
+    }
+
+    #[test]
+    fn plugin_namespace_regex_and_apply_values_validation() {
+        let (_dir, mut lib) = library();
+        let group = uuid::Uuid::new_v4().to_string();
+        begin(&mut lib, &group);
+
+        // valid_change must reject invalid plugin IDs (leading digit, leading dash, uppercase, >64 chars)
+        for bad_ns in [
+            "values:plugin:123",
+            "values:plugin:-bad",
+            "values:plugin:BadCase",
+            "values:plugin:bad_underscore",
+            &format!("values:plugin:a{}", "b".repeat(64)),
+        ] {
+            let ev = json!({"protocol":1,"groupId":group,"id":"remote:1","deviceId":"remote","sequence":1,"clock":{"remote":0},"changes":[{"store":bad_ns,"id":"k","before":null,"after":"v","position":0}]});
+            assert_eq!(
+                receive(&mut lib.db.connection, &[ev]).unwrap_err().0,
+                "sync-invalid-event",
+                "expected {bad_ns} to be rejected"
+            );
+        }
+
+        // Valid event so apply can be tested against values_store validation
+        let ok_ev = json!({"protocol":1,"groupId":group,"id":"remote:1","deviceId":"remote","sequence":1,"clock":{"remote":0},"changes":[]});
+        receive(&mut lib.db.connection, &[ok_ev]).unwrap();
+
+        let bad_cases = vec![
+            // Invalid namespace
+            json!({"other": {"k": "v"}}),
+            // Invalid plugin id in namespace
+            json!({"plugin:123bad": {"k": "v"}}),
+            // Non-plugin key in settings namespace
+            json!({"settings": {"not-plugin": "v"}}),
+            // Empty key
+            json!({"plugin:valid-1": {"": "v"}}),
+            // Key > 512 bytes
+            json!({"plugin:valid-1": {"k".repeat(513): "v"}}),
+            // Value > 2 MiB
+            json!({"plugin:valid-1": {"big": "x".repeat(2 * 1024 * 1024 + 10)}}),
+        ];
+        for bad_values in bad_cases {
+            let req = Apply {
+                expected_clock: Clock::new(),
+                clock: Clock::from([("remote".into(), 1)]),
+                applied_ids: vec!["remote:1".into()],
+                values: bad_values.clone(),
+                resolutions: vec![],
+                retired_media: BTreeMap::new(),
+            };
+            let tx = lib.db.connection.transaction().unwrap();
+            assert!(
+                apply(&tx, &req, lib.db.sync_device.as_deref()).is_err(),
+                "expected apply to reject {bad_values}"
+            );
         }
     }
 }

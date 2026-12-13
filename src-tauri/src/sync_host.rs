@@ -7,6 +7,16 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tauri::State;
 
+fn active_workspace_id(
+    sessions: &repeaty_workspace::sessions::Sessions,
+    token: &str,
+) -> Result<String, String> {
+    match sessions.active_identity() {
+        Some((workspace_id, active_token)) if active_token == token => Ok(workspace_id.to_owned()),
+        _ => Err("sync-workspace-changed".into()),
+    }
+}
+
 #[tauri::command]
 pub async fn device_sync_request(
     window: tauri::WebviewWindow,
@@ -19,20 +29,22 @@ pub async fn device_sync_request(
     main_window(&window)?;
     let check = token.clone();
     let host = service.inner().clone();
-    let (journal, transport) = run_checked(&state, move |s| {
+    let (workspace_id, journal, transport) = run_checked(&state, move |s| {
         let journal = s
             .sync_request(&check, "journal/status", Value::Null)
             .map_err(|e| e.0.to_owned())?;
+        let workspace_id = active_workspace_id(s, &check)?;
         if let Some(group) = journal["groupId"].as_str() {
             host.activate(Scope {
                 token: check,
+                workspace_id: workspace_id.clone(),
                 group_id: group.into(),
             })?;
         } else {
             host.deactivate();
         }
         let transport = host.status()?;
-        Ok((journal, transport))
+        Ok((workspace_id, journal, transport))
     })
     .await?;
 
@@ -52,9 +64,30 @@ pub async fn device_sync_request(
                 SyncService::validate_start_inputs(&group_id, relay_url, access_token)?;
             let host = service.inner().clone();
             run_checked(&state, move |s| {
+                let current = s
+                    .sync_request(&token, "journal/status", Value::Null)
+                    .map_err(|e| e.0.to_owned())?;
+                let workspace_id = active_workspace_id(s, &token)?;
+                let was_ungrouped = current["groupId"].is_null();
                 s.sync_request(&token, "start", json!({ "groupId": group_id }))
                     .map_err(|e| e.0.to_owned())?;
-                host.start_group(Scope { token, group_id }, validated_url, validated_token)
+                match host.start_group(
+                    Scope {
+                        token: token.clone(),
+                        workspace_id,
+                        group_id,
+                    },
+                    validated_url,
+                    validated_token,
+                ) {
+                    Ok(status) => Ok(status),
+                    Err(error) => {
+                        if was_ungrouped {
+                            let _ = s.sync_request(&token, "leave", Value::Null);
+                        }
+                        Err(error)
+                    }
+                }
             })
             .await
         }
@@ -82,8 +115,13 @@ pub async fn device_sync_request(
                     .as_str()
                     .ok_or("sync-not-enabled")?
                     .to_owned();
+                let workspace_id = active_workspace_id(s, &token)?;
                 host.configure_group(
-                    Scope { token, group_id },
+                    Scope {
+                        token,
+                        workspace_id,
+                        group_id,
+                    },
                     &relay_url,
                     access_token.as_deref(),
                     clear_access_token,
@@ -107,9 +145,29 @@ pub async fn device_sync_request(
             let group_id = group.group_id.clone();
             let host = service.inner().clone();
             run_checked(&state, move |s| {
+                let current = s
+                    .sync_request(&token, "journal/status", Value::Null)
+                    .map_err(|e| e.0.to_owned())?;
+                if !current["groupId"].is_null() {
+                    return Err("sync-already-grouped".into());
+                }
+                let workspace_id = active_workspace_id(s, &token)?;
                 s.sync_request(&token, "start", json!({ "groupId": group_id }))
                     .map_err(|e| e.0.to_owned())?;
-                host.join_group(Scope { token, group_id }, group)
+                match host.join_group(
+                    Scope {
+                        token: token.clone(),
+                        workspace_id,
+                        group_id,
+                    },
+                    group,
+                ) {
+                    Ok(status) => Ok(status),
+                    Err(error) => {
+                        let _ = s.sync_request(&token, "leave", Value::Null);
+                        Err(error)
+                    }
+                }
             })
             .await
         }
@@ -119,10 +177,13 @@ pub async fn device_sync_request(
                 let current = s
                     .sync_request(&token, "journal/status", Value::Null)
                     .map_err(|e| e.0.to_owned())?;
+                let workspace_id = active_workspace_id(s, &token)?;
                 if let Some(group_id) = current["groupId"].as_str() {
-                    host.leave_group(group_id)?;
-                    s.sync_request(&token, "leave", Value::Null)
-                        .map_err(|e| e.0.to_owned())
+                    let left = s
+                        .sync_request(&token, "leave", Value::Null)
+                        .map_err(|e| e.0.to_owned())?;
+                    host.leave_group(&workspace_id, group_id)?;
+                    Ok(left)
                 } else {
                     host.deactivate();
                     Ok(current)
@@ -166,7 +227,15 @@ pub async fn device_sync_request(
                 .to_owned();
             service
                 .inner()
-                .relay_request(Scope { token, group_id }, &method, payload)
+                .relay_request(
+                    Scope {
+                        token,
+                        workspace_id,
+                        group_id,
+                    },
+                    &method,
+                    payload,
+                )
                 .await
         }
         "snapshot" | "journal/status" | "journal/list" | "journal/receive" | "objects/info"

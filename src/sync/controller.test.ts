@@ -834,3 +834,135 @@ it('forwards clearAccessToken on check and clears invite on configure, pause, an
     clearAccessToken: true,
   })
 })
+
+it('handles non-resolvable structure conflicts without crashing and recovers via resetChoices', async () => {
+  // Build a library with a deck and note; local deletes the deck while remote adds a card in that deck
+  // (or local creates a choice combination whose result triggers a structure conflict).
+  const base = fixture()
+  const deck = base.decks[0]!
+  const note = base.notes[0]!
+  const card = base.cards[0]!
+
+  // Remote event deletes the deck while keeping the note/card referencing it -> triggers structure conflict!
+  // Make note front also conflict so the user can choose a bad combination, then resetChoices!
+  const localLib = structuredClone(base)
+  localLib.decks = localLib.decks.map((d) => (d.id === deck.id ? { ...d, name: 'Local Deck' } : d))
+  const remoteEvent: SyncEvent = {
+    protocol: 1,
+    groupId: group,
+    deviceId: 'other',
+    id: 'other:1',
+    sequence: 1,
+    clock: { other: 0 },
+    changes: JSON.parse(
+      JSON.stringify([
+        {
+          store: 'decks',
+          id: deck.id,
+          before: deck,
+          after: null,
+        },
+        {
+          store: 'notes',
+          id: note.id,
+          before: note,
+          after: { ...note, deckId: deck.id },
+        },
+        {
+          store: 'cards',
+          id: card.id,
+          before: card,
+          after: { ...card, deckId: deck.id },
+        },
+      ]),
+    ),
+  }
+
+  const test = harness([remoteEvent])
+  test.setSnapshot(snapshotFromLibrary(localLib))
+  await test.controller.run({ type: 'preview' })
+  // Initially there is a resolvable delete-edit conflict on the deck
+  expect(test.controller.state.value.error).toBeNull()
+  const deckConflict = test.controller.state.value.conflicts[0]!
+  expect(deckConflict.store).toBe('decks')
+  expect(deckConflict.resolvable).toBe(true)
+
+  // Choosing 'remote' deletes the deck still referenced by note/card -> triggers library structure conflict!
+  await test.controller.run({ type: 'resolve', id: deckConflict.id, choice: 'remote' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.preview).toBeNull()
+  const structureConflict = test.controller.state.value.conflicts.find(
+    (entry) => entry.store === 'library' && entry.kind === 'structure',
+  )
+  expect(structureConflict).toBeDefined()
+  expect(structureConflict?.resolvable).toBe(false)
+  expect(structureConflict?.label).toBe('关联记录存在冲突')
+
+  // Resolving a structure conflict directly is rejected without crashing
+  await test.controller.run({ type: 'resolve', id: structureConflict!.id, choice: 'local' })
+  expect(test.controller.state.value.error).toBe(syncErrorMessage('sync-structure-conflict'))
+
+  // resetChoices clears prior choices so the user can pick the valid 'local' option
+  await test.controller.run({ type: 'resetChoices' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.conflicts).toHaveLength(1)
+  expect(test.controller.state.value.conflicts[0]!.id).toBe(deckConflict.id)
+  expect(test.controller.state.value.conflicts[0]!.resolvable).toBe(true)
+})
+
+it('skips objects already complete on relay during push and skips objects/finish when already complete locally', async () => {
+  const test = harness([])
+  const original = test.request.getMockImplementation()!
+  const alreadyOnRelay = {
+    kind: 'media' as const,
+    id: 'media-1',
+    mime: 'image/png',
+    hash: 'a'.repeat(64),
+    size: 128,
+  }
+  const missingOnRelay = {
+    kind: 'media' as const,
+    id: 'media-2',
+    mime: 'image/png',
+    hash: 'b'.repeat(64),
+    size: 64,
+  }
+  const initIds: string[] = []
+  const finishLocalIds: string[] = []
+
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'objects/info') {
+      const args = (payload ?? {}) as { object?: typeof alreadyOnRelay }
+      if (!args.object) return { objects: [alreadyOnRelay, missingOnRelay], chunkSize: 262144 }
+      // Both objects are already complete locally
+      return { complete: true, received: [0], chunkSize: 262144 }
+    }
+    if (method === 'relay/objects/list') {
+      return {
+        chunkSize: 262144,
+        objects: [{ ...alreadyOnRelay, complete: true }],
+      }
+    }
+    if (method === 'relay/objects/init') {
+      initIds.push((payload as { object: { id: string } }).object.id)
+      return { complete: false, received: [], chunkSize: 262144 }
+    }
+    if (method === 'objects/read') {
+      return { offset: 0, data: 'eA==', chunkHash: 'c'.repeat(64) }
+    }
+    if (method === 'relay/objects/write') return { complete: false, received: [0], chunkSize: 262144 }
+    if (method === 'relay/objects/finish') return { complete: true }
+    if (method === 'objects/finish') {
+      finishLocalIds.push((payload as { object: { id: string } }).object.id)
+      return { complete: true }
+    }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(initIds).toEqual(['media-2'])
+  expect(finishLocalIds).toEqual([])
+})

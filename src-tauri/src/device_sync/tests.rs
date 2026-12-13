@@ -665,6 +665,7 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope = Scope {
         token: id(),
+        workspace_id: "ws-main".into(),
         group_id: group_id.clone(),
     };
 
@@ -799,6 +800,7 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
     // Activating a different group without local key shows enabled=false
     let other_scope = Scope {
         token: id(),
+        workspace_id: "ws-main".into(),
         group_id: uuid::Uuid::new_v4().to_string(),
     };
     reopened.activate(other_scope).unwrap();
@@ -807,7 +809,7 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
 
     // Leave removes group persistently
     reopened.activate(scope.clone()).unwrap();
-    reopened.leave_group(&group_id).unwrap();
+    reopened.leave_group(&scope.workspace_id, &group_id).unwrap();
     assert_eq!(reopened.status().unwrap()["enabled"], false);
     assert_eq!(reopened.status().unwrap()["group"], Value::Null);
     reopened.activate(scope).unwrap();
@@ -833,10 +835,12 @@ async fn offline_async_e2ee_sync_between_two_real_libraries_and_zero_knowledge()
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope_a = Scope {
         token: lib_a.token.clone(),
+        workspace_id: lib_a.id.clone(),
         group_id: group_id.clone(),
     };
     let scope_b = Scope {
         token: lib_b.token.clone(),
+        workspace_id: lib_b.id.clone(),
         group_id: group_id.clone(),
     };
 
@@ -1003,14 +1007,42 @@ async fn resumable_encrypted_chunked_objects_between_two_real_libraries() {
             "body": STANDARD.encode(&content),
         }))
         .unwrap();
+    let media_meta = json!({
+        "id": "shared-secret-media",
+        "name": "secret.bin",
+        "type": "application/octet-stream",
+        "size": content.len(),
+        "createdAt": "2026-10-30T00:00:00.000Z"
+    });
+    lib_a
+        .save(
+            serde_json::from_value(json!({
+                "operationId": uuid::Uuid::new_v4().to_string(),
+                "expectedRevision": 0,
+                "patches": [{
+                    "store": "media",
+                    "id": "shared-secret-media",
+                    "value": media_meta,
+                    "position": 0
+                }],
+                "documents": [],
+                "reason": null,
+                "sync": null,
+                "consumeCardDraft": null
+            }))
+            .unwrap(),
+        )
+        .unwrap();
 
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope_a = Scope {
         token: lib_a.token.clone(),
+        workspace_id: lib_a.id.clone(),
         group_id: group_id.clone(),
     };
     let scope_b = Scope {
         token: lib_b.token.clone(),
+        workspace_id: lib_b.id.clone(),
         group_id: group_id.clone(),
     };
     svc_a
@@ -1195,7 +1227,7 @@ async fn resumable_encrypted_chunked_objects_between_two_real_libraries() {
     // Tampered chunk ciphertext and swapped metadata object_key fail decryption
     let enc_key = {
         let state = svc_a.lock().unwrap();
-        let group = state.store.group(&group_id).unwrap().unwrap();
+        let group = state.store.group(&lib_a.id, &group_id).unwrap().unwrap();
         crypto::derive_enc_key(&group.group_key, &group.group_id)
     };
     let object_key = crypto::derive_object_key(
@@ -1288,14 +1320,17 @@ async fn adversarial_relay_tampering_replay_wrong_key_equivocation_and_auth() {
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope_a = Scope {
         token: id(),
+        workspace_id: "ws-a".into(),
         group_id: group_id.clone(),
     };
     let scope_b = Scope {
         token: id(),
+        workspace_id: "ws-b".into(),
         group_id: group_id.clone(),
     };
     let scope_c = Scope {
         token: id(),
+        workspace_id: "ws-c".into(),
         group_id: group_id.clone(),
     };
     a.start_group(
@@ -1456,6 +1491,7 @@ async fn pause_cancel_and_workspace_switch_stop_inflight_and_reject_stale_scopes
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope = Scope {
         token: id(),
+        workspace_id: "ws-cancel".into(),
         group_id: group_id.clone(),
     };
     svc.start_group(scope.clone(), Some(relay.url.clone()), None)
@@ -1491,6 +1527,7 @@ async fn pause_cancel_and_workspace_switch_stop_inflight_and_reject_stale_scopes
     tokio::time::sleep(Duration::from_millis(30)).await;
     let next_scope = Scope {
         token: id(),
+        workspace_id: "ws-next".into(),
         group_id: uuid::Uuid::new_v4().to_string(),
     };
     svc.activate(next_scope.clone()).unwrap();
@@ -1554,6 +1591,95 @@ fn invitation_validation_rejects_bad_version_group_url_key_and_token() {
     assert_eq!(
         SyncService::validate_invitation(bad_tok).unwrap_err(),
         "sync-invalid-token"
+    );
+}
+
+#[test]
+fn per_workspace_relay_groups_isolate_restored_backup_leave_and_migrate_legacy_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let svc = SyncService::new(dir.path()).unwrap();
+    let group_id = uuid::Uuid::new_v4().to_string();
+    let original_scope = Scope {
+        token: id(),
+        workspace_id: "ws-original".into(),
+        group_id: group_id.clone(),
+    };
+    let backup_scope = Scope {
+        token: id(),
+        workspace_id: "ws-restored-backup".into(),
+        group_id: group_id.clone(),
+    };
+
+    svc.start_group(
+        original_scope.clone(),
+        Some("https://relay.example.com".into()),
+        Some("orig-token".into()),
+    )
+    .unwrap();
+    let orig_invite = svc.invite().unwrap();
+
+    // Restored backup copy has a distinct workspace_id; leaving sync in the backup copy
+    // must NEVER delete the original workspace's group key or relay credentials.
+    svc.leave_group(&backup_scope.workspace_id, &group_id)
+        .unwrap();
+    svc.activate(original_scope.clone()).unwrap();
+    assert_eq!(svc.status().unwrap()["enabled"], true);
+    assert_eq!(svc.invite().unwrap().group_key, orig_invite.group_key);
+
+    // Even if backup joined the same group with its own row and then leaves, original stays intact.
+    let backup_group = SyncService::validate_invitation(orig_invite.clone()).unwrap();
+    svc.join_group(backup_scope.clone(), backup_group).unwrap();
+    svc.leave_group(&backup_scope.workspace_id, &group_id)
+        .unwrap();
+    svc.activate(original_scope).unwrap();
+    assert_eq!(svc.status().unwrap()["enabled"], true);
+    assert_eq!(svc.invite().unwrap().group_key, orig_invite.group_key);
+    assert_eq!(
+        svc.invite().unwrap().access_token.as_deref(),
+        Some("orig-token")
+    );
+    drop(svc);
+
+    // Verify legacy single-column `relay_groups(group_id PRIMARY KEY, ...)` schema migrates cleanly.
+    let legacy_dir = tempfile::tempdir().unwrap();
+    let db_dir = legacy_dir.path().join("device-sync");
+    std::fs::create_dir_all(&db_dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let db_path = db_dir.join("device-sync.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE relay_identity(slot INTEGER PRIMARY KEY CHECK(slot=1), device_id TEXT NOT NULL, name TEXT NOT NULL);
+             INSERT INTO relay_identity VALUES(1, 'legacy-device-id-1234', 'Legacy');
+             CREATE TABLE relay_groups(group_id TEXT PRIMARY KEY, relay_url TEXT NOT NULL, group_key BLOB NOT NULL, access_token TEXT NOT NULL DEFAULT '');",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO relay_groups VALUES(?1, 'https://legacy.example.com', ?2, 'legacy-tok')",
+            rusqlite::params![&group_id, [9u8; 32].as_slice()],
+        )
+        .unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let migrated = SyncService::new(legacy_dir.path()).unwrap();
+    let migrated_scope = Scope {
+        token: id(),
+        workspace_id: "ws-migrated".into(),
+        group_id: group_id.clone(),
+    };
+    migrated.activate(migrated_scope).unwrap();
+    assert_eq!(migrated.status().unwrap()["enabled"], true);
+    assert_eq!(
+        migrated.invite().unwrap().group_key,
+        URL_SAFE_NO_PAD.encode([9u8; 32])
     );
 }
 

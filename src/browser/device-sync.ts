@@ -520,20 +520,28 @@ export async function createBrowserDeviceSync(
           typeof payload.accessToken === 'string' && payload.accessToken.trim()
             ? validateAccessToken(payload.accessToken)
             : ''
+        const wasUngrouped = journal.groupId === null
         await repository!.syncRequest('start', { groupId, deviceId })
-        const existing = await loadGroup(groupId)
-        const group: RelayGroupConfig = existing
-          ? {
-              ...existing,
-              relayUrl: relayUrl || existing.relayUrl,
-              accessToken:
-                accessToken ||
-                (relayUrl && existing.relayUrl && !sameRelayOrigin(existing.relayUrl, relayUrl)
-                  ? ''
-                  : existing.accessToken),
-            }
-          : { groupId, relayUrl, groupKey: generateGroupKey(), accessToken }
-        await saveGroup(group)
+        try {
+          const existing = await loadGroup(groupId)
+          const group: RelayGroupConfig = existing
+            ? {
+                ...existing,
+                relayUrl: relayUrl || existing.relayUrl,
+                accessToken:
+                  accessToken ||
+                  (relayUrl && existing.relayUrl && !sameRelayOrigin(existing.relayUrl, relayUrl)
+                    ? ''
+                    : existing.accessToken),
+              }
+            : { groupId, relayUrl, groupKey: generateGroupKey(), accessToken }
+          await saveGroup(group)
+        } catch (issue) {
+          if (wasUngrouped) {
+            await repository!.syncRequest('leave').catch(() => {})
+          }
+          throw issue
+        }
         activeGroupId = groupId
         paused = false
         errors = []
@@ -587,8 +595,16 @@ export async function createBrowserDeviceSync(
       }
       case 'join': {
         const group = validateInvitation(payload.invitation)
+        if (journal.groupId !== null) {
+          throw new Error('sync-already-grouped')
+        }
         await repository!.syncRequest('start', { groupId: group.groupId, deviceId })
-        await saveGroup(group)
+        try {
+          await saveGroup(group)
+        } catch (issue) {
+          await repository!.syncRequest('leave').catch(() => {})
+          throw issue
+        }
         cancelOperations()
         activeGroupId = group.groupId
         paused = false
@@ -610,9 +626,10 @@ export async function createBrowserDeviceSync(
         }
       }
       case 'leave': {
-        if (activeGroupId) {
-          await repository!.deleteSyncConfig(groupStorageKey(activeGroupId))
+        const leavingGroup = activeGroupId
+        if (leavingGroup) {
           await repository!.syncRequest('leave')
+          await repository!.deleteSyncConfig(groupStorageKey(leavingGroup))
         }
         cancelOperations()
         activeGroupId = null

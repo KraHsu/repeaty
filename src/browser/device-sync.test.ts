@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createRepository } from '../core/storage'
 import { emptyLibrary, saveNote, type Deck, type MediaUpload } from '../core/model'
 import { createBrowserDeviceSync } from './device-sync'
@@ -685,6 +685,93 @@ describe('browser E2EE device sync end-to-end', () => {
       origin: 'https://relay-b.example.com',
       auth: null,
     })
+
+    await sync.dispose()
+    await repo.close()
+  })
+
+  it('rejects join when already grouped (even same groupId), runs leave DB-first, and rolls back start/join on saveGroup failure', async () => {
+    const relay = createInMemoryRelay('tok')
+    const repo = createRepository(`sync-atomic-${crypto.randomUUID()}`)
+    await repo.load()
+
+    const sync = await createBrowserDeviceSync(
+      {
+        scope: repo.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async () => {},
+      },
+      repo,
+      relay.fetchImpl,
+    )
+    await sync.run({
+      type: 'configure',
+      relayUrl: 'https://relay.example.test',
+      accessToken: 'tok',
+    })
+    await sync.run({ type: 'start' })
+    await sync.run({ type: 'invite' })
+    const sameGroupInvite = sync.state.value.invite!
+    expect(sameGroupInvite).toBeTruthy()
+
+    // Joining ANY group (even the SAME groupId) must fail with sync-already-grouped
+    await sync.run({ type: 'join', invite: sameGroupInvite })
+    expect(sync.state.value.error).toContain('已加入其他同步组')
+
+    const parsed = JSON.parse(sameGroupInvite) as Record<string, unknown>
+    const otherGroupInvite = JSON.stringify({ ...parsed, groupId: crypto.randomUUID() })
+    await sync.run({ type: 'join', invite: otherGroupInvite })
+    expect(sync.state.value.error).toContain('已加入其他同步组')
+
+    // Verify leave runs repository.syncRequest('leave') BEFORE deleteSyncConfig
+    const order: string[] = []
+    const origSyncReq = repo.syncRequest.bind(repo)
+    const origDelCfg = repo.deleteSyncConfig.bind(repo)
+    const origWriteCfg = repo.writeSyncConfig.bind(repo)
+    const leaveSpy = vi.spyOn(repo, 'syncRequest').mockImplementation(async (method, payload) => {
+      if (method === 'leave') order.push('db:leave')
+      return origSyncReq(method, payload)
+    })
+    const delSpy = vi.spyOn(repo, 'deleteSyncConfig').mockImplementation(async (key) => {
+      order.push(`cfg:delete:${key}`)
+      return origDelCfg(key)
+    })
+    await sync.run({ type: 'leave' })
+    expect(order[0]).toBe('db:leave')
+    expect(order[1]).toMatch(/^cfg:delete:/)
+    leaveSpy.mockRestore()
+    delSpy.mockRestore()
+
+    // Now ungrouped: inject writeSyncConfig failure on start -> workspace DB must roll back to ungrouped!
+    const writeFailSpy = vi
+      .spyOn(repo, 'writeSyncConfig')
+      .mockRejectedValueOnce(new Error('quota-exceeded'))
+    await sync.run({ type: 'start' })
+    expect(sync.state.value.error).toBeTruthy()
+    const journalAfterStartFail = (await repo.syncRequest('journal/status')) as {
+      groupId: string | null
+    }
+    expect(journalAfterStartFail.groupId).toBeNull()
+    writeFailSpy.mockRestore()
+
+    // Inject writeSyncConfig failure on join -> workspace DB must roll back to ungrouped!
+    const writeFailJoinSpy = vi
+      .spyOn(repo, 'writeSyncConfig')
+      .mockRejectedValueOnce(new Error('quota-exceeded'))
+    await sync.run({ type: 'join', invite: otherGroupInvite })
+    expect(sync.state.value.error).toBeTruthy()
+    const journalAfterJoinFail = (await repo.syncRequest('journal/status')) as {
+      groupId: string | null
+    }
+    expect(journalAfterJoinFail.groupId).toBeNull()
+    writeFailJoinSpy.mockRestore()
+
+    // Restore original writeSyncConfig and verify clean join succeeds
+    vi.spyOn(repo, 'writeSyncConfig').mockImplementation(origWriteCfg)
+    await sync.run({ type: 'join', invite: otherGroupInvite })
+    expect(sync.state.value.error).toBeNull()
+    expect(sync.state.value.groupId).toBeTruthy()
 
     await sync.dispose()
     await repo.close()

@@ -39,6 +39,7 @@ const MAX_ERRORS: usize = 8;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Scope {
     pub token: String,
+    pub workspace_id: String,
     pub group_id: String,
 }
 
@@ -277,7 +278,12 @@ impl SyncService {
     }
 
     pub fn activate(&self, scope: Scope) -> Result<Value> {
-        if scope.token.is_empty() || scope.token.len() > 256 || !group_valid(&scope.group_id) {
+        if scope.token.is_empty()
+            || scope.token.len() > 256
+            || scope.workspace_id.is_empty()
+            || scope.workspace_id.len() > 256
+            || !group_valid(&scope.group_id)
+        {
             return Err("sync-invalid-data".into());
         }
         {
@@ -306,8 +312,8 @@ impl SyncService {
     pub fn status(&self) -> Result<Value> {
         let state = self.lock()?;
         let group_id = state.scope.as_ref().map(|s| s.group_id.clone());
-        let record = match &group_id {
-            Some(gid) => state.store.group(gid)?,
+        let record = match &state.scope {
+            Some(scope) => state.store.group(&scope.workspace_id, &scope.group_id)?,
             None => None,
         };
         let enabled = record.is_some();
@@ -333,7 +339,7 @@ impl SyncService {
     pub fn diagnostics(&self) -> Result<Value> {
         let state = self.lock()?;
         let record = match &state.scope {
-            Some(scope) => state.store.group(&scope.group_id)?,
+            Some(scope) => state.store.group(&scope.workspace_id, &scope.group_id)?,
             None => None,
         };
         let enabled = record.is_some();
@@ -378,7 +384,12 @@ impl SyncService {
         relay_url: Option<String>,
         access_token: Option<String>,
     ) -> Result<Value> {
-        if scope.token.is_empty() || scope.token.len() > 256 || !group_valid(&scope.group_id) {
+        if scope.token.is_empty()
+            || scope.token.len() > 256
+            || scope.workspace_id.is_empty()
+            || scope.workspace_id.len() > 256
+            || !group_valid(&scope.group_id)
+        {
             return Err("sync-invalid-data".into());
         }
         let validated_url = match relay_url {
@@ -394,7 +405,7 @@ impl SyncService {
         };
         {
             let mut state = self.lock()?;
-            let group = match state.store.group(&scope.group_id)? {
+            let group = match state.store.group(&scope.workspace_id, &scope.group_id)? {
                 Some(mut existing) => {
                     let origin_changed = validated_url.as_deref().is_some_and(|url| {
                         !existing.relay_url.is_empty() && !same_relay_origin(&existing.relay_url, url)
@@ -416,7 +427,7 @@ impl SyncService {
                     access_token: validated_token.unwrap_or_default(),
                 },
             };
-            state.store.save_group(&group)?;
+            state.store.save_group(&scope.workspace_id, &group)?;
             if state.scope.as_ref() != Some(&scope) {
                 state.cancel_operations();
                 state.scope = Some(scope);
@@ -464,7 +475,7 @@ impl SyncService {
             }
             let mut group = state
                 .store
-                .group(&expected.group_id)?
+                .group(&expected.workspace_id, &expected.group_id)?
                 .ok_or("sync-not-enabled")?;
             let origin_changed =
                 !group.relay_url.is_empty() && !same_relay_origin(&group.relay_url, &validated_url);
@@ -476,7 +487,7 @@ impl SyncService {
             } else if origin_changed {
                 group.access_token.clear();
             }
-            state.store.save_group(&group)?;
+            state.store.save_group(&expected.workspace_id, &group)?;
             state.cancel_operations();
             state.errors.clear();
         }
@@ -507,6 +518,8 @@ impl SyncService {
     pub(crate) fn join_group(&self, scope: Scope, group: RelayGroup) -> Result<Value> {
         if scope.token.is_empty()
             || scope.token.len() > 256
+            || scope.workspace_id.is_empty()
+            || scope.workspace_id.len() > 256
             || !group_valid(&scope.group_id)
             || scope.group_id != group.group_id
         {
@@ -514,7 +527,7 @@ impl SyncService {
         }
         {
             let mut state = self.lock()?;
-            state.store.save_group(&group)?;
+            state.store.save_group(&scope.workspace_id, &group)?;
             state.cancel_operations();
             state.scope = Some(scope);
             state.epoch = id();
@@ -524,9 +537,9 @@ impl SyncService {
         self.status()
     }
 
-    pub fn leave_group(&self, group_id: &str) -> Result<()> {
+    pub fn leave_group(&self, workspace_id: &str, group_id: &str) -> Result<()> {
         let mut state = self.lock()?;
-        state.store.remove_group(group_id)?;
+        state.store.remove_group(workspace_id, group_id)?;
         state.cancel_operations();
         state.scope = None;
         state.epoch = id();
@@ -543,17 +556,17 @@ impl SyncService {
         let scope = state.scope.as_ref().ok_or("sync-not-enabled")?;
         let group = state
             .store
-            .group(&scope.group_id)?
+            .group(&scope.workspace_id, &scope.group_id)?
             .ok_or("sync-not-enabled")?;
         if group.relay_url.is_empty() {
             return Err("sync-relay-required".into());
         }
         Ok(Invitation {
             version: PROTOCOL_VERSION,
-            group_id: group.group_id,
-            relay_url: group.relay_url,
+            group_id: group.group_id.clone(),
+            relay_url: group.relay_url.clone(),
             group_key: URL_SAFE_NO_PAD.encode(group.group_key),
-            access_token: (!group.access_token.is_empty()).then_some(group.access_token),
+            access_token: (!group.access_token.is_empty()).then(|| group.access_token.clone()),
         })
     }
 
@@ -580,7 +593,7 @@ impl SyncService {
         let (url, token, cancel) = {
             let state = self.lock()?;
             let stored = match &state.scope {
-                Some(scope) => state.store.group(&scope.group_id)?,
+                Some(scope) => state.store.group(&scope.workspace_id, &scope.group_id)?,
                 None => None,
             };
             let explicit_url = match relay_url {
@@ -623,9 +636,9 @@ impl SyncService {
                     } else if let Some(tok) = explicit_token {
                         tok
                     } else {
-                        group.access_token
+                        group.access_token.clone()
                     };
-                    (group.relay_url, token)
+                    (group.relay_url.clone(), token)
                 }
             };
             (url, token, state.operations.child_token())
@@ -652,7 +665,7 @@ impl SyncService {
         }
         let group = state
             .store
-            .group(&expected.group_id)?
+            .group(&expected.workspace_id, &expected.group_id)?
             .ok_or("sync-not-enabled")?;
         if group.relay_url.is_empty() {
             return Err("sync-relay-required".into());

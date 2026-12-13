@@ -28,6 +28,8 @@ export interface SyncUiState {
     recordId: string
     label?: string
     fields: string[]
+    kind?: 'content' | 'schedule' | 'delete-edit' | 'history' | 'structure'
+    resolvable?: boolean
     local: unknown
     remote: unknown
   }>
@@ -50,6 +52,7 @@ export type SyncAction =
         | 'exchange'
         | 'preview'
         | 'apply'
+        | 'resetChoices'
         | 'cancel'
         | 'diagnostics'
         | 'leave'

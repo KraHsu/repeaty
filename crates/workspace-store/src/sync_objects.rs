@@ -23,7 +23,16 @@ const CHUNK: usize = 256 * 1024;
 const MAX_OBJECTS: usize = 50_000;
 const MAX_STAGED: usize = 1024;
 pub(crate) fn schema(db: &rusqlite::Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS sync_object_documents(hash TEXT PRIMARY KEY,size INTEGER NOT NULL);")?;
+    let exists: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_object_documents')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        db.execute_batch(
+            "CREATE TABLE sync_object_documents(hash TEXT PRIMARY KEY,size INTEGER NOT NULL);",
+        )?;
+    }
     Ok(())
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -397,6 +406,71 @@ fn cleanup_stage(root: &Dir, object: &Object) -> Result<()> {
     staging.remove_dir(object.stage()).map_err(disk)?;
     sync_dir(&staging)
 }
+/// Removes any staged sync transfer directories and temp files under `.repeaty/staging/sync-*`.
+/// Used on `leave` so unapplied pulled objects from Group A can never leak into Group B.
+pub(crate) fn sweep_sync_staging(root: &Dir) -> Result<()> {
+    let private = directory(root, ".repeaty")?;
+    let staging = directory(&private, "staging")?;
+    let mut removed_any = false;
+    for entry in staging.entries().map_err(disk)? {
+        let entry = entry.map_err(disk)?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !name.starts_with("sync-") {
+            continue;
+        }
+        let Ok(meta) = staging.symlink_metadata(&name) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_file() {
+            if open(&staging, &name)?.is_some() {
+                let _ = staging.remove_file(&name);
+                removed_any = true;
+            }
+            continue;
+        }
+        if meta.is_dir()
+            && let Ok(dir) = directory(&staging, &name)
+        {
+            let mut all_disposable = true;
+            if let Ok(children) = dir.entries() {
+                for child in children.flatten() {
+                    let Ok(child_name) = child.file_name().into_string() else {
+                        all_disposable = false;
+                        continue;
+                    };
+                    let disposable = child_name == "manifest.json"
+                        || child_name.ends_with(".chunk")
+                        || [".partial", ".assembled", ".manifest"]
+                            .iter()
+                            .any(|suffix| {
+                                child_name
+                                    .strip_suffix(suffix)
+                                    .is_some_and(|stem| uuid::Uuid::parse_str(stem).is_ok())
+                            });
+                    if !disposable {
+                        all_disposable = false;
+                        continue;
+                    }
+                    if open(&dir, &child_name).ok().flatten().is_some() {
+                        let _ = dir.remove_file(&child_name);
+                    }
+                }
+            }
+            if all_disposable && staging.remove_dir(&name).is_ok() {
+                removed_any = true;
+            }
+        }
+    }
+    if removed_any {
+        sync_dir(&staging)?;
+    }
+    Ok(())
+}
 impl Library {
     /// Called only by a confirmed synchronous Save, never by inventory or incoming RPC.
     /// As with local media import, a failed later SQLite commit can leave a complete,
@@ -432,6 +506,13 @@ impl Library {
             object.validate()?;
             if object.target()? != path {
                 return Err(fail("sync-invalid-object"));
+            }
+            // Internal source text snapshots remain in private `.repeaty/media/` and are
+            // never published into user-visible `assets/` (matching `library.rs` put_media).
+            if object.mime.starts_with("text/") {
+                let source = open(&media, &path)?.ok_or(fail("sync-object-missing"))?;
+                verify(source, &object)?;
+                continue;
             }
             if let Some(file) = open(&working, &path)? {
                 verify(file, &object).map_err(|_| fail("working-file-changed"))?;
@@ -473,9 +554,9 @@ impl Library {
             match atomic::publish_new(&candidate, &target) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    let _ = staging.remove_file(&temp);
                     let file = open(&working, &path)?.ok_or(fail("working-file-changed"))?;
                     verify(file, &object).map_err(|_| fail("working-file-changed"))?;
-                    let _ = staging.remove_file(&temp);
                 }
                 Err(error) => {
                     let _ = staging.remove_file(&temp);
@@ -495,9 +576,38 @@ impl Library {
         verify(file, object)?;
         Ok(true)
     }
+    fn object_indexed(&self, object: &Object) -> Result<bool> {
+        if object.kind == "media" {
+            let prior: Option<(String, String, i64)> = self
+                .db
+                .connection
+                .query_row(
+                    "SELECT mime,path,size FROM assets WHERE id=?1",
+                    [&object.id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let expected = (object.mime.clone(), object.target()?, object.size as i64);
+            if let Some(p) = prior {
+                if p != expected {
+                    return Err(fail("sync-object-conflict"));
+                }
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        let indexed: bool = self.db.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_object_documents WHERE hash=?1 AND size=?2)
+                 OR EXISTS(SELECT 1 FROM retired_documents WHERE hash=?1)",
+            params![&object.hash, object.size as i64],
+            |r| r.get(0),
+        )?;
+        Ok(indexed)
+    }
     fn object_info(&self, object: &Object) -> Result<Value> {
-        let complete = self.object_complete(object)?;
-        let received = if complete {
+        let file_complete = self.object_complete(object)?;
+        let complete = file_complete && self.object_indexed(object)?;
+        let received = if file_complete {
             (0..object.chunks()).collect::<Vec<_>>()
         } else if let Some(dir) = stage(&self.anchor, object, false)? {
             chunks(&dir, object, true)?
@@ -509,12 +619,17 @@ impl Library {
         };
         Ok(json!({"complete":complete,"received":received,"chunkSize":CHUNK}))
     }
-    fn object_inventory(&self) -> Result<Value> {
+    fn object_inventory(&self, include_staged: bool) -> Result<Value> {
         let mut objects = Vec::new();
-        let mut stmt = self
-            .db
-            .connection
-            .prepare("SELECT id,mime,path,size FROM assets ORDER BY id LIMIT 50001")?;
+        let media_sql = if include_staged {
+            "SELECT id,mime,path,size FROM assets ORDER BY id LIMIT 50001"
+        } else {
+            "SELECT a.id,a.mime,a.path,a.size FROM assets a
+             WHERE EXISTS(SELECT 1 FROM media m WHERE m.id=a.id)
+                OR EXISTS(SELECT 1 FROM retired_media rm WHERE rm.id=a.id)
+             ORDER BY a.id LIMIT 50001"
+        };
+        let mut stmt = self.db.connection.prepare(media_sql)?;
         for row in stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -545,7 +660,15 @@ impl Library {
                 return Err(fail("sync-object-limit"));
             }
         }
-        let mut stmt=self.db.connection.prepare("SELECT hash FROM documents UNION SELECT hash FROM retired_documents UNION SELECT hash FROM sync_object_documents ORDER BY hash LIMIT 50001")?;
+        // Never upload active `documents` (already synced as note events) or orphaned
+        // `sync_object_documents`; only `include_staged` (used pre-apply by documentBodies)
+        // inspects staged `sync_object_documents`.
+        let doc_sql = if include_staged {
+            "SELECT hash FROM retired_documents UNION SELECT hash FROM sync_object_documents ORDER BY hash LIMIT 50001"
+        } else {
+            "SELECT DISTINCT hash FROM retired_documents ORDER BY hash LIMIT 50001"
+        };
+        let mut stmt = self.db.connection.prepare(doc_sql)?;
         let private = directory(&self.anchor, ".repeaty")?;
         let documents = directory(&private, "objects")?;
         for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
@@ -572,7 +695,8 @@ impl Library {
     pub fn sync_object_request(&mut self, method: &str, payload: Value) -> Result<Value> {
         self.guard(&self.token.clone())?;
         if method == "objects/info" && payload.get("object").is_none() {
-            return self.object_inventory();
+            let include_staged = payload["includeStaged"].as_bool().unwrap_or(false);
+            return self.object_inventory(include_staged);
         }
         let object: Object = serde_json::from_value(payload["object"].clone())?;
         object.validate()?;
@@ -715,17 +839,20 @@ impl Library {
                 .join(object.directory())
                 .join(object.target()?);
             match atomic::publish_new(&source, &target) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    self.object_complete(object)?;
-                    let _ = dir.remove_file(&temp);
+                Ok(()) => {
+                    let private = directory(&self.anchor, ".repeaty")?;
+                    sync_dir(&directory(&private, object.directory())?)?;
                 }
-                Err(error) => return Err(disk(error)),
-            }
-            let private = directory(&self.anchor, ".repeaty")?;
-            sync_dir(&directory(&private, object.directory())?)?;
-            if !self.object_complete(object)? {
-                return Err(fail("sync-object-missing"));
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    let _ = dir.remove_file(&temp);
+                    if !self.object_complete(object)? {
+                        return Err(fail("sync-object-missing"));
+                    }
+                }
+                Err(error) => {
+                    let _ = dir.remove_file(&temp);
+                    return Err(disk(error));
+                }
             }
         }
         if object.kind == "media" {

@@ -312,6 +312,8 @@ export function createSyncController(
         recordId: entry.recordId,
         label: conflictLabel(entry, plan.proposedSnapshot),
         fields: entry.path ? [entry.path] : [],
+        kind: entry.kind,
+        resolvable: entry.resolvable,
         local: value(entry.local),
         remote: value(entry.remote),
       })),
@@ -362,6 +364,7 @@ export function createSyncController(
     return { plan, changedChoices: Object.keys(retained).length !== Object.keys(previous).length }
   }
   function conflictLabel(entry: SyncConflict, next: SyncSnapshot): string {
+    if (entry.store === 'library' || entry.kind === 'structure') return '关联记录存在冲突'
     const row = (store: string, id: string) => {
       const value = (syncRow(next, store, id) ?? (preview && syncRow(preview.source, store, id)))
         ?.value
@@ -444,7 +447,16 @@ export function createSyncController(
   }
   async function pushObjectsToRelay(call: SyncRequest) {
     const { objects } = inventorySchema.parse(await call('objects/info'))
+    if (!objects.length) return
+    const relayInventory = relayInventorySchema.parse(await call('relay/objects/list'))
+    const completeOnRelay = new Set(
+      relayInventory.objects
+        .filter((entry) => entry.complete)
+        .map((entry) => `${entry.kind}\0${entry.id}\0${entry.mime}\0${entry.hash}\0${entry.size}`),
+    )
     for (const object of objects) {
+      const key = `${object.kind}\0${object.id}\0${object.mime}\0${object.hash}\0${object.size}`
+      if (completeOnRelay.has(key)) continue
       const progress = progressSchema.parse(await call('relay/objects/init', { object }))
       if (!progress.complete) {
         const received = new Set(progress.received)
@@ -505,15 +517,14 @@ export function createSyncController(
         size: entry.size,
       }
       const progress = progressSchema.parse(await call('objects/info', { object }))
-      if (!progress.complete) {
-        const received = new Set(progress.received)
-        for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
-          if (received.has(index)) continue
-          const offset = index * CHUNK_BYTES
-          const chunk = chunkSchema.parse(await call('relay/objects/read', { object, offset }))
-          if (chunk.offset !== offset) throw invalid()
-          progressSchema.parse(await call('objects/write', { object, ...chunk }))
-        }
+      if (progress.complete) continue
+      const received = new Set(progress.received)
+      for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
+        if (received.has(index)) continue
+        const offset = index * CHUNK_BYTES
+        const chunk = chunkSchema.parse(await call('relay/objects/read', { object, offset }))
+        if (chunk.offset !== offset) throw invalid()
+        progressSchema.parse(await call('objects/write', { object, ...chunk }))
       }
       const finished = z
         .object({ complete: z.literal(true) })
@@ -546,7 +557,9 @@ export function createSyncController(
       ...Object.values(next.retired.media ?? {}),
     ].map((row) => row.value as { id: string; type: string; size: number })
     if (!required.size && !media.length) return result
-    const inventory = inventorySchema.parse(await call('objects/info')).objects
+    const inventory = inventorySchema.parse(
+      await call('objects/info', { includeStaged: true }),
+    ).objects
     const assets = new Map(
       inventory.filter((entry) => entry.kind === 'media').map((entry) => [entry.id, entry]),
     )
@@ -784,6 +797,22 @@ export function createSyncController(
         })
         preview.plan = result.plan
         showPlan(preview.plan, result.changedChoices)
+        break
+      }
+      case 'resetChoices': {
+        choices = Object.create(null)
+        if (!preview) {
+          clearPreview()
+          return
+        }
+        const result = planWithChoices({
+          snapshot: preview.source,
+          events: preview.events,
+          appliedClock: preview.clock,
+          groupId: data.value.groupId ?? undefined,
+        })
+        preview.plan = result.plan
+        showPlan(preview.plan, false)
         break
       }
       case 'apply':
