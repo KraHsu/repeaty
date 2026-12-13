@@ -40,7 +40,10 @@ export function useSourceActions({
     const ownerScope = workspace.scope.value
     return {
       setPriority: (kind, id, value) =>
-        run(() => workspace.setStudyPriority(kind, id, value, ownerScope), '学习优先级已保存'),
+        run(() => workspace.setStudyPriority(kind, id, value, ownerScope), '学习优先级已保存', {
+          presentation: 'toast',
+          context: 'source-arrange',
+        }),
       prepareEditor: workspace.prepareSourceEditor,
       writeDraft: workspace.writeSourceDraft,
       discardDraft: workspace.discardSourceDraft,
@@ -122,10 +125,16 @@ export function useSourceActions({
     })
   }
   async function undoReading() {
-    return run(() => workspace.undoReadingArrangement(workspace.scope.value), '阅读安排已撤销')
+    return run(() => workspace.undoReadingArrangement(workspace.scope.value), '阅读安排已撤销', {
+      presentation: 'toast',
+      context: 'source-arrange',
+    })
   }
   async function saveReading(update: ReadingUpdate) {
-    return run(() => workspace.saveSourceReading(update, new Date()))
+    return run(() => workspace.saveSourceReading(update, new Date()), undefined, {
+      presentation: 'toast',
+      context: 'source-arrange',
+    })
   }
   return {
     sourceBindings,
