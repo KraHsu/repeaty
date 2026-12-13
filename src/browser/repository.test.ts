@@ -299,3 +299,44 @@ it('rejects stale saves, invalid summary edits, cancellation and use after closi
   expect(context.source.close).toHaveBeenCalledTimes(1)
   await context.close()
 })
+it('garbage-collects uploaded trial blobs once removed from current library, history and snapshots', async () => {
+  const context = await start()
+  const initial = await context.repo.load()
+  const blob = new Blob(['ephemeral-png'], { type: 'image/png' })
+  const meta = {
+    id: 'trial-upload-1',
+    name: 'ephemeral.png',
+    type: 'image/png' as const,
+    size: blob.size,
+    createdAt: now.toISOString(),
+  }
+  const withMedia = saveNote(
+    { ...initial.library, media: [...initial.library.media, meta] },
+    { ...input, front: 'With upload', frontMedia: [meta.id] },
+    undefined,
+    false,
+    now,
+  )
+  let snap = await context.repo.save(withMedia, initial.revision, { assets: [{ meta, blob }] })
+  expect(await (await context.repo.getMedia(meta.id))?.text()).toBe('ephemeral-png')
+  const addedNoteId = snap.library.notes.find((note) => note.front === 'With upload')!.id
+  // Delete the note (creating a backup that still references the uploaded blob)
+  snap = await context.repo.save(removeNotes(snap.library, new Set([addedNoteId])), snap.revision, {
+    reason: '删除笔记前',
+  })
+  // Blob is still retained for the snapshot just created.
+  expect(await context.repo.getMedia(meta.id)).toBeDefined()
+  // Rotate out all 10 backups so no snapshot references the deleted upload anymore.
+  for (let index = 0; index < 12; index++) {
+    snap = await context.repo.save(
+      {
+        ...snap.library,
+        decks: [{ ...snap.library.decks[0]!, name: `Rotated ${index}` }],
+      },
+      snap.revision,
+      { reason: `快照 ${index}` },
+    )
+  }
+  expect(await context.repo.getMedia(meta.id)).toBeUndefined()
+  await context.close()
+})

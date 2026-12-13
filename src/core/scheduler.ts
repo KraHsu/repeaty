@@ -336,19 +336,21 @@ export function undoReview(library: Library): Library {
           : card,
     ),
     reviews: library.reviews.slice(0, -1),
-    practices: library.practices.map((entry) =>
-      entry.reviewId === last.id
-        ? {
-            ...entry,
-            rating: undefined,
-            reviewId: undefined,
-            // `completedAt` stays: the practice was answered, and clearing it would make
-            // the question mount treat the finished attempt as the current one.
-            // `finishPractice` reopens a practice whose rating was undone.
-            ratingUndoneAt: new Date().toISOString(),
-          }
-        : entry,
-    ),
+    practices: last.practiceId
+      ? library.practices.map((entry) =>
+          entry.reviewId === last.id
+            ? {
+                ...entry,
+                rating: undefined,
+                reviewId: undefined,
+                // `completedAt` stays: the practice was answered, and clearing it would make
+                // the question mount treat the finished attempt as the current one.
+                // `finishPractice` reopens a practice whose rating was undone.
+                ratingUndoneAt: new Date().toISOString(),
+              }
+            : entry,
+        )
+      : library.practices,
   }
 }
 export type CardAction = 'suspend' | 'resume' | 'bury' | 'unbury' | 'clearLeech' | 'reset'

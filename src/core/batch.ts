@@ -1,5 +1,14 @@
 import { msg, LocalizedError, validationMessage } from '../i18n'
-import { noteSchema, saveNote, type Library, type NoteInput } from './model'
+import {
+  newCard,
+  noteSchema,
+  pruneMedia,
+  variants,
+  type Card,
+  type Library,
+  type Note,
+  type NoteInput,
+} from './model'
 
 export function parseTable(text: string, delimiter: ',' | '\t'): string[][] {
   const rows: string[][] = []
@@ -99,15 +108,30 @@ export function importNotes(
   skipDuplicates: boolean,
   now = new Date(),
 ): Library {
-  let next = library
   const existing = new Set(library.notes.map(noteKey))
+  const timestamp = now.toISOString()
+  const addedNotes: Note[] = []
+  const addedCards: Card[] = []
   for (const input of inputs) {
     const key = noteKey(input)
     if (skipDuplicates && existing.has(key)) continue
-    next = saveNote(next, input, undefined, false, now)
+    const note = noteSchema.parse({
+      ...input,
+      studyPriority: Object.hasOwn(input, 'studyPriority') ? input.studyPriority : undefined,
+      id: crypto.randomUUID(),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+    addedNotes.push(note)
+    for (const variant of variants(note)) addedCards.push(newCard(note.id, variant, now))
     existing.add(key)
   }
-  return next
+  if (!addedNotes.length) return library
+  return pruneMedia({
+    ...library,
+    notes: [...library.notes, ...addedNotes],
+    cards: [...library.cards, ...addedCards],
+  })
 }
 export interface BatchEdit {
   deckId?: string

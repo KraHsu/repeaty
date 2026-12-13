@@ -34,7 +34,9 @@ describe('review scheduling and undo', () => {
         rating,
         previous: { schedule: card.schedule },
       })
-      expect(undoReview(updated)).toEqual(original)
+      const undone = undoReview(updated)
+      expect(undone).toEqual(original)
+      expect(undone.practices).toBe(updated.practices)
       expect(original.cards[0]!.schedule.reps).toBe(0)
     },
   )

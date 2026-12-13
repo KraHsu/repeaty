@@ -4,6 +4,7 @@ import {
   clozes,
   librarySchema,
   migrateLibrary,
+  pruneMedia,
   removeNotes,
   saveNote,
   type Library,
@@ -62,8 +63,29 @@ describe('note generation and migration', () => {
     })
     for (let index = 0; index < 4; index++) library = saveNote(library, field(`Q${index}`))
     const before = library.cards.map((card) => [card.id, card.noteId])
+    const prevReviews = library.reviews
+    const prevPractices = library.practices
+    const prevAttempts = library.attempts
+    const prevMedia = library.media
     library = saveNote(library, field('Q0 edited'), library.notes[0]!.id)
     expect(library.cards.map((card) => [card.id, card.noteId])).toEqual(before)
+    expect(library.reviews).toBe(prevReviews)
+    expect(library.practices).toBe(prevPractices)
+    expect(library.attempts).toBe(prevAttempts)
+    expect(library.media).toBe(prevMedia)
+    expect(pruneMedia(library)).toBe(library)
+  })
+  it('parses escaped LaTeX braces and consecutive backslashes inside cloze deletions', () => {
+    expect(clozes('Set {{c1::\\{a\\}}} here')).toEqual([
+      { raw: '{{c1::\\{a\\}}}', number: 1, answer: '\\{a\\}', hint: '' },
+    ])
+    expect(clozes('{{c1::\\{a\\}::set}}')).toEqual([
+      { raw: '{{c1::\\{a\\}::set}}', number: 1, answer: '\\{a\\}', hint: 'set' },
+    ])
+    expect(clozes('{{c1::C:\\}}')[0]!.answer).toBe('C:\\')
+    expect(clozes('{{c1::C:\\\\}}')[0]!.answer).toBe('C:\\\\')
+    expect(clozes('{{c1::\\text{a\\\\}}}')[0]!.answer).toBe('\\text{a\\\\}')
+    expect(clozes('{{c1::\\text{a\\}}}}')[0]!.answer).toBe('\\text{a\\}}')
   })
   it('migrates old content without changing card identity or schedule', () => {
     const legacy = legacyFixture()
@@ -161,7 +183,11 @@ describe('bulk import and edit', () => {
     const result = importNotes(library, imports, true, now)
     expect(result.notes).toHaveLength(3)
     expect(result.cards).toHaveLength(4)
-    expect(importNotes(result, imports, true, now)).toEqual(result)
+    expect(result.reviews).toBe(library.reviews)
+    expect(result.practices).toBe(library.practices)
+    expect(result.attempts).toBe(library.attempts)
+    expect(result.media).toBe(library.media)
+    expect(importNotes(result, imports, true, now)).toBe(result)
   })
   it('moves and tags all siblings while keeping progress untouched', () => {
     const library = fixture({ type: 'reversed' })
