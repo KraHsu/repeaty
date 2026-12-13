@@ -206,7 +206,9 @@ watch(
       document.value = markRaw(opened.document)
       currentPage.value = first + 1
       await nextTick()
+      if (lifetime.signal.aborted || scope.value !== lifetime) return
       if (viewport.value) {
+        observer?.disconnect()
         observer = new ResizeObserver((entries) => {
           width.value = Math.max(160, (entries[0]?.contentRect.width ?? 600) - 32)
         })

@@ -6,6 +6,9 @@ export const readSetting = vi.fn(() => null),
 export const registerPage = vi.fn(),
   registerSettings = vi.fn()
 export const tasks = { run: vi.fn() }
+export const resources = {
+  read: vi.fn((_path: string): Blob | undefined => new Blob(['// bundled cleanup worker'])),
+}
 export const materials = { snapshot: vi.fn(), get: vi.fn(), editContent: vi.fn() }
 export const AppPage = defineComponent({
   setup:

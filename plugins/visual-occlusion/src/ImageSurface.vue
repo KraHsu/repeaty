@@ -107,12 +107,19 @@ function loaded(event: Event) {
   emit('ready', info.value)
 }
 function point(event: PointerEvent) {
-  const box = surface.value!.getBoundingClientRect()
-  return imagePoint(
-    (event.clientX - box.left) / box.width,
-    (event.clientY - box.top) / box.height,
-    props.rotation,
+  const box = surface.value?.getBoundingClientRect()
+  if (
+    !box ||
+    !Number.isFinite(box.width) ||
+    !Number.isFinite(box.height) ||
+    box.width <= 0 ||
+    box.height <= 0
   )
+    return undefined
+  const x = (event.clientX - box.left) / box.width
+  const y = (event.clientY - box.top) / box.height
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined
+  return imagePoint(x, y, props.rotation)
 }
 function start(event: PointerEvent, region?: Region, resize = false) {
   if (!props.editable || event.button !== 0 || !surface.value) return
@@ -120,9 +127,11 @@ function start(event: PointerEvent, region?: Region, resize = false) {
   event.stopPropagation()
   if (region) emit('select', region.id)
   const displayed = region && resize ? displayRect(region, props.rotation) : undefined
+  const startPoint = displayed ? imagePoint(displayed.x, displayed.y, props.rotation) : point(event)
+  if (!startPoint) return
   drag = {
     pointer: event.pointerId,
-    start: displayed ? imagePoint(displayed.x, displayed.y, props.rotation) : point(event),
+    start: startPoint,
     rect: region ? { ...region } : undefined,
     mode: region ? (resize ? 'resize' : 'move') : 'draw',
   }
@@ -131,6 +140,7 @@ function start(event: PointerEvent, region?: Region, resize = false) {
 function moving(event: PointerEvent) {
   if (!drag || drag.pointer !== event.pointerId) return
   const next = point(event)
+  if (!next) return
   if (drag.mode === 'draw') draft.value = rectFromPoints(drag.start, next)
   else if (drag.rect) {
     const rect =
@@ -143,8 +153,10 @@ function moving(event: PointerEvent) {
 function finish(event: PointerEvent) {
   if (!drag || drag.pointer !== event.pointerId) return
   if (drag.mode === 'draw') {
-    const rect = rectFromPoints(drag.start, point(event))
+    const end = point(event)
+    const rect = end ? rectFromPoints(drag.start, end) : undefined
     if (
+      rect &&
       validRect(rect) &&
       rect.width * (info.value?.width ?? 0) >= 3 &&
       rect.height * (info.value?.height ?? 0) >= 3

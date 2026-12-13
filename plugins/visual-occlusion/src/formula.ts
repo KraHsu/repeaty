@@ -12,7 +12,10 @@ export function formulas(text: string): Formula[] {
   let index = 0
   while (index < text.length && result.length < 200) {
     const start = index
-    if (text[index] === '`' || (text[index] === '~' && (index === 0 || text[index - 1] === '\n'))) {
+    if (
+      text[index] === '`' ||
+      (text.startsWith('~~~', index) && (index === 0 || text[index - 1] === '\n'))
+    ) {
       const char = text[index]!,
         run = text.slice(index).match(new RegExp(`^${char}+`))![0]
       const end = text.indexOf(run, index + run.length)

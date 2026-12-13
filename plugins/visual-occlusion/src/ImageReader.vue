@@ -74,7 +74,7 @@ async function download(region: boolean) {
       ? `${props.material.title.replace(/\.[^.]+$/, '')}-选区.png`
       : props.material.title
     a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   } catch (cause) {
     if (current === generation) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
