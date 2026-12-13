@@ -1,4 +1,4 @@
-import { selectUiValue } from './ui-flow'
+import { openNoteEditorMore, selectUiValue } from './ui-flow'
 import { setResponsiveViewport } from './viewport-flow'
 import { clickMainNav, setInterfaceLanguage } from './settings-flow'
 import { expect, type Page, type TestInfo } from '@playwright/test'
@@ -9,7 +9,7 @@ import { storedLibrary } from './stored-library'
 import { createSourceDeck, previewSource, saveSource, sourceQuote, sourceText } from './source-flow'
 import { importReading, readingText } from './reading-flow'
 import { startRound } from './reading-round-flow'
-import { showSourceText } from './source-controls'
+import { clickSourceReaderAction, showSourceText, sourcePriorityControl } from './source-controls'
 
 export async function localLibrary(page: Page) {
   const rows = await storedLibrary(page)
@@ -86,9 +86,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   await expect(page.getByRole('heading', { name: '独立摘录🙂', exact: true })).toBeVisible()
   await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveValue(sourceQuote)
-  await expect(
-    page.locator('.source-excerpt-action').getByRole('button', { name: '保存为摘录', exact: true }),
-  ).toBeDisabled()
+  await expect(page.locator('.source-excerpt-action')).toHaveCount(0)
   const first = await read()
   const root = first.sources.find((source) => !source.kind)!,
     child = first.sources.find((source) => source.kind === 'excerpt')!
@@ -116,15 +114,15 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   await clickMainNav(page, '学习材料')
   await page.locator('.source-list-title').filter({ hasText: child.title }).click()
   await page.setViewportSize({ width: 1280, height: 900 })
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
+  await selectUiValue(await sourcePriorityControl(page), '1')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
   expect((await read()).sources.find((source) => source.id === root.id)!.priority).toBeUndefined()
   await page.reload()
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: child.title }).click()
   await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveValue(sourceQuote)
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
 
   await page.getByRole('button', { name: '学习概览', exact: true }).click()
   await createSourceDeck(page)
@@ -161,6 +159,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
     .locator('.source-excerpt-action')
     .getByRole('button', { name: '用摘录制卡', exact: true })
     .click()
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page.getByLabel('笔记类型', { exact: true }), 'cloze')
   await page
     .getByLabel('正面 · 问题', { exact: true })
@@ -189,7 +188,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
 
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
   const backup = await parseArchive(new Blob([bytes]))
   expect(backup.library.sources.find((source) => source.id === child.id)!.origin).toEqual(
@@ -197,15 +196,13 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   )
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: root.title }).click()
-  await page.getByRole('button', { name: '删除材料', exact: true }).click()
+  await clickSourceReaderAction(page, '删除材料')
   await expect(page.getByRole('dialog')).toContainText('由此保存的摘录仍保留')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveValue(sourceQuote)
   await expect(page.getByText('原文已删除，摘录内容仍保留。', { exact: true })).toBeVisible()
-  await expect(
-    page.locator('.source-excerpt-action').getByRole('button', { name: '保存为摘录', exact: true }),
-  ).toBeDisabled()
+  await expect(page.locator('.source-excerpt-action')).toHaveCount(0)
   const detached = await read()
   expect(detached.sources).toHaveLength(1)
   expect(detached.sources[0]!.kind).toBe('excerpt')
@@ -213,7 +210,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   expect(detached.notes).toEqual(cards.notes)
   expect(detached.cards).toEqual(cards.cards)
   expect(detached.reviews).toEqual(cards.reviews)
-  await page.getByRole('button', { name: '删除材料', exact: true }).click()
+  await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.getByRole('heading', { name: '还没有学习材料' })).toBeVisible()
   const removed = await read()
@@ -260,7 +257,7 @@ export async function excerptDuringRound(page: Page, read: () => Promise<Library
   )
   await page.getByRole('button', { name: '下一篇', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Next round excerpt', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '稍后阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '稍后阅读')
   await page
     .getByRole('dialog')
     .getByRole('button', { name: /^1 周后/ })

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { isMobileShell } from './fixtures/settings-flow'
+import { clickBatchMoreAction, clickCardRowMenuAction } from './fixtures/ui-flow'
 
 test('card previews use stacked sections and consistent icon actions while toolbar labels stay intact', async ({
   page,
@@ -114,13 +115,13 @@ test('card previews use stacked sections and consistent icon actions while toolb
       await expect(page.locator('.card-inspector')).toBeVisible()
       await expect(page.locator('.card-inspector')).toContainText(title)
     }
-    expect(layout.actions).toHaveLength(3)
+    expect(layout.actions).toHaveLength(1)
     for (const action of layout.actions) {
       expect(action.width).toBe(32 * scale)
       expect(action.height).toBe(32 * scale)
       expect(action.y).toBe(layout.actions[0]!.y)
       expect(action.text).toBe('')
-      expect(action.label).toBeTruthy()
+      expect(action.label).toBe('更多操作')
       expect(action.title).toBe(action.label)
       expect(action.dx).toBeLessThanOrEqual(1)
       expect(action.dy).toBeLessThanOrEqual(1)
@@ -159,15 +160,15 @@ test('card previews use stacked sections and consistent icon actions while toolb
     document.documentElement.style.fontSize = ''
   })
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await row.getByRole('button', { name: '暂停', exact: true }).click()
-  await expect(row.getByRole('button', { name: '恢复', exact: true })).toBeVisible()
-  await row.getByRole('button', { name: '恢复', exact: true }).click()
-  await expect(row.getByRole('button', { name: '暂停', exact: true })).toBeVisible()
-  await row.getByRole('button', { name: title, exact: true }).click()
+  await clickCardRowMenuAction(row, '暂停')
+  await expect(row).toContainText('已暂停')
+  await clickCardRowMenuAction(row, '恢复')
+  await expect(row).toContainText('新卡片')
+  await clickCardRowMenuAction(row, '编辑')
   const editor = page.getByRole('dialog', { name: '编辑卡片', exact: true })
   await expect(editor.getByLabel('正面 · 问题', { exact: true })).toHaveValue(title)
   await editor.getByRole('button', { name: '取消', exact: true }).click()
-  await row.getByRole('button', { name: `删除卡片 ${title}`, exact: true }).click()
+  await clickCardRowMenuAction(row, '删除')
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   await expect(row).toBeVisible()
 })
@@ -213,10 +214,7 @@ test('resets reviewed cards to new from card management and review menu, with un
   // Batch reset both reviewed cards
   await firstRow.getByRole('checkbox').click()
   await rows.nth(1).getByRole('checkbox').click()
-  await page
-    .locator('.batch-panel')
-    .getByRole('button', { name: '恢复为新卡', exact: true })
-    .click()
+  await clickBatchMoreAction(page, '恢复为新卡')
   const batchDialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
   await expect(batchDialog).toContainText('2 张卡片')
   await batchDialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()

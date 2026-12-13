@@ -32,8 +32,8 @@ export async function pageHeaderFlow(
 ) {
   await page.setViewportSize({ width: 1440, height: 1000 })
   // Use the public restore flow so history is available in both editions without store injection.
-  await navigate(page, '备份与恢复', '数据与备份')
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await navigate(page, '备份与恢复')
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'page-header-history.json',
     mimeType: 'application/json',
@@ -82,13 +82,7 @@ export async function pageHeaderFlow(
       await navigate(
         page,
         name,
-        name === '学习库'
-          ? edition === 'web'
-            ? '在浏览器中打开工作目录'
-            : '工作目录'
-          : name === '备份与恢复'
-            ? '数据与备份'
-            : name,
+        name === '学习库' ? (edition === 'web' ? '在浏览器中打开工作目录' : '工作目录') : name,
       )
       const header = page.locator('.app-page-header')
       await expect(header.locator('.app-page-header__description')).toBeVisible()

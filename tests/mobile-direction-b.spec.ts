@@ -107,7 +107,7 @@ for (const scheme of ['dark', 'light'] as const) {
     await firstCardRow.locator('.mobile-card-row__trigger').click()
     const inspector = page.getByRole('dialog', { name: '卡片检查器', exact: true })
     await expect(inspector).toBeVisible()
-    await expect(inspector.locator('.mobile-grouped-facts')).toBeVisible()
+    await expect(inspector.locator('.mobile-grouped-facts').first()).toBeVisible()
     await expect(inspector.getByRole('button', { name: '编辑', exact: true })).toBeVisible()
     await expect(inspector.getByRole('button', { name: '暂停', exact: true })).toBeVisible()
     await expect(inspector.getByRole('button', { name: '删除', exact: true })).toBeVisible()

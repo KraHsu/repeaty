@@ -265,14 +265,14 @@ export async function dashboardAndBackupAlignmentFlow(
         page.width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
       return [
         ...element.querySelectorAll<HTMLElement>(
-          '.storage-banner, .backup-grid, .about-core, .snapshot-section',
+          '.backup-page-stack .storage-banner, .backup-page-stack .ui-setting-group',
         ),
       ].map((child) => {
         const box = child.getBoundingClientRect()
         return Math.max(Math.abs(box.left - left), Math.abs(box.width - width))
       })
     })
-    expect(differences.length).toBeGreaterThanOrEqual(4)
+    expect(differences.length).toBeGreaterThanOrEqual(3)
     for (const difference of differences) expect(difference).toBeLessThanOrEqual(1)
     await noPageOverflow(page)
     await page.screenshot({

@@ -11,12 +11,16 @@ import { importReading, moveReading, readingText, saveReading } from './reading-
 import { queueView } from './reading-queue-flow'
 import { startRound } from './reading-round-flow'
 import { saveIndependentExcerpt, selectForExcerpt } from './source-excerpt-flow'
-import { clickSourceReaderAction, exitMobileSourceReader } from './source-controls'
+import {
+  clickSourceReaderAction,
+  exitMobileSourceReader,
+  sourcePriorityControl,
+} from './source-controls'
 
 export async function openReadSchedule(page: Page, days: number) {
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
-  await clickSourceReaderAction(page, '读过，安排下次')
-  const dialog = page.getByRole('dialog', { name: '读过，安排下次', exact: true })
+  await clickSourceReaderAction(page, '读完 · 安排下次')
+  const dialog = page.getByRole('dialog', { name: '读完 · 安排下次', exact: true })
   await expect(dialog.locator('[aria-current="step"]')).toHaveText(`${days}天`)
   return dialog
 }
@@ -119,8 +123,8 @@ export async function readingIntervalFlow(
     .getByRole('button', { name: /^Read later/ })
     .click()
   await selectSource(page, root.title)
-  await clickSourceReaderAction(page, 'Read and schedule next')
-  const english = page.getByRole('dialog', { name: 'Read and schedule next', exact: true })
+  await clickSourceReaderAction(page, 'Done · Schedule next')
+  const english = page.getByRole('dialog', { name: 'Done · Schedule next', exact: true })
   await expect(english.locator('[aria-current="step"]')).toHaveText('3 days')
   await expect(english.locator('.source-interval-date')).toContainText(
     await page.evaluate((date) => new Date(`${date}T12:00:00`).toLocaleDateString('en'), threeDays),
@@ -146,27 +150,27 @@ export async function readingIntervalFlow(
   await manual.getByRole('button', { name: '保存阅读安排', exact: true }).click()
   await expect(manual).toHaveCount(0)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
+  await selectUiValue(await sourcePriorityControl(page), '1')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
   const custom = (await read()).sources.find((source) => source.id === root.id)!
   expect(custom.readingIntervalDays).toBe(3)
   expect(custom.queue!.availableOn).toBe('2099-06-12')
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await queueView(page, '已归档')
-  await expect(page.getByRole('button', { name: '读过，安排下次', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '读完 · 安排下次', exact: true })).toHaveCount(0)
   expect((await read()).sources.find((source) => source.id === root.id)!.readingIntervalDays).toBe(
     3,
   )
   await page.getByRole('button', { name: '加入待阅读', exact: true }).click()
   await queueView(page, '待阅读')
   const restored = (await read()).sources.find((source) => source.id === root.id)!
-  await page.getByRole('button', { name: '重置间隔', exact: true }).click()
+  await clickSourceReaderAction(page, '重置间隔')
   let reset = page.getByRole('dialog', { name: '重置间隔', exact: true })
   await reset.getByRole('button', { name: '取消', exact: true }).click()
   expect((await read()).sources.find((source) => source.id === root.id)!.readingIntervalDays).toBe(
     3,
   )
-  await page.getByRole('button', { name: '重置间隔', exact: true }).click()
+  await clickSourceReaderAction(page, '重置间隔')
   reset = page.getByRole('dialog', { name: '重置间隔', exact: true })
   await reset.getByRole('button', { name: '重置间隔', exact: true }).click()
   await expect(reset).toHaveCount(0)
@@ -180,7 +184,7 @@ export async function readingIntervalFlow(
 
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
   const backup = await parseArchive(new Blob([bytes]))
   expect(backup.library.version).toBe(19)
@@ -188,7 +192,7 @@ export async function readingIntervalFlow(
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await queueView(page, '稍后阅读')
   await selectSource(page, root.title)
-  await page.getByRole('button', { name: '重置间隔', exact: true }).click()
+  await clickSourceReaderAction(page, '重置间隔')
   await page.getByRole('dialog').getByRole('button', { name: '重置间隔', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()

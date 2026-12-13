@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, storedLibrary } from './fixture'
 import { richLibrary } from '../fixtures/rich-library'
 import { openSettings, setInterfaceLanguage } from '../fixtures/settings-flow'
+import { clickSourceReaderAction } from '../fixtures/source-controls'
 import {
   createSourceDeck,
   previewSource,
@@ -30,13 +31,16 @@ async function prepareSource(page: Page) {
   await previewSource(page)
   await saveSource(page)
   await selectSourceExcerpt(page)
-  // Settle the independently saved reading position before asserting that drafts
+  // Settle any pending automatic reading-position save before asserting that drafts
   // leave every formal record unchanged.
-  await page.getByRole('button', { name: '保存阅读位置', exact: true }).click()
-  await expect(page.locator('.reading-progress')).toHaveAttribute('data-reading-status', 'saved')
+  await expect(page.locator('.reading-progress')).not.toHaveAttribute(
+    'data-reading-status',
+    'pending',
+    { timeout: 15_000 },
+  )
   await page
     .locator('.source-excerpt-action')
-    .getByRole('button', { name: '通过 MCP 制卡', exact: true })
+    .getByRole('button', { name: '发送给 AI 助手制卡', exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: '通过 MCP 制卡', exact: true })
   await expect(dialog.getByRole('button', { name: '分享这段摘录' })).toBeDisabled()
@@ -164,7 +168,7 @@ test('shared excerpts become editable drafts, save all three types with provenan
   await selectSourceExcerpt(page)
   await page
     .locator('.source-excerpt-action')
-    .getByRole('button', { name: '通过 MCP 制卡', exact: true })
+    .getByRole('button', { name: '发送给 AI 助手制卡', exact: true })
     .click()
   const nextSelection = await share(page)
   await query(page, 'repeaty_propose_cards', {
@@ -245,7 +249,7 @@ test('failed storage refuses a batch, lost replies retain durable drafts, and de
   expect(await query(page, 'repeaty_propose_cards', input)).toEqual(receipt)
   expectLearningPreserved(await storedLibrary(page), before)
   await queue.getByRole('button', { name: '关闭弹窗' }).click()
-  await page.getByRole('button', { name: '删除材料', exact: true }).click()
+  await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await query(page, 'repeaty_selected_excerpt')).toMatchObject({

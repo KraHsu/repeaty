@@ -171,7 +171,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
 
   await clickMainNav(page, '备份与恢复')
   const downloading = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
   const backup = await parseArchive(new Blob([bytes]))
   const exportedSources = (await read()).sources

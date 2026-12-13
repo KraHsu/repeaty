@@ -33,7 +33,7 @@ export async function seedMixedCards(page: Page) {
       now,
     )
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'mixed.json',
     mimeType: 'application/json',
@@ -46,8 +46,8 @@ export async function seedMixedCards(page: Page) {
 }
 export async function adaptiveDialog(page: Page) {
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
-  await page.getByRole('button', { name: '读过，安排下次', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '读过，安排下次', exact: true })
+  await page.getByRole('button', { name: '读完 · 安排下次', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '读完 · 安排下次', exact: true })
   await selectUiValue(dialog.getByLabel('间隔方式', { exact: true }), 'adaptive')
   return dialog
 }
@@ -88,7 +88,7 @@ export async function adaptiveFlow(page: Page, read: () => Promise<Library>, inf
   expect((await read()).sources[0]!.adaptiveReading).toEqual(source.adaptiveReading)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const file = await download
   const bytes = await readFile((await file.path())!)
   const restored = await parseArchive(new Blob([new Uint8Array(bytes)]))
@@ -96,7 +96,7 @@ export async function adaptiveFlow(page: Page, read: () => Promise<Library>, inf
   await setInterfaceLanguage(page, 'en')
   await page.getByRole('button', { name: 'Sources', exact: true }).click()
   await page.getByRole('button', { name: /^Read later 1$/ }).click()
-  await page.getByRole('button', { name: 'Read and schedule next', exact: true }).click()
+  await page.getByRole('button', { name: 'Done · Schedule next', exact: true }).click()
   await selectUiValue(page.getByLabel('Interval method', { exact: true }), 'adaptive')
   await setResponsiveViewport(page, 390, 844)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -157,7 +157,7 @@ export async function mixedFlow(page: Page, read: () => Promise<Library>, info: 
     1,
   )
   await page.screenshot({ path: info.outputPath('mixed-study-complete.png'), fullPage: true })
-  await mixed.getByRole('button', { name: '返回学习概览', exact: true }).click()
+  await mixed.getByRole('button', { name: '回到学习概览', exact: true }).click()
   await page.reload()
   const restarted = await read()
   expect(restarted.reviews).toEqual(after.reviews)

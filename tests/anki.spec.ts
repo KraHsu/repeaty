@@ -68,7 +68,7 @@ test('modern Anki import previews, cancels, imports media, reviews offline and d
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const archive = await parseArchive(
     new Blob([await readFile((await (await downloadPromise).path())!)]),
   )

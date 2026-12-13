@@ -111,6 +111,39 @@ for (const width of [1440, 500]) {
     await expect(page.locator('.review-history-dots .history-dot')).toHaveCount(1)
     await stable()
     await page.screenshot({ path: info.outputPath(`review-short-${width}.png`) })
+    if (width === 1440) {
+      // P0-A4: short card at 800x900 keeps the unified dock bar cleanly below the card,
+      // inside the viewport, with undo/edit flanking actions aligned and zero overflow.
+      await page.setViewportSize({ width: 800, height: 900 })
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(800)
+      const layout800 = await page.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const box = (selector: string) => {
+          const rect = document.querySelector(selector)!.getBoundingClientRect()
+          return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        }
+        return {
+          cardBox: box('.flashcard'),
+          answerBox: box('.card-answer'),
+          dockBox: box('.b-dock-bar'),
+          undoBox: box('.b-dock-undo'),
+          editBox: box('.b-dock-edit'),
+          noOverflow: document.documentElement.scrollWidth <= innerWidth,
+        }
+      })
+      expect(layout800.dockBox.y).toBeGreaterThanOrEqual(
+        layout800.cardBox.y + layout800.cardBox.height - 1,
+      )
+      expect(layout800.dockBox.y).toBeGreaterThanOrEqual(
+        layout800.answerBox.y + layout800.answerBox.height - 1,
+      )
+      expect(layout800.dockBox.y + layout800.dockBox.height).toBeLessThanOrEqual(900)
+      expect(Math.abs(layout800.undoBox.y - layout800.editBox.y)).toBeLessThanOrEqual(1)
+      expect(layout800.noOverflow).toBe(true)
+      await page.screenshot({ path: info.outputPath('review-short-800x900.png') })
+      await page.setViewportSize({ width, height: 1400 })
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+    }
     await page.locator('.review-menu').click()
     await page.getByRole('menuitem', { name: /今天暂缓/ }).click()
     await expect(page.locator('.flashcard')).toContainText('长题面')

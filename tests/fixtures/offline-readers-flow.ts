@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { fixture } from '../../src/core/test-fixtures'
+import { clickSourceReaderAction } from './source-controls'
 import { archive, epubFiles } from '../../plugins/document-reader/test/fixtures'
 import {
   confirmPluginAction,
@@ -25,7 +26,7 @@ async function prepare(page: Page, plugin: string) {
   library.notes = []
   library.cards = []
   await nav(page, '备份与恢复').click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'empty.json',
     mimeType: 'application/json',
@@ -243,7 +244,7 @@ export async function documentReaderFlow(page: Page) {
     )
     .toBe(true)
   await expect(viewport).toHaveAttribute('data-preserved-reader', 'yes')
-  await page.getByRole('button', { name: '从头阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '从头阅读')
   await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBe(0)
   await expect(viewport).toHaveAttribute('data-preserved-reader', 'yes')
   await page

@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { browserWorkspaceFixture, directoryDigest } from './fixtures/browser-workspace'
 import { storedLibrary } from './fixtures/stored-library'
 import { parseArchive } from '../src/core/archive'
-import { showSourceText } from './fixtures/source-controls'
+import { clickSourceReaderAction, showSourceText } from './fixtures/source-controls'
+import { clickCardRowMenuAction } from './fixtures/ui-flow'
 
 test.use({ serviceWorkers: 'block' })
 async function folderFallback(page: Page) {
@@ -69,17 +70,20 @@ test('a real directory supports trial review, editing, source versions and a com
     await page.keyboard.press('Control+z')
     await expect(page.locator('.card-question')).toHaveText('目录里的问题')
     await page.getByRole('button', { name: /^全部卡片/ }).click()
-    await page.getByRole('button', { name: '编辑卡片 目录里的问题', exact: true }).click()
+    await clickCardRowMenuAction(
+      page.locator('.card-table tbody tr').filter({ hasText: '目录里的问题' }).first(),
+      '编辑',
+    )
     await page.getByLabel('正面 · 问题', { exact: true }).fill('只修改网页副本')
     await page.getByRole('button', { name: '保存卡片', exact: true }).click()
     await expect(
-      page.getByRole('button', { name: '编辑卡片 只修改网页副本', exact: true }),
+      page.locator('.card-table tbody tr').filter({ hasText: '只修改网页副本' }),
     ).toBeVisible()
     await page.getByRole('button', { name: '学习材料', exact: true }).click()
     await page.locator('.source-list-title').filter({ hasText: '目录里的长材料' }).click()
     await showSourceText(page)
     await expect(page.getByRole('textbox', { name: '材料正文', exact: true })).toHaveValue(env.text)
-    await page.getByRole('button', { name: '历史版本', exact: true }).click()
+    await clickSourceReaderAction(page, '历史版本')
     await page
       .getByRole('dialog', { name: '历史版本', exact: true })
       .getByRole('button', { name: /版本 1/ })
@@ -93,7 +97,7 @@ test('a real directory supports trial review, editing, source versions and a com
     await expect(page.locator('.attempt-body')).toContainText('attempt')
     await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
     const downloaded = page.waitForEvent('download')
-    await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+    await page.getByRole('button', { name: '导出数据包', exact: true }).click()
     const download = await downloaded
     const restored = await parseArchive(await openAsBlob((await download.path())!))
     expect(restored.library.notes.find((note) => note.id === env.note.id)!.front).toBe(

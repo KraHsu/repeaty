@@ -52,7 +52,7 @@ async function prepare(page: Page, info: TestInfo) {
   library.notes = []
   library.cards = []
   await nav(page, '备份与恢复').click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'material-plugin-empty.json',
     mimeType: 'application/json',
@@ -87,6 +87,7 @@ async function openChapter(page: Page) {
 }
 
 async function selectLastQuote(page: Page) {
+  await page.getByTestId('structured-study-text').scrollIntoViewIfNeeded()
   await page.getByTestId('structured-study-text').evaluate(
     (element, { start, length }) => {
       const text = element.firstChild!

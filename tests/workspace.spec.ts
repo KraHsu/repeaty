@@ -1,4 +1,11 @@
-import { selectUiValue } from './fixtures/ui-flow'
+import {
+  clickBatchMoreAction,
+  clickCardRowMenuAction,
+  clickExportLegacyJson,
+  openDeckRules,
+  openNoteEditorMore,
+  selectUiValue,
+} from './fixtures/ui-flow'
 import { setInterfaceLanguage } from './fixtures/settings-flow'
 import { expect, test } from './fixtures/empty-workspace'
 import type { Page } from '@playwright/test'
@@ -38,18 +45,25 @@ test('create, persist, review, edit and delete a card', async ({ page }) => {
   ).toBeVisible()
   await page.getByRole('button', { name: /简单/ }).click()
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
-  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByRole('button', { name: '回到学习概览' }).click()
   await page.getByRole('button', { name: '全部卡片' }).click()
-  await page.getByRole('button', { name: '编辑卡片 What is active recall?', exact: true }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
+    '编辑',
+  )
   await page.getByLabel('正面 · 问题').fill('Explain active recall')
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
   await expect(page.locator('tbody').getByText('复习中', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '删除卡片 Explain active recall', exact: true }).click()
+  const explainRow = page
+    .locator('.card-table tbody tr')
+    .filter({ hasText: 'Explain active recall' })
+    .first()
+  await clickCardRowMenuAction(explainRow, '删除')
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await expect(
     page.getByRole('button', { name: 'Explain active recall', exact: true }),
   ).toBeVisible()
-  await page.getByRole('button', { name: '删除卡片 Explain active recall', exact: true }).click()
+  await clickCardRowMenuAction(explainRow, '删除')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.getByRole('heading', { name: '暂无卡片' })).toBeVisible()
   expect(errors).toEqual([])
@@ -73,7 +87,7 @@ test('backup export and confirmed restore retain cards, and malformed imports do
   await createCard(page)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
+  await clickExportLegacyJson(page)
   const download = await downloadPromise
   const backup = await readFile((await download.path())!, 'utf8')
   expect(JSON.parse(backup).library.cards).toHaveLength(1)
@@ -137,7 +151,11 @@ test('reverse cards share note content, preserve independent progress and suppor
   page,
 }) => {
   await createCard(page)
-  await page.getByRole('button', { name: '编辑卡片 What is active recall?', exact: true }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
+    '编辑',
+  )
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page.getByLabel('笔记类型'), 'reversed')
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
   await expect(page.locator('tbody tr')).toHaveCount(2)
@@ -166,14 +184,18 @@ test('reverse cards share note content, preserve independent progress and suppor
   await expect(page.locator('tbody').getByText('已暂停', { exact: true })).toBeVisible()
   await expect(page.locator('tbody').getByText('今日暂缓', { exact: true })).toBeVisible()
   await page.getByRole('checkbox', { name: '选择本页卡片' }).check()
-  await page.getByRole('button', { name: '恢复所选', exact: true }).click()
-  await page.getByRole('button', { name: '取消暂缓', exact: true }).click()
+  await clickBatchMoreAction(page, '恢复所选')
+  await clickBatchMoreAction(page, '取消暂缓')
   await expect(page.locator('tbody').getByText('新卡片', { exact: true })).toHaveCount(2)
 })
 
 test('cloze generation and daily new-card quotas work together', async ({ page }) => {
   await createCard(page)
-  await page.getByRole('button', { name: '编辑卡片 What is active recall?', exact: true }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
+    '编辑',
+  )
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page.getByLabel('笔记类型'), 'cloze')
   await page
     .getByLabel('正面 · 问题')
@@ -185,6 +207,7 @@ test('cloze generation and daily new-card quotas work together', async ({ page }
   await expect(page.locator('tbody .tag').filter({ hasText: '挖空 1' })).toBeVisible()
   await expect(page.locator('tbody .tag').filter({ hasText: '挖空 2' })).toBeVisible()
   await page.getByRole('button', { name: '编辑当前卡组' }).click()
+  await openDeckRules(page.getByRole('dialog'))
   await page.getByLabel('每日新卡上限').fill('1')
   await page.getByLabel('评分后自动暂缓同笔记的其他卡片至明天').uncheck()
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
@@ -214,7 +237,7 @@ test('CSV preview, duplicate handling and batch tag editing', async ({ page }) =
   await page.getByRole('button', { name: '确认导入', exact: true }).click()
   await expect(page.locator('tbody tr')).toHaveCount(4)
   await page.getByRole('checkbox', { name: '选择本页卡片' }).check()
-  await page.getByText('批量修改笔记的卡组与标签', { exact: true }).click()
+  await page.getByRole('button', { name: '移动 / 标签…', exact: true }).click()
   await page.getByLabel('添加标签', { exact: true }).fill('batch')
   await page.getByRole('button', { name: '应用笔记修改', exact: true }).click()
   await expect(page.locator('tbody').getByText('batch', { exact: true })).toHaveCount(4)
@@ -224,7 +247,10 @@ test('CSV preview, duplicate handling and batch tag editing', async ({ page }) =
 
 test('image/audio survive backup, deletion and automatic snapshot recovery', async ({ page }) => {
   await createCard(page)
-  await page.getByRole('button', { name: '编辑卡片 What is active recall?', exact: true }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
+    '编辑',
+  )
   await page.getByLabel('正面图片 / 音频').setInputFiles('public/icon-192.png')
   // Minimal PCM WAV, sufficient for the browser to load local audio metadata.
   const wav = Buffer.alloc(46)
@@ -246,12 +272,15 @@ test('image/audio survive backup, deletion and automatic snapshot recovery', asy
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
+  await clickExportLegacyJson(page)
   const backup = JSON.parse(await readFile((await (await downloadPromise).path())!, 'utf8'))
   expect(backup.library.media).toHaveLength(2)
   expect(backup.assets).toHaveLength(2)
   await page.getByRole('button', { name: '全部卡片' }).click()
-  await page.getByRole('button', { name: '删除卡片 What is active recall?', exact: true }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
+    '删除',
+  )
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   await page
@@ -345,6 +374,7 @@ test('continuous authoring, selected cloze, Markdown, formulas and image paste p
   await expect(front).toHaveValue('Capital: {{c1::Paris}}')
   await page.getByRole('button', { name: '保存并继续', exact: true }).click()
   await expect(front).toHaveValue('')
+  await openNoteEditorMore(page.getByRole('dialog'))
   await expect(page.getByLabel('笔记类型')).toHaveAttribute('value', 'cloze')
   await selectUiValue(page.getByLabel('笔记类型'), 'basic')
   await front.fill('**Formula** $x^2$')
@@ -435,10 +465,15 @@ test('saved filters persist and practice mode never changes durable progress', a
 
 test('automatic sibling burying and deck settings survive reload and undo', async ({ page }) => {
   await createCard(page)
-  await page.getByRole('button', { name: '编辑卡片 What is active recall?', exact: true }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
+    '编辑',
+  )
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page.getByLabel('笔记类型'), 'reversed')
   await page.getByRole('button', { name: '保存卡片', exact: true }).click()
   await page.getByRole('button', { name: '编辑当前卡组' }).click()
+  await openDeckRules(page.getByRole('dialog'))
   await page.getByLabel('目标记忆保留率（%）', { exact: true }).fill('95')
   await page.getByLabel('顽固卡遗忘阈值').fill('3')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()

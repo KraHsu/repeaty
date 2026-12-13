@@ -13,9 +13,10 @@ import {
   readingMarkdown,
   saveReading,
 } from './reading-flow'
+import { clickSourceReaderAction, sourcePriorityControl } from './source-controls'
 
 export async function startRound(page: Page, title: string) {
-  await page.getByRole('button', { name: '开始一轮阅读', exact: true }).click()
+  await page.getByRole('button', { name: '开始今日阅读', exact: true }).click()
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
   await expect(page.locator('.source-text, .source-markdown-preview')).toHaveAttribute(
     'aria-busy',
@@ -43,11 +44,11 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
   await importReading(page, 'Round B', 'plain', readingText)
   await importReading(page, 'Round C', 'plain', readingText)
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '9')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '9')
+  await selectUiValue(await sourcePriorityControl(page), '9')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '9')
   await page.locator('.source-list-title').filter({ hasText: 'Round A' }).click()
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
+  await selectUiValue(await sourcePriorityControl(page), '1')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
   await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
   await moveReading(page, 0.2)
   await saveReading(page)
@@ -56,8 +57,8 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await startRound(page, 'Round A')
   await expect(page.getByRole('region', { name: '本轮阅读' })).toContainText('第 1 篇，共 3 篇')
   // Reordering the live list must not change this round or skip its next source.
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '9')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '9')
+  await selectUiValue(await sourcePriorityControl(page), '9')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '9')
   await moveReading(page, 0.6)
   await page.getByRole('button', { name: '下一篇', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Round B', exact: true })).toBeVisible()
@@ -70,7 +71,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   expect(savedA.queue).toBeUndefined()
 
   await moveReading(page, 0.45)
-  await page.getByRole('button', { name: '稍后阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '稍后阅读')
   const dialog = page.getByRole('dialog', { name: '稍后阅读', exact: true })
   await dialog.getByRole('button', { name: /^3 天后/ }).click()
   const date = await dialog.getByLabel('下次阅读日期').inputValue()
@@ -81,7 +82,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   const savedB = (await read()).sources.find((source) => source.title === 'Round B')!
   expect(savedB.queue).toEqual({ state: 'active', availableOn: date })
   expect(savedB.reading!.offset).toBeGreaterThan(500)
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.getByRole('heading', { name: '本轮结束', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: '再读一轮', exact: true }).click()
@@ -105,7 +106,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await page.getByRole('button', { name: '结束本轮', exact: true }).click()
   await setInterfaceLanguage(page, 'en')
   await clickMainNav(page, 'Sources')
-  await page.getByRole('button', { name: 'Start a reading round', exact: true }).click()
+  await page.getByRole('button', { name: 'Start today’s reading', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Reading round', exact: true })).toContainText(
     'Source 1 of 1',
   )
@@ -121,7 +122,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
 
   await clickMainNav(page, '备份与恢复')
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
   const backup = await parseArchive(new Blob([bytes]))
   const after = await read()
@@ -134,7 +135,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await page.reload()
   await clickMainNav(page, '学习材料')
   await expect(page.getByRole('region', { name: '本轮阅读', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '开始一轮阅读', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '开始今日阅读', exact: true })).toBeEnabled()
   expect(
     (await read()).sources.find((source) => source.id === savedA.id)!.reading!.offset,
   ).toBeGreaterThan(500)

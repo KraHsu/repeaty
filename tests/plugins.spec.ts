@@ -1,3 +1,4 @@
+import { clickExportLegacyJson, openNoteEditorMore } from './fixtures/ui-flow'
 import { openPluginManager, selectPlugin, uiOption } from './fixtures/settings-flow'
 import { expect, test } from '@playwright/test'
 import { fixture } from '../src/core/test-fixtures'
@@ -28,6 +29,7 @@ test('the static edition has no LeetCode plugin, backend calls, or connector dow
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
   await expect(page.getByRole('button', { name: '添加 LeetCode 题目' })).toHaveCount(0)
+  await openNoteEditorMore(page.getByRole('dialog'))
   await page.getByRole('combobox', { name: '笔记类型', exact: true }).click()
   await expect(uiOption(page, 'plugin')).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -43,7 +45,7 @@ test('backend plugin notes remain exportable in the static edition without becom
   })
   await page.goto('./')
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'backend.json',
     mimeType: 'application/json',
@@ -56,7 +58,7 @@ test('backend plugin notes remain exportable in the static edition without becom
   await expect(page.getByRole('button', { name: '显示答案', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
+  await clickExportLegacyJson(page)
   const backup = JSON.parse(await readFile((await (await download).path())!, 'utf8'))
   expect(backup.library.notes).toEqual(library.notes)
   expect(backup.library.cards).toEqual(library.cards)
@@ -78,7 +80,7 @@ test('imported practice history is readable in the static edition without loadin
   const library = practiceHistoryFixture(3)
   await page.goto('./')
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'history.json',
     mimeType: 'application/json',
@@ -98,7 +100,7 @@ test('imported practice history is readable in the static edition without loadin
   await expect(page.locator('.attempt-code')).toHaveCount(0)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
+  await clickExportLegacyJson(page)
   const backup = JSON.parse(await readFile((await (await download).path())!, 'utf8'))
   expect(backup.library.practices).toEqual(library.practices)
   expect(backup.library.attempts).toEqual(library.attempts)

@@ -1,6 +1,11 @@
 import { test, expect, storedLibrary } from './fixture'
 import type { BrowserContext, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import {
+  clickCardRowMenuAction,
+  clickExportLegacyJson,
+  openNoteEditorMore,
+} from '../fixtures/ui-flow'
 import { practiceHistoryFixture } from '../fixtures/practice-history'
 import { importReading, readingText } from '../fixtures/reading-flow'
 import { startMixed } from '../fixtures/adaptive-mixed-flow'
@@ -116,6 +121,7 @@ async function create(page: Page, site = 'leetcode.cn', language: 'zh-CN' | 'en'
   await page.getByLabel('卡组名称').fill('Algorithms')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page, page.getByLabel('笔记类型'), 'plugin')
   await expect(page.getByLabel('LeetCode 站点')).toHaveAttribute('value', 'leetcode.cn')
   await selectUiValue(page, page.getByLabel('LeetCode 站点'), site)
@@ -166,10 +172,10 @@ test('local transport loads, judges, restores drafts, and saves an automatic rat
   await page.screenshot({ path: 'test-results/leetcode-mobile.png', fullPage: true })
   await page.getByRole('button', { name: '保存评分：良好' }).click()
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
-  await page.getByRole('button', { name: '返回', exact: true }).click()
+  await page.getByRole('button', { name: '回到学习概览', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出旧版 JSON' }).click()
+  await clickExportLegacyJson(page)
   const backup = JSON.parse(await readFile((await (await downloading).path())!, 'utf8'))
   expect(backup.library.reviews[0]).toMatchObject({
     rating: 3,
@@ -311,6 +317,7 @@ test('an unavailable judge service is reported without creating a placeholder qu
   await page.getByLabel('卡组名称').fill('Algorithms')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page, page.getByLabel('笔记类型'), 'plugin')
   await page.getByLabel('题目链接或英文标识').fill('test-problem')
   await page.getByRole('button', { name: '读取题目', exact: true }).click()
@@ -542,7 +549,10 @@ test('independent history filters, paginates, opens from cards, and stays readab
   await page.getByLabel('搜索练习历史').fill('no matches')
   await expect(page.getByText('没有符合筛选条件的练习。')).toBeVisible()
   await page.getByRole('button', { name: '全部卡片' }).click()
-  await page.getByRole('button', { name: '查看 First problem 的练习历史' }).click()
+  await clickCardRowMenuAction(
+    page.locator('.card-table tbody tr').filter({ hasText: 'First problem' }).first(),
+    '查看练习历史',
+  )
   await expect(page.getByRole('combobox', { name: '筛选题目' })).toContainText('First problem')
   await expect(page.locator('.practice-history')).toHaveCount(13)
   await page.getByText('当时的题目', { exact: true }).first().click()
@@ -962,6 +972,7 @@ test('credential errors preserve drafts and changing the editor site clears sens
   await page.getByLabel('卡组名称').fill('Credentials test')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page, page.getByLabel('笔记类型'), 'plugin')
   const cn = page.getByRole('region', { name: '中国站 · leetcode.cn', exact: true })
   await cn.getByLabel('LEETCODE_SESSION', { exact: true }).fill('invalid;value')

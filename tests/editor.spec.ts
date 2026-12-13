@@ -136,12 +136,12 @@ test('editor supports CJK comma bold, textarea undo/redo, continuous add navigat
 
   // 3. Continuous add Previous / Next navigation + draft preservation
   await dialog.getByRole('button', { name: '保存并继续', exact: true }).click()
-  await expect(dialog.locator('.editor-session-bar')).toContainText('新建卡片 · 已添加 1 张')
+  await expect(dialog.locator('.editor-session-bar')).toContainText('新建卡片 · 本次已添加 1 张')
 
   await front.fill('问题二')
   await back.fill('答案二')
   await dialog.getByRole('button', { name: '保存并继续', exact: true }).click()
-  await expect(dialog.locator('.editor-session-bar')).toContainText('新建卡片 · 已添加 2 张')
+  await expect(dialog.locator('.editor-session-bar')).toContainText('新建卡片 · 本次已添加 2 张')
 
   // Start typing a draft on card #3, then step back to fix card #1
   await front.fill('未保存草稿问题')
@@ -165,7 +165,7 @@ test('editor supports CJK comma bold, textarea undo/redo, continuous add navigat
   await dialog.getByRole('button', { name: '下一张', exact: true }).click()
   await expect(dialog.locator('.editor-session-bar')).toContainText('本次第 2 / 2 张')
   await dialog.getByRole('button', { name: '下一张', exact: true }).click()
-  await expect(dialog.locator('.editor-session-bar')).toContainText('新建卡片 · 已添加 2 张')
+  await expect(dialog.locator('.editor-session-bar')).toContainText('新建卡片 · 本次已添加 2 张')
   await expect(front).toHaveValue('未保存草稿问题')
 
   // 4. Image-only answer (empty Back text + attached image) saves cleanly

@@ -6,6 +6,7 @@ import { seedPolish } from './polish-flow'
 import { importReading, moveReading, saveReading, readingText } from './reading-flow'
 import { startMixed } from './adaptive-mixed-flow'
 import { modalOutsidePoint, setResponsiveViewport } from './viewport-flow'
+import { clickSourceReaderAction } from './source-controls'
 
 async function undoAction(page: Page, shortcut = 'Control+z') {
   // A new question can render before the surrounding save promise has settled.
@@ -281,7 +282,7 @@ export async function readingUndo027Flow(page: Page, read: () => Promise<Library
   await moveReading(page, 0.4)
   await saveReading(page)
   const position = (await read()).sources[0]!.reading
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.getByRole('heading', { name: '暂无待阅读材料', exact: true })).toBeVisible()
   await undoAction(page)
   await expect(page.locator('.source-reader')).toContainText('Shortcut source')
@@ -295,13 +296,13 @@ export async function readingUndo027Flow(page: Page, read: () => Promise<Library
   await expect(page.getByRole('heading', { name: '还没有学习材料', exact: true })).toBeVisible()
   await importReading(page, 'Mixed shortcut source', 'plain', readingText)
   await importReading(page, 'Mixed shortcut source B', 'plain', readingText)
-  await page.getByRole('button', { name: '开始一轮阅读', exact: true }).click()
+  await page.getByRole('button', { name: '开始今日阅读', exact: true }).click()
   await expect(page.locator('.reading-round')).toContainText('第 1 篇，共 2 篇')
   const first = (await page.locator('.source-reader h2').innerText()).trim()
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.locator('.reading-round')).toContainText('第 2 篇，共 2 篇')
   const second = (await page.locator('.source-reader h2').innerText()).trim()
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.locator('.reading-round-complete')).toBeVisible()
   await undoAction(page)
   await expect(page.locator('.source-reader h2')).toHaveText(second)
@@ -316,11 +317,11 @@ export async function readingUndo027Flow(page: Page, read: () => Promise<Library
   await page.keyboard.press('Space')
   await page.keyboard.press('3')
   await expect(page.locator('.source-reader h2')).toHaveText(first)
-  await page.getByRole('button', { name: '读过，安排下次', exact: true }).click()
+  await page.getByRole('button', { name: '读完 · 安排下次', exact: true }).click()
   await page.getByRole('button', { name: '保存阅读安排', exact: true }).click()
   await expect(page.locator('.mixed-header')).toContainText('已复习 1 次 · 已处理 1 篇')
   await expect(page.locator('.source-reader h2')).toHaveText(second)
-  await page.getByRole('button', { name: '读过，安排下次', exact: true }).click()
+  await page.getByRole('button', { name: '读完 · 安排下次', exact: true }).click()
   await page.getByRole('button', { name: '保存阅读安排', exact: true }).click()
   await expect(page.locator('.mixed-header')).toContainText('已复习 1 次 · 已处理 2 篇')
   await undoAction(page)

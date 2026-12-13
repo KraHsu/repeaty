@@ -1,4 +1,4 @@
-import { selectUiValue } from '../fixtures/ui-flow'
+import { openNoteEditorMore, selectUiValue } from '../fixtures/ui-flow'
 import { test, expect, storedLibrary } from './fixture'
 import type { Locator } from '@playwright/test'
 import { openPluginSettings, setInterfaceLanguage } from '../fixtures/settings-flow'
@@ -128,6 +128,7 @@ test('changing sites during verification clears cookie drafts and ignores the pr
   await page.getByLabel('卡组名称').fill('Account checks')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
+  await openNoteEditorMore(page.getByRole('dialog'))
   await selectUiValue(page.getByLabel('笔记类型'), 'plugin')
   const cn = page.getByRole('region', { name: '中国站 · leetcode.cn', exact: true })
   const com = page.getByRole('region', { name: '国际站 · leetcode.com', exact: true })

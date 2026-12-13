@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures/empty-workspace'
 import { storedLibrary } from './fixtures/stored-library'
 import { importReading } from './fixtures/reading-flow'
+import { clickSourceReaderAction } from './fixtures/source-controls'
 import { createSourceDeck } from './fixtures/source-flow'
 import { selectUiValue } from './fixtures/ui-flow'
 import type { Library } from '../src/core/model'
@@ -176,7 +177,7 @@ test('Markdown preview selections retain exact duplicate-text offsets in excerpt
   ).toMatchObject({ ...expected, quote })
 
   const before = await read(page)
-  await page.getByRole('button', { name: '编辑正文', exact: true }).click()
+  await clickSourceReaderAction(page, '编辑正文')
   const contentEditor = page.locator('.source-content-editor')
   const navigationDraft = `${markdown}\n输入后立即离开，导航必须先保存草稿。`
   await contentEditor.getByRole('textbox', { name: '材料正文', exact: true }).fill(navigationDraft)
@@ -188,7 +189,7 @@ test('Markdown preview selections retain exact duplicate-text offsets in excerpt
   )
   await expect(contentEditor).toHaveCount(0)
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
-  await page.getByRole('button', { name: '编辑正文', exact: true }).click()
+  await clickSourceReaderAction(page, '编辑正文')
   await expect(contentEditor.getByRole('textbox', { name: '材料正文', exact: true })).toHaveValue(
     navigationDraft,
   )
@@ -204,7 +205,7 @@ test('Markdown preview selections retain exact duplicate-text offsets in excerpt
   )
   await page.reload()
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
-  await page.getByRole('button', { name: '编辑正文', exact: true }).click()
+  await clickSourceReaderAction(page, '编辑正文')
   await expect(contentEditor.getByRole('textbox', { name: '材料正文', exact: true })).toHaveValue(
     updated,
   )
@@ -356,7 +357,7 @@ test('fulltext search, persisted synonyms, stable Wiki previews and backlinks sh
   await screenshot(page, 'reading-workbench-search-wiki-dark.png')
   await page.locator('.wiki-preview .wiki-result').click()
   await expect(page.locator('.source-reader h2')).toHaveText(target.title)
-  await page.getByRole('button', { name: '编辑正文', exact: true }).click()
+  await clickSourceReaderAction(page, '编辑正文')
   const contentEditor = page.locator('.source-content-editor')
   await contentEditor.getByRole('button', { name: '属性与来源', exact: true }).click()
   await contentEditor.getByLabel('标题', { exact: true }).fill('已改名目标')

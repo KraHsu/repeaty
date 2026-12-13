@@ -5,6 +5,7 @@ import {
   commitCollection,
 } from '../fixtures/collection-controls'
 import { showSourceText } from '../fixtures/source-controls'
+import { openNoteEditorMore } from '../fixtures/ui-flow'
 import type { Locator } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -210,6 +211,7 @@ test('system dark covers card editing and review without recoloring authored HTM
   await createSourceDeck(page)
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
   const adding = page.getByRole('dialog', { name: '添加卡片', exact: true })
+  await openNoteEditorMore(adding)
   await selectUiValue(adding.getByLabel('内容格式', { exact: true }), 'markdown')
   await adding
     .getByLabel('正面 · 问题', { exact: true })

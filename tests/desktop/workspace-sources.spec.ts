@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test'
 import type { Source } from '../../src/core/source-data'
 import type { Card, Note } from '../../src/core/model'
 import { saveReading } from '../fixtures/reading-flow'
+import { clickSourceReaderAction } from '../fixtures/source-controls'
 import { showSourceText } from '../fixtures/source-controls'
 
 const picture = Buffer.from(
@@ -122,7 +123,7 @@ test('source file acceptance keeps old quotes, positions and card progress; medi
         .evaluate((node) => Number.isFinite((node as HTMLAudioElement).duration)),
     )
     .toBe(true)
-  await page.getByRole('button', { name: '历史版本', exact: true }).click()
+  await clickSourceReaderAction(page, '历史版本')
   await page.getByRole('button', { name: /^版本 1 ·/ }).click()
   await expect(page.locator('.source-original')).toHaveText(sourceText)
   await page.getByRole('button', { name: '关闭', exact: true }).click()

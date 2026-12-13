@@ -90,7 +90,7 @@ for (const language of ['zh-CN', 'en'] as const) {
         'font-size',
         '17px',
       )
-      await expect(details.locator('dl')).toBeVisible()
+      await expect(details.locator('dl.plugin-meta-list')).toBeVisible()
       await expect(details.getByRole('spinbutton')).toHaveCount(0)
       await expect(details.locator('input[type=password]')).toHaveCount(0)
       await expect(details.locator('.plugin-readme-trigger')).toHaveAttribute(
