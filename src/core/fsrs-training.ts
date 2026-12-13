@@ -5,9 +5,13 @@ import type {
   StudyTrainingSnapshot,
 } from '@repeaty/plugin-api'
 import type { Library, Review } from './model'
-import { effectiveFsrsWeights, studySettings } from './study-settings'
+import { studyDay } from './study-day'
+import { effectiveFsrsWeights, studySettings, type StudySettings } from './study-settings'
 
 const DAY_MS = 86_400_000
+function calendarDays(day: string) {
+  return Date.parse(`${day}T00:00:00Z`) / DAY_MS
+}
 const LIMIT = {
   reviews: 100_000,
   histories: 20_000,
@@ -93,7 +97,7 @@ function select(library: Library, deckId?: string, signal?: AbortSignal) {
       review.previous?.schedule.last_review,
     ]),
   }
-  return { reviews, projection, weights, selection, effective }
+  return { reviews, projection, settings, weights, selection, effective }
 }
 
 async function fingerprint(value: unknown, signal?: AbortSignal) {
@@ -111,7 +115,11 @@ export async function trainingFingerprint(library: Library, deckId?: string, sig
   return fingerprint(select(library, deckId, signal).projection, signal)
 }
 
-function historiesFrom(reviews: readonly Review[], signal?: AbortSignal) {
+function historiesFrom(
+  reviews: readonly Review[],
+  settings: Pick<StudySettings, 'dayStartHour'>,
+  signal?: AbortSignal,
+) {
   const current = new Map<string, StudyTrainingHistory>()
   const histories: StudyTrainingHistory[] = []
   let included = 0
@@ -146,7 +154,10 @@ function historiesFrom(reviews: readonly Review[], signal?: AbortSignal) {
     if (!history) continue
     if (history.ratings.length >= LIMIT.historyReviews) throw new Error('training-limit')
     const last = history.reviewedAt.at(-1)
-    const elapsed = last ? Math.floor(time / DAY_MS) - Math.floor(Date.parse(last) / DAY_MS) : 0
+    const elapsed = last
+      ? calendarDays(studyDay(new Date(time), settings)) -
+        calendarDays(studyDay(new Date(Date.parse(last)), settings))
+      : 0
     if (elapsed < 0 || elapsed > 36_500) throw invalid()
     history.ratings.push(review.rating)
     history.elapsedDays.push(elapsed)
@@ -190,7 +201,11 @@ export async function trainingSnapshot(
   },
 ): Promise<StudyTrainingSnapshot> {
   const selected = select(library, context.deckId, context.signal)
-  const { histories, included, excluded } = historiesFrom(selected.reviews, context.signal)
+  const { histories, included, excluded } = historiesFrom(
+    selected.reviews,
+    selected.settings,
+    context.signal,
+  )
   const { cutoff, training, validation } = split(histories)
   const snapshot: StudyTrainingSnapshot = {
     workspaceScope: context.workspaceScope,

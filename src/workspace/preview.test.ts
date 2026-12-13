@@ -60,6 +60,24 @@ describe('desktop scan projection', () => {
     const removed = { ...after, observations: after.observations.slice(1) }
     expect(receiver({ patch: previewPatch(after, removed) })).toEqual(inspectPreview(removed))
   })
+  it('does not corrupt receiver state when an invalid scan or patch fails validation', () => {
+    const receiver = createPreviewReceiver(),
+      before = snapshot()
+    before.observations = [{ path: 'notes/original.md', raw: raw() }]
+    expect(receiver({ scan: before })[0]?.status).toBe('unchanged')
+    const badPatch = previewPatch(before, {
+      ...before,
+      accepted: [{ ...before.accepted[0]!, id: 'mismatched-id' }],
+    })
+    expect(() => receiver({ patch: badPatch })).toThrow('invalid-accepted-manifest')
+    expect(() => receiver({ scan: { ...before, token: 'not-a-uuid' } })).toThrow()
+    // Prior valid state must remain intact for subsequent valid patches.
+    const validAfter = structuredClone(before)
+    validAfter.observations.push({ path: 'notes/added.md', raw: raw('Added', 'added-note') })
+    expect(receiver({ patch: previewPatch(before, validAfter) })).toEqual(
+      inspectPreview(validAfter),
+    )
+  })
   it('uses stable identities for moves and keeps unchanged card mappings', () => {
     const scan = snapshot()
     scan.observations = [{ path: 'notes/中文/new.md', raw: raw('外部修改') }]

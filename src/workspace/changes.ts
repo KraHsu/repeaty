@@ -134,7 +134,7 @@ export function classifyWorkspaceChanges(
         result.document.identity.kind
       ]
       issues =
-        !file.path.startsWith(root) || !/\.md$/i.test(file.path)
+        !path?.startsWith(root) || !/\.md$/i.test(file.path)
           ? ['invalid-managed-location']
           : (options.acceptanceIssues?.(result.document) ?? [])
     }

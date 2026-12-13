@@ -1,7 +1,16 @@
 import 'fake-indexeddb/auto'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { openDB } from 'idb'
-import { prepareSource, readSource, sourceExcerpt, addSource, removeSource } from './sources'
+import {
+  prepareSource,
+  prepareSourceExcerpt,
+  readSource,
+  replaceSourceContent,
+  sourceExcerpt,
+  addSource,
+  removeSource,
+  validateSourceOrigins,
+} from './sources'
 import { emptyLibrary, librarySchema, migrateLibrary, saveNote, removeNotes } from './model'
 import { fixture, now, input } from './test-fixtures'
 import { createRepository, recordStores } from './storage'
@@ -186,4 +195,72 @@ it('upgrades a real v7 database and keeps existing checkpoints, while old client
   expect(() => librarySchema.parse(v5)).toThrow()
   expect(emptyLibrary().version).toBe(19)
   await repo.close()
+})
+it('clears stale inlineMedia in replaceSourceContent and caches parent reads in validateSourceOrigins', async () => {
+  const { source, asset, library } = sample()
+  const imgMeta = {
+    id: 'inline-img-1',
+    name: 'pic.png',
+    type: 'image/png' as const,
+    size: 8,
+    createdAt: now.toISOString(),
+  }
+  const withInline = {
+    ...library,
+    media: [...library.media, imgMeta],
+    sources: library.sources.map((entry) =>
+      entry.id === source.id
+        ? {
+            ...entry,
+            inlineMedia: [
+              {
+                url: '../assets/pic.png',
+                path: 'assets/pic.png',
+                mediaId: imgMeta.id,
+                hash: 'b'.repeat(64),
+              },
+            ],
+          }
+        : entry,
+    ),
+  }
+  const replaced = replaceSourceContent(
+    withInline,
+    source.id,
+    { title: 'Updated', url: '', format: 'markdown', content: 'Fresh body without images' },
+    now,
+  )
+  expect(replaced.source.inlineMedia).toBeUndefined()
+  expect(replaced.source.versions?.[0]?.inlineMedia).toHaveLength(1)
+
+  // Multiple excerpts from the same parent should read the parent blob only once.
+  const firstExcerpt = prepareSourceExcerpt(
+    source,
+    content,
+    sourceExcerpt(source, content, 0, 4),
+    'Excerpt 1',
+    now,
+  )
+  const secondExcerpt = prepareSourceExcerpt(
+    source,
+    content,
+    sourceExcerpt(source, content, 6, 12),
+    'Excerpt 2',
+    now,
+  )
+  let libWithExcerpts = addSource(library, firstExcerpt.source, firstExcerpt.asset)
+  libWithExcerpts = addSource(libWithExcerpts, secondExcerpt.source, secondExcerpt.asset)
+  const blobs = new Map<string, Blob>([
+    [asset.meta.id, asset.blob],
+    [firstExcerpt.asset.meta.id, firstExcerpt.asset.blob],
+    [secondExcerpt.asset.meta.id, secondExcerpt.asset.blob],
+  ])
+  const getMedia = vi.fn(async (id: string) => blobs.get(id))
+  await validateSourceOrigins(
+    libWithExcerpts,
+    new Set([firstExcerpt.source.id, secondExcerpt.source.id]),
+    getMedia,
+  )
+  const parentReads = getMedia.mock.calls.filter(([id]) => id === asset.meta.id)
+  expect(parentReads).toHaveLength(1)
 })

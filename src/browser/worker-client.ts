@@ -65,7 +65,13 @@ export async function readBrowserWorkspace(
     if (closed) return Promise.reject(new WorkspaceReadError('closed'))
     return new Promise((resolve, reject) => {
       const id = ++sequence
-      const timer = setTimeout(unavailable, request.type === 'open' ? 120_000 : 30_000)
+      const timer = setTimeout(
+        () => {
+          if (!pending.delete(id)) return
+          reject(new WorkspaceReadError('unavailable'))
+        },
+        request.type === 'open' ? 120_000 : 30_000,
+      )
       pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer })
       try {
         worker.postMessage({ id, request })

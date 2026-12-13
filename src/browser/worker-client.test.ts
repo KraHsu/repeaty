@@ -82,3 +82,26 @@ it('does not hang after a worker failure or timeout', async () => {
   await rejected
   expect(second.worker.terminate).toHaveBeenCalledTimes(1)
 })
+it('rejects only a timed-out lazy request without terminating the live worker session', async () => {
+  vi.useFakeTimers()
+  const { opening, worker } = start()
+  worker.reply({
+    id: 1,
+    type: 'result',
+    value: { id: crypto.randomUUID(), name: '工作目录', revision: 1, library: fixture() },
+  })
+  const source = await opening
+  const slowRead = source.media('slow-asset')
+  const rejected = expect(slowRead).rejects.toMatchObject({ code: 'unavailable' })
+  await vi.advanceTimersByTimeAsync(30_000)
+  await rejected
+  // Worker stays alive and serves subsequent requests normally.
+  expect(worker.terminate).not.toHaveBeenCalled()
+  // Late reply for the timed-out request (id 2) is silently ignored.
+  worker.reply({ id: 2, type: 'result', value: new Blob(['late'], { type: 'image/png' }) })
+  const nextRead = source.media('fast-asset')
+  worker.reply({ id: 3, type: 'result', value: new Blob(['ok'], { type: 'image/png' }) })
+  expect(await (await nextRead)!.text()).toBe('ok')
+  source.close()
+  expect(worker.terminate).toHaveBeenCalledTimes(1)
+})

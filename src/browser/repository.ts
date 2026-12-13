@@ -150,6 +150,24 @@ export function createBrowserRepository(
   function retiredValue(id: string) {
     return retired.has(id) ? retired.get(id) : retiredBaseline.get(id)
   }
+  function pruneBlobs() {
+    if (!blobs.size) return
+    const used = new Set<string>()
+    for (const meta of current.library.media) used.add(meta.id)
+    for (const id of current.operationHistory?.mediaIds ?? []) used.add(id)
+    for (const draft of drafts.values()) used.add(draft.mediaId)
+    for (const entry of retired.values()) for (const meta of entry?.media ?? []) used.add(meta.id)
+    for (const entry of backups) {
+      for (const meta of entry.library.media) used.add(meta.id)
+      const history = (entry as AutoBackup & { operationHistory?: OperationHistory })
+        .operationHistory
+      for (const id of history?.mediaIds ?? []) used.add(id)
+    }
+    for (const snapshot of backupRetired.values())
+      for (const entry of snapshot.values())
+        for (const meta of entry?.media ?? []) used.add(meta.id)
+    for (const id of blobs.keys()) if (!used.has(id)) blobs.delete(id)
+  }
   function backup(reason: string, force: boolean, now = new Date()) {
     check()
     if (
@@ -158,11 +176,13 @@ export function createBrowserRepository(
         backups[0] &&
         now.getTime() - new Date(backups[0].createdAt).getTime() < 30 * 60_000)
     )
-      return
+      return false
     const id = crypto.randomUUID()
     backups.unshift({ ...current, id, createdAt: now.toISOString(), reason })
     backupRetired.set(id, new Map(retired))
-    for (const removed of backups.splice(MAX_AUTO_BACKUPS)) backupRetired.delete(removed.id)
+    const expired = backups.splice(MAX_AUTO_BACKUPS)
+    for (const removed of expired) backupRetired.delete(removed.id)
+    return expired.length > 0
   }
   return {
     scope: () => scope,
@@ -357,54 +377,59 @@ export function createBrowserRepository(
         validateRetiredSources(before, next, [...values.values()])
       }
       const uploads = new Map<string, Blob>()
-      const retainedMedia = new Map(next.media.map((meta) => [meta.id, meta]))
-      for (const value of retiredUpdates.values())
-        for (const meta of value?.media ?? []) {
-          const existing = retainedMedia.get(meta.id)
-          if (existing && (existing.type !== meta.type || existing.size !== meta.size))
+      if (next.media !== before.media || options.assets?.length || retiredUpdates.size) {
+        const retainedMedia = new Map(next.media.map((meta) => [meta.id, meta]))
+        for (const value of retiredUpdates.values())
+          for (const meta of value?.media ?? []) {
+            const existing = retainedMedia.get(meta.id)
+            if (existing && (existing.type !== meta.type || existing.size !== meta.size))
+              throw new WorkspaceReadError('invalid')
+            retainedMedia.set(meta.id, meta)
+          }
+        for (const asset of options.assets ?? []) {
+          const meta = retainedMedia.get(asset.meta.id)
+          if (!meta) continue
+          if (uploads.has(meta.id) || blobs.has(meta.id) || baselineMedia.has(meta.id))
+            throw new LocalizedError(msg('媒体 ID 冲突，未覆盖已有文件。'))
+          if (asset.blob.size !== meta.size || asset.blob.type !== meta.type)
             throw new WorkspaceReadError('invalid')
-          retainedMedia.set(meta.id, meta)
+          uploads.set(meta.id, asset.blob)
         }
-      for (const asset of options.assets ?? []) {
-        const meta = retainedMedia.get(asset.meta.id)
-        if (!meta) continue
-        if (uploads.has(meta.id) || blobs.has(meta.id) || baselineMedia.has(meta.id))
-          throw new LocalizedError(msg('媒体 ID 冲突，未覆盖已有文件。'))
-        if (asset.blob.size !== meta.size || asset.blob.type !== meta.type)
-          throw new WorkspaceReadError('invalid')
-        uploads.set(meta.id, asset.blob)
+        for (const meta of retainedMedia.values()) {
+          const baseline = baselineMedia.get(meta.id)
+          const blob = uploads.get(meta.id) ?? blobs.get(meta.id)
+          if (
+            blob
+              ? blob.size !== meta.size || blob.type !== meta.type
+              : !baseline || baseline.size !== meta.size || baseline.type !== meta.type
+          )
+            throw new WorkspaceReadError('invalid')
+        }
       }
-      for (const meta of retainedMedia.values()) {
-        const baseline = baselineMedia.get(meta.id)
-        const blob = uploads.get(meta.id) ?? blobs.get(meta.id)
-        if (
-          blob
-            ? blob.size !== meta.size || blob.type !== meta.type
-            : !baseline || baseline.size !== meta.size || baseline.type !== meta.type
+      if (next.sources !== before.sources) {
+        const priorSources = new Map(before.sources.map((row) => [row.id, row]))
+        const changedSources = new Set(
+          next.sources
+            .filter((source) => {
+              const prior = priorSources.get(source.id)
+              return (
+                !prior ||
+                prior.mediaId !== source.mediaId ||
+                prior.format !== source.format ||
+                prior.characters !== source.characters ||
+                prior.kind !== source.kind ||
+                JSON.stringify(prior.origin) !== JSON.stringify(source.origin)
+              )
+            })
+            .map((source) => source.id),
         )
-          throw new WorkspaceReadError('invalid')
+        if (changedSources.size)
+          await validateSourceOrigins(
+            next,
+            changedSources,
+            async (id) => uploads.get(id) ?? media(id),
+          )
       }
-      const changedSources = new Set(
-        next.sources
-          .filter((source) => {
-            const prior = before.sources.find((row) => row.id === source.id)
-            return (
-              !prior ||
-              prior.mediaId !== source.mediaId ||
-              prior.format !== source.format ||
-              prior.characters !== source.characters ||
-              prior.kind !== source.kind ||
-              JSON.stringify(prior.origin) !== JSON.stringify(source.origin)
-            )
-          })
-          .map((source) => source.id),
-      )
-      if (changedSources.size)
-        await validateSourceOrigins(
-          next,
-          changedSources,
-          async (id) => uploads.get(id) ?? media(id),
-        )
       if (next.attempts !== before.attempts) {
         const oldAttempts = new Map(before.attempts.map((row) => [row.id, row]))
         next = {
@@ -426,11 +451,19 @@ export function createBrowserRepository(
         }
       }
       check(expectedRevision)
-      backup(options.reason ?? '自动备份', Boolean(options.reason))
+      const expired = backup(options.reason ?? '自动备份', Boolean(options.reason))
       for (const [id, blob] of uploads) blobs.set(id, blob)
       for (const [id, value] of retiredUpdates) retired.set(id, value)
       current = { revision: expectedRevision + 1, library: next, operationHistory }
       if (consumedDraft) drafts.delete(consumedDraft.sourceId)
+      if (
+        expired ||
+        next.media !== before.media ||
+        retiredUpdates.size > 0 ||
+        options.operationHistory !== undefined ||
+        consumedDraft
+      )
+        pruneBlobs()
       onChange()
       return current
     },
@@ -457,7 +490,7 @@ export function createBrowserRepository(
       return librarySchema.parse({ ...snapshot.library, attempts })
     },
     async backupNow(force = false, now = new Date()) {
-      backup(force ? '手动快照' : '自动备份', force, now)
+      if (backup(force ? '手动快照' : '自动备份', force, now)) pruneBlobs()
     },
     async listBackups(): Promise<BackupSummary[]> {
       check()
@@ -526,6 +559,7 @@ export function createBrowserRepository(
       check()
       if (drafts.get(sourceId)?.id === id) {
         drafts.delete(sourceId)
+        pruneBlobs()
         onChange()
       }
     },

@@ -135,8 +135,15 @@ function formula(source: string, displayMode: boolean): string {
   })
 }
 markdown.inline.ruler.before('escape', 'math', (state, silent) => {
-  const rest = state.src.slice(state.pos)
-  const delimiter = ['$$', '\\(', '\\[', '$'].find((marker) => rest.startsWith(marker))
+  const ch = state.src.charCodeAt(state.pos)
+  if (ch !== 0x24 /* $ */ && ch !== 0x5c /* \ */) return false
+  let delimiter: string | undefined
+  if (ch === 0x24) delimiter = state.src.charCodeAt(state.pos + 1) === 0x24 ? '$$' : '$'
+  else {
+    const next = state.src.charCodeAt(state.pos + 1)
+    if (next === 0x28 /* ( */) delimiter = '\\('
+    else if (next === 0x5b /* [ */) delimiter = '\\['
+  }
   if (!delimiter) return false
   const display = delimiter === '$$' || delimiter === '\\['
   const closing = delimiter === '\\(' ? '\\)' : delimiter === '\\[' ? '\\]' : delimiter
@@ -149,11 +156,11 @@ markdown.inline.ruler.before('escape', 'math', (state, silent) => {
     if (slashes % 2 === 0) break
     end += closing.length
   }
+  const newline = delimiter === '$' ? state.src.indexOf('\n', start) : -1
   if (
     end < 0 ||
     end === start ||
-    (delimiter === '$' &&
-      (/\s/.test(state.src[end - 1]!) || state.src.slice(start, end).includes('\n')))
+    (delimiter === '$' && (/\s/.test(state.src[end - 1]!) || (newline !== -1 && newline < end)))
   )
     return false
   if (!silent) {
@@ -167,23 +174,39 @@ markdown.inline.ruler.before('escape', 'math', (state, silent) => {
 markdown.renderer.rules.math = (tokens, index) =>
   formula(tokens[index]!.content, tokens[index]!.meta.display)
 markdown.block.ruler.before('fence', 'math_block', (state, start, end, silent) => {
+  if (state.sCount[start]! - state.blkIndent >= 4) return false
   const line = (n: number) =>
     state.src.slice(state.bMarks[n]! + state.tShift[n]!, state.eMarks[n]!).trim()
-  const opening = ['$$', '\\['].find((marker) => line(start).startsWith(marker))
-  if (state.sCount[start]! - state.blkIndent >= 4 || !opening) return false
+  const firstLine = line(start)
+  const opening = firstLine.startsWith('$$')
+    ? '$$'
+    : firstLine.startsWith('\\[')
+      ? '\\['
+      : undefined
+  if (!opening) return false
   const closing = opening === '$$' ? '$$' : '\\]'
-  const first = line(start).slice(2)
+  const first = firstLine.slice(2)
+  const closeAt = first.indexOf(closing)
   let next = start + 1,
     content = first
-  if (first.endsWith(closing)) content = first.slice(0, -2)
-  else {
-    while (next < end && !line(next).endsWith(closing)) {
-      content += '\n' + line(next)
+  if (closeAt !== -1) {
+    // Reject `$$a$$ text` and `$$a$$ text $$b$$` so inline math handles them without swallowing prose.
+    if (closeAt !== first.length - closing.length) return false
+    content = first.slice(0, closeAt)
+  } else {
+    let closed = false
+    while (next < end) {
+      const current = line(next)
+      if (current.endsWith(closing)) {
+        content += '\n' + current.slice(0, -closing.length)
+        next++
+        closed = true
+        break
+      }
+      content += '\n' + current
       next++
     }
-    if (next === end) return false
-    content += '\n' + line(next).slice(0, -2)
-    next++
+    if (!closed) return false
   }
   if (silent) return true
   const token = state.push('math_block', '', 0)

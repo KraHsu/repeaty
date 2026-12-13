@@ -103,7 +103,10 @@ export function previewPatch(before: PreviewScan, after: PreviewScan): PreviewPa
       const old = accepted.get(entry.path)
       accepted.delete(entry.path)
       return (
-        !old || old.raw !== entry.raw || JSON.stringify(old.cards) !== JSON.stringify(entry.cards)
+        !old ||
+        old.id !== entry.id ||
+        old.raw !== entry.raw ||
+        JSON.stringify(old.cards) !== JSON.stringify(entry.cards)
       )
     }),
     observations: after.observations.filter((entry) => {
@@ -119,7 +122,8 @@ export function createPreviewReceiver() {
   let state: PreviewScan | undefined
   const inspect = createPreviewInspector()
   return (input: { scan?: PreviewScan; patch?: PreviewPatch }) => {
-    if (input.scan) state = input.scan
+    let candidate: PreviewScan
+    if (input.scan) candidate = input.scan
     else {
       const patch = input.patch
       if (!state || !patch || state.token !== patch.token) throw new Error('invalid-scan-session')
@@ -129,7 +133,7 @@ export function createPreviewReceiver() {
       patch.removeObservations.forEach((path) => observed.delete(path))
       patch.accepted.forEach((entry) => accepted.set(entry.path, entry))
       patch.observations.forEach((entry) => observed.set(entry.path, entry))
-      state = {
+      candidate = {
         token: patch.token,
         complete: patch.complete,
         issues: patch.issues,
@@ -137,6 +141,9 @@ export function createPreviewReceiver() {
         observations: [...observed.values()],
       }
     }
-    return inspect(previewScanSchema.parse(state))
+    const next = previewScanSchema.parse(candidate)
+    const result = inspect(next)
+    state = next
+    return result
   }
 }

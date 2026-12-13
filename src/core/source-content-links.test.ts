@@ -75,8 +75,11 @@ it('creates actionable markers only from host-accepted Markdown links, never raw
   }
 })
 it('finds accepted heading/block anchors while ignoring fenced examples', () => {
-  const text = '```md\n# Example\n```\n\n# Real Heading\nText ^block-id'
+  const text =
+    '```md\n# Example\n```\n\n# Real Heading\nMath x^2\nWord^block-id\n^standalone-id\nText ^block-id'
   expect(sourceAnchorOffset(text, 'Example')).toBeUndefined()
   expect(sourceAnchorOffset(text, 'real-heading')).toBe(text.indexOf('# Real'))
-  expect(sourceAnchorOffset(text, '^block-id')).toBe(text.indexOf('Text'))
+  expect(sourceAnchorOffset(text, '^2')).toBeUndefined()
+  expect(sourceAnchorOffset(text, '^standalone-id')).toBe(text.indexOf('^standalone-id'))
+  expect(sourceAnchorOffset(text, '^block-id')).toBe(text.indexOf('Text ^block-id'))
 })

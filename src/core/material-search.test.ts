@@ -125,8 +125,14 @@ it('validates synonym duplicates and never uses supplied text as regular express
 })
 it('extracts only prose Wiki references, handles escaped delimiters, and supplies inline label offsets', () => {
   const raw =
-    '[[Title]] `[[code]]` \\[[escaped]]\n```js\n[[fenced]]\n```\n<a title="[[attribute]]">[[Visible|Caption]]</a>\n<!--[[comment]]-->\n<style>[[style]]</style>'
-  expect(parseWikiLinks(raw).map((link) => link.target)).toEqual(['Title', 'Visible'])
+    '[[Title]] `[[code]]` \\[[escaped]]\n```js\n[[fenced]]\n```\n<a title="[[attribute]]">[[Visible|Caption]]</a>\n<!--[[comment]]-->\n<style>[[style]]</style>\nMath $a<b$ does not hide [[AfterMath]] and <unclosed does not hide [[AfterAngle]]\n<SCRIPT type="text/javascript">[[script]]</SCRIPT>\n[[Final]]'
+  expect(parseWikiLinks(raw).map((link) => link.target)).toEqual([
+    'Title',
+    'Visible',
+    'AfterMath',
+    'AfterAngle',
+    'Final',
+  ])
   const md = new MarkdownIt().use(installWikiLinks)
   const token = md
     .parseInline('before [[ source:x | Caption ]] after', {})[0]!

@@ -133,7 +133,7 @@ export function saveSearch(
   name: string,
   id: string = crypto.randomUUID(),
 ): Library {
-  searchCards(library, filter)
+  compileSearch(library.decks, filter)
   if (filter.deckId && !library.decks.some((deck) => deck.id === filter.deckId))
     throw new LocalizedError(msg('筛选卡组已不存在。'))
   const entry = savedSearchSchema.parse({ ...filter, name, id })

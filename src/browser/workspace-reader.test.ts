@@ -11,7 +11,7 @@ import { createBrowserRepository } from './repository'
 import { practiceHistoryFixture } from '../../tests/fixtures/practice-history'
 import { BrowserWorkspaceReader } from './workspace-reader'
 import { selectedFile, workspaceFixture } from './test-fixtures'
-import { collectWorkspaceFiles, digest } from './workspace-files'
+import { collectWorkspaceFiles, digest, MAX_FILES, MAX_SCANNED_ENTRIES } from './workspace-files'
 import { parseSourceProperties } from '../core/source-properties'
 import { materialFixture } from '../../tests/fixtures/material-model'
 import { editSourceContent, type SourceDraft } from '../core/source-workbench'
@@ -409,6 +409,28 @@ describe('browser workspace SQLite snapshots', () => {
         files: [...env.files, selectedFile('../escape', 'x')],
       }),
     ).rejects.toMatchObject({ code: 'invalid' })
+    env.db.close()
+  })
+  it('accepts retired note IDs up to 150 chars and enforces MAX_FILES post-filter in files mode', async () => {
+    const env = await workspaceFixture(SQL)
+    const reader = await open(env)
+    expect(await reader.retiredNotes(['a'.repeat(150)])).toEqual([])
+    await expect(reader.retiredNotes(['a'.repeat(151)])).rejects.toMatchObject({ code: 'limit' })
+    reader.close()
+
+    const rootName = env.files[0]!.webkitRelativePath.split('/')[0]!
+    const ignored = { webkitRelativePath: `${rootName}/notes/ignored.md` } as File
+    const overMaxFilesButFiltered = [...env.files, ...Array<File>(MAX_FILES + 5).fill(ignored)]
+    const collected = await collectWorkspaceFiles({
+      kind: 'files',
+      files: overMaxFilesButFiltered,
+    })
+    expect(collected.has('workspace.json')).toBe(true)
+
+    const overScannedCap = [...env.files, ...Array<File>(MAX_SCANNED_ENTRIES + 1).fill(ignored)]
+    await expect(
+      collectWorkspaceFiles({ kind: 'files', files: overScannedCap }),
+    ).rejects.toMatchObject({ code: 'limit' })
     env.db.close()
   })
 })

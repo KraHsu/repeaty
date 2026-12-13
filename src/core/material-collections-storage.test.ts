@@ -61,8 +61,9 @@ it('upgrades an existing IDB23 library without losing its records or revision', 
     await repo.close()
   }
   const upgraded = await openDB(name)
-  expect(upgraded.version).toBe(25)
+  expect(upgraded.version).toBe(26)
   expect(upgraded.objectStoreNames.contains('materialCollections')).toBe(true)
+  expect(upgraded.objectStoreNames.contains('retiredMedia')).toBe(true)
   expect(upgraded.objectStoreNames.contains('syncState')).toBe(true)
   expect(upgraded.objectStoreNames.contains('syncEvents')).toBe(true)
   upgraded.close()
