@@ -2,6 +2,7 @@
 //! Trash is a transactional tombstone: immutable shared bytes stay in place until
 //! an explicit purge, so a crash cannot strand another id sharing the same object.
 use crate::{
+    db_util,
     error::{Error, Result},
     files,
 };
@@ -474,12 +475,6 @@ fn scan_text_refs(
     Ok(())
 }
 
-fn existing_tables(db: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = db.prepare("SELECT name FROM sqlite_master WHERE type='table'")?;
-    Ok(stmt
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<std::result::Result<_, _>>()?)
-}
 fn media_names(value: &Value, names: &mut BTreeMap<String, String>) {
     if let (Some(id), Some(name), Some(mime)) = (
         value["id"].as_str(),
@@ -544,7 +539,7 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
     let revision: i64 = db.query_row("SELECT revision FROM workspace WHERE id=1", [], |r| {
         r.get(0)
     })?;
-    let tables = existing_tables(db)?;
+    let tables = db_util::existing_tables(db)?;
     let trash: BTreeMap<String, String> = {
         let mut stmt = db.prepare("SELECT id,trashed_at FROM attachment_trash ORDER BY id")?;
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -743,7 +738,7 @@ pub fn recover(db: &Connection, root: &Dir) -> Result<()> {
         }
         parsed_pending.push((path, hash));
     }
-    let tables = existing_tables(db)?;
+    let tables = db_util::existing_tables(db)?;
     collect_refs(db, &tables, &mut tracker, None)?;
     let mut plugin_protection = opaque_plugin_values(db, &tables)?;
     let mut scanned_bytes = 0u64;

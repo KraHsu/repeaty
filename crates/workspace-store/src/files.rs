@@ -7,7 +7,190 @@ use std::{
 };
 
 pub const MAX_TEXT_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_MEDIA: usize = 10 * 1024 * 1024;
+pub const MAX_DOCUMENT: usize = 64 * 1024 * 1024;
 const STREAM_BUFFER_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy)]
+struct MediaFormat {
+    mime: &'static str,
+    extension: &'static str,
+    aliases: &'static [&'static str],
+    working_media: bool,
+    document_limit: bool,
+}
+
+const MEDIA_FORMATS: &[MediaFormat] = &[
+    MediaFormat {
+        mime: "image/png",
+        extension: "png",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "image/jpeg",
+        extension: "jpg",
+        aliases: &["jpeg"],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "image/webp",
+        extension: "webp",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "image/gif",
+        extension: "gif",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/mpeg",
+        extension: "mp3",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/wav",
+        extension: "wav",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/x-wav",
+        extension: "wav",
+        aliases: &[],
+        working_media: false,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/ogg",
+        extension: "ogg",
+        aliases: &["oga"],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/mp4",
+        extension: "m4a",
+        aliases: &["mp4"],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/webm",
+        extension: "webm",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/flac",
+        extension: "flac",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "audio/aac",
+        extension: "aac",
+        aliases: &[],
+        working_media: true,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "text/plain",
+        extension: "txt",
+        aliases: &[],
+        working_media: false,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "text/markdown",
+        extension: "md",
+        aliases: &[],
+        working_media: false,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "text/html",
+        extension: "html",
+        aliases: &[],
+        working_media: false,
+        document_limit: true,
+    },
+    MediaFormat {
+        mime: "application/pdf",
+        extension: "pdf",
+        aliases: &[],
+        working_media: false,
+        document_limit: true,
+    },
+    MediaFormat {
+        mime: "application/epub+zip",
+        extension: "epub",
+        aliases: &[],
+        working_media: false,
+        document_limit: true,
+    },
+    MediaFormat {
+        mime: "application/json",
+        extension: "json",
+        aliases: &[],
+        working_media: false,
+        document_limit: false,
+    },
+    MediaFormat {
+        mime: "application/octet-stream",
+        extension: "bin",
+        aliases: &[],
+        working_media: false,
+        document_limit: true,
+    },
+];
+
+impl MediaFormat {
+    fn matches_extension(&self, ext: &str) -> bool {
+        self.extension.eq_ignore_ascii_case(ext)
+            || self
+                .aliases
+                .iter()
+                .any(|alias| alias.eq_ignore_ascii_case(ext))
+    }
+}
+
+pub fn media_limit(mime: &str) -> usize {
+    if MEDIA_FORMATS
+        .iter()
+        .any(|format| format.document_limit && format.mime == mime)
+    {
+        MAX_DOCUMENT
+    } else {
+        MAX_MEDIA
+    }
+}
+
+pub(crate) fn extension_for_mime(mime: &str) -> Option<&'static str> {
+    MEDIA_FORMATS
+        .iter()
+        .find(|format| format.mime == mime)
+        .map(|format| format.extension)
+}
+
+pub(crate) fn working_media_mime_for_path(path: &str) -> Option<&'static str> {
+    let ext = Path::new(path).extension()?.to_str()?;
+    MEDIA_FORMATS
+        .iter()
+        .find(|format| format.working_media && format.matches_extension(ext))
+        .map(|format| format.mime)
+}
 
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -25,15 +208,14 @@ pub(crate) fn media_size_limit_for_path(path: &str) -> u64 {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("pdf")
-                || ext.eq_ignore_ascii_case("epub")
-                || ext.eq_ignore_ascii_case("html")
-                || ext.eq_ignore_ascii_case("bin")
+            MEDIA_FORMATS
+                .iter()
+                .any(|format| format.document_limit && format.matches_extension(ext))
         });
     if is_doc {
-        crate::records::MAX_DOCUMENT as u64
+        MAX_DOCUMENT as u64
     } else {
-        crate::records::MAX_MEDIA as u64
+        MAX_MEDIA as u64
     }
 }
 
@@ -464,6 +646,34 @@ mod tests {
             media_size_limit_for_path("assets/photo.PNG"),
             crate::records::MAX_MEDIA as u64
         );
+
+        assert_eq!(extension_for_mime("image/jpeg"), Some("jpg"));
+        assert_eq!(extension_for_mime("audio/x-wav"), Some("wav"));
+        assert_eq!(extension_for_mime("application/epub+zip"), Some("epub"));
+        assert_eq!(extension_for_mime("image/svg+xml"), None);
+
+        assert_eq!(media_limit("application/pdf"), MAX_DOCUMENT);
+        assert_eq!(media_limit("text/html"), MAX_DOCUMENT);
+        assert_eq!(media_limit("image/png"), MAX_MEDIA);
+
+        assert_eq!(
+            working_media_mime_for_path("assets/photo.JPEG"),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            working_media_mime_for_path("assets/sound.oga"),
+            Some("audio/ogg")
+        );
+        assert_eq!(
+            working_media_mime_for_path("assets/clip.mp4"),
+            Some("audio/mp4")
+        );
+        assert_eq!(
+            working_media_mime_for_path("assets/voice.wav"),
+            Some("audio/wav")
+        );
+        assert_eq!(working_media_mime_for_path("assets/doc.pdf"), None);
+        assert_eq!(working_media_mime_for_path("assets/script.svg"), None);
     }
 
     #[test]

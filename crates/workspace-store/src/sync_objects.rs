@@ -1,10 +1,9 @@
 //! Content-addressed, resumable objects. Partial bytes never become library references.
 use crate::{
-    atomic,
+    atomic, db_util,
     error::{Error, Result},
     files,
     library::Library,
-    records::{MAX_DOCUMENT, MAX_MEDIA},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cap_std::fs::{Dir, OpenOptions};
@@ -23,12 +22,7 @@ const CHUNK: usize = 256 * 1024;
 const MAX_OBJECTS: usize = 50_000;
 const MAX_STAGED: usize = 1024;
 pub(crate) fn schema(db: &rusqlite::Connection) -> Result<()> {
-    let exists: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_object_documents')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !exists {
+    if !db_util::table_exists(db, "sync_object_documents")? {
         db.execute_batch(
             "CREATE TABLE sync_object_documents(hash TEXT PRIMARY KEY,size INTEGER NOT NULL);",
         )?;
@@ -63,38 +57,15 @@ fn disk(error: io::Error) -> Error {
         fail("sync-storage-error")
     }
 }
-fn hash_valid(hash: &str) -> bool {
-    hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
 fn extension(mime: &str) -> Result<&'static str> {
-    Ok(match mime {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/webp" => "webp",
-        "image/gif" => "gif",
-        "text/markdown" => "md",
-        "text/plain" => "txt",
-        "text/html" => "html",
-        "application/pdf" => "pdf",
-        "application/epub+zip" => "epub",
-        "application/json" => "json",
-        "application/octet-stream" => "bin",
-        "audio/mpeg" => "mp3",
-        "audio/ogg" => "ogg",
-        "audio/mp4" => "m4a",
-        "audio/webm" => "webm",
-        "audio/flac" => "flac",
-        "audio/aac" => "aac",
-        "audio/wav" | "audio/x-wav" => "wav",
-        _ => return Err(fail("sync-invalid-object")),
-    })
+    files::extension_for_mime(mime).ok_or_else(|| fail("sync-invalid-object"))
 }
 impl Object {
     fn validate(&self) -> Result<()> {
-        if !hash_valid(&self.hash) || self.id.is_empty() || self.id.encode_utf16().count() > 150 {
+        if !files::is_sha256_hex(&self.hash)
+            || self.id.is_empty()
+            || self.id.encode_utf16().count() > 150
+        {
             return Err(fail("sync-invalid-object"));
         }
         let limit = match self.kind.as_str() {
@@ -103,17 +74,7 @@ impl Object {
             }
             "media" => {
                 extension(&self.mime)?;
-                if matches!(
-                    self.mime.as_str(),
-                    "application/pdf"
-                        | "application/epub+zip"
-                        | "text/html"
-                        | "application/octet-stream"
-                ) {
-                    MAX_DOCUMENT as u64
-                } else {
-                    MAX_MEDIA as u64
-                }
+                files::media_limit(&self.mime) as u64
             }
             _ => return Err(fail("sync-invalid-object")),
         };
@@ -158,64 +119,21 @@ impl Object {
     }
 }
 fn directory(parent: &Dir, name: &str) -> Result<Dir> {
-    let parent = parent.try_clone().map_err(disk)?.into_std_file();
-    let file = cap_primitives::fs::open_dir_nofollow(&parent, Path::new(name)).map_err(disk)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if file.metadata().map_err(disk)?.file_attributes() & 0x400 != 0 {
-            return Err(fail("sync-unsafe-object"));
+    files::open_cap_dir(parent, Path::new(name)).map_err(|error| {
+        if error.kind() == io::ErrorKind::InvalidInput {
+            fail("sync-unsafe-object")
+        } else {
+            disk(error)
         }
-    }
-    Ok(Dir::from_std_file(file))
-}
-fn regular(file: File) -> Result<File> {
-    let metadata = file.metadata().map_err(disk)?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err(fail("sync-unsafe-object"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if metadata.nlink() != 1 {
-            return Err(fail("sync-unsafe-object"));
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::{fs::MetadataExt, io::AsRawHandle};
-        use windows_sys::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-        };
-        if metadata.file_attributes() & 0x400 != 0 {
-            return Err(fail("sync-unsafe-object"));
-        }
-        // SAFETY: the file owns its handle and the initialized result buffer is writable.
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0
-            || info.nNumberOfLinks != 1
-        {
-            return Err(fail("sync-unsafe-object"));
-        }
-    }
-    Ok(file)
+    })
 }
 fn open(dir: &Dir, name: &str) -> Result<Option<File>> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
-    match dir.open_with(name, &options) {
-        Ok(file) => regular(file.into_std()).map(Some),
+    match files::open_cap_file(dir, Path::new(name)) {
+        Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+            Err(fail("sync-unsafe-object"))
+        }
         Err(error) => Err(disk(error)),
     }
 }
@@ -359,7 +277,7 @@ fn chunks(dir: &Dir, object: &Object, verify_hash: bool) -> Result<Vec<(u64, Str
         let index = index
             .parse::<u64>()
             .map_err(|_| fail("sync-unsafe-object"))?;
-        if index >= object.chunks() || !hash_valid(hash) || !seen.insert(index) {
+        if index >= object.chunks() || !files::is_sha256_hex(hash) || !seen.insert(index) {
             return Err(fail("sync-object-conflict"));
         }
         let file = open(dir, &name)?.ok_or(fail("sync-object-missing"))?;
@@ -423,7 +341,7 @@ pub(crate) fn sweep_sync_staging(root: &Dir) -> Result<()> {
         let Ok(meta) = staging.symlink_metadata(&name) else {
             continue;
         };
-        if meta.file_type().is_symlink() {
+        if files::is_cap_reparse_or_symlink(&meta) {
             continue;
         }
         if meta.is_file() {
@@ -673,7 +591,7 @@ impl Library {
         let documents = directory(&private, "objects")?;
         for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
             let hash = row?;
-            if !hash_valid(&hash) {
+            if !files::is_sha256_hex(&hash) {
                 return Err(fail("sync-invalid-object"));
             }
             let file = open(&documents, &hash)?.ok_or(fail("sync-object-missing"))?;
@@ -729,7 +647,7 @@ impl Library {
         let offset = payload["offset"].as_u64().ok_or_else(Error::invalid)?;
         let hash = payload["chunkHash"]
             .as_str()
-            .filter(|h| hash_valid(h))
+            .filter(|h| files::is_sha256_hex(h))
             .ok_or_else(Error::invalid)?;
         let encoded = payload["data"].as_str().ok_or_else(Error::invalid)?;
         if encoded.len() > CHUNK.div_ceil(3) * 4
