@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Folder,
   Globe,
+  Info,
   Keyboard,
   Languages,
   Layers,
@@ -24,7 +25,7 @@ import { t } from '../i18n'
 import { desktopEdition } from '../edition'
 import { usePlugins } from '../plugins'
 import { usePluginManager } from '../plugins/manager'
-import { createApplicationSettings } from '../settings/application'
+import { createApplicationSettings, resolveSettingsCategoryAlias } from '../settings/application'
 import { buildSettingsCategories, collectSettingsCategoryEntries } from '../settings/categories'
 import type { SettingsCategoryNode, SettingsContribution, SettingsEntry } from '../settings/types'
 import SettingsContent from './SettingsContent.vue'
@@ -36,10 +37,13 @@ import '../styles/settings-plugins.css'
 const props = defineProps<{
   focusPlugin?: string
   focusCategory?: string
+  focusCategoryToken?: number
   platformSettings?: Component
   syncSettings?: Component
+  updateReady?: boolean
+  busy?: boolean
 }>()
-const emit = defineEmits<{ pluginDetails: [id: string] }>()
+const emit = defineEmits<{ pluginDetails: [id: string]; applyUpdate: [] }>()
 const { installedPlugins, pluginEnabled } = usePlugins()
 const { pluginScope } = usePluginManager()
 const selected = ref('general')
@@ -62,6 +66,9 @@ function applicationEntries() {
     scope: () => pluginScope.value,
     platformSettings: props.platformSettings,
     syncSettings: props.syncSettings,
+    offlineUpdateReady: () => Boolean(props.updateReady),
+    applyOfflineUpdate: () => emit('applyUpdate'),
+    busy: () => Boolean(props.busy),
   })
 }
 const builtins = shallowRef(applicationEntries())
@@ -103,21 +110,25 @@ const categories = computed(() => {
     'general.notifications': t('通知'),
     study: t('学习'),
     'study.review': t('复习'),
+    'study.reading': t('阅读'),
+    workspace: t('工作目录'),
+    'workspace.sync': t('设备同步'),
     connections: t('连接'),
     'connections.mcp': t('MCP 连接'),
     'connections.capture': t('快捷收集'),
     'connections.sync': t('设备同步'),
     'connections.proxy': t('网络代理'),
-    workspace: t('工作目录'),
     tools: t('工具'),
     'tools.ai': t('AI 制卡'),
+    about: t('关于'),
   })
   const order: Record<string, number> = {
     general: 0,
     study: 10,
-    connections: 20,
-    workspace: 30,
+    workspace: 20,
+    connections: 30,
     tools: 40,
+    about: 90,
   }
   const rank = (key: string) => (Object.hasOwn(order, key) ? order[key]! : 50)
   return roots.sort((first, second) => rank(first.key) - rank(second.key))
@@ -236,6 +247,7 @@ function categoryIcon(key: string, isPluginOnly: boolean): Component {
   if (key.includes('proxy')) return Globe
   if (key.includes('workspace')) return Folder
   if (key.includes('ai') || key === 'tools') return Wrench
+  if (key === 'about') return Info
   return SlidersHorizontal
 }
 
@@ -243,7 +255,13 @@ function categoryTone(key: string, isPluginOnly: boolean): 'accent' | 'info' | '
   if (isPluginOnly) return 'accent'
   if (key.includes('notifications')) return 'warn'
   if (key.startsWith('connections')) return 'info'
-  if (key.startsWith('workspace') || key.startsWith('tools') || key.includes('input')) return 'gray'
+  if (
+    key.startsWith('workspace') ||
+    key.startsWith('tools') ||
+    key.startsWith('about') ||
+    key.includes('input')
+  )
+    return 'gray'
   return 'accent'
 }
 
@@ -288,17 +306,26 @@ function closeMobileDetail() {
 }
 let handledTarget: string | undefined
 let handledCategory: string | undefined
+let handledCategoryToken: number | undefined
 watch(
-  [() => props.focusCategory, navigation],
-  ([key]) => {
+  [() => props.focusCategory, () => props.focusCategoryToken, navigation],
+  ([key, token]) => {
     if (!key) {
       handledCategory = undefined
+      handledCategoryToken = undefined
       return
     }
-    if (key !== handledCategory && navigation.value.some(({ node }) => node.key === key)) {
-      selectCategory(key)
+    const aliased = resolveSettingsCategoryAlias(key)
+    const target = navigation.value.some(({ node }) => node.key === aliased)
+      ? aliased
+      : navigation.value.some(({ node }) => node.key === key)
+        ? key
+        : undefined
+    if (target && (key !== handledCategory || token !== handledCategoryToken)) {
+      selectCategory(target)
       if (isMobile.value) mobileDetailOpen.value = true
       handledCategory = key
+      handledCategoryToken = token
     }
   },
   { immediate: true },

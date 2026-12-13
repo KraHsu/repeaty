@@ -1,13 +1,56 @@
 <script setup lang="ts">
 import { UiButton } from '../components/ui'
-import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { Copy, Minus, Repeat2, Square, X } from '@lucide/vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEventListener } from '@vueuse/core'
 import { t } from '../i18n'
+import { useOptionalShellBridge } from '../app/createApplication'
 import { createWindowControls } from './window-controls'
 import { windowCloseFailed } from './window-close-guard'
 import { createSnapRegionController, nativeSnapDriver, snapRegion } from './snap-layout'
+import { displayFilesystemPath } from './display-path'
+import { recentWorkspace, workspaceStatus } from './workspaces'
+import { automaticBackupReport } from './workspace-backups'
+
+function workspaceFolderName(rawPath: string): string {
+  const path = displayFilesystemPath(rawPath)
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+}
+
+const shellBridge = useOptionalShellBridge()
+const activeWorkspaceName = computed(() =>
+  workspaceStatus.value?.active ? workspaceFolderName(workspaceStatus.value.active.path) : '',
+)
+
+watch(
+  [workspaceStatus, automaticBackupReport],
+  ([status, report]) => {
+    const activeToken = status?.active?.token
+    const activeReport = activeToken && report?.token === activeToken ? report : undefined
+    const failedTarget = activeReport?.reports.find((entry) => Boolean(entry.error))
+    const autoBackupError = activeReport?.error
+      ? activeReport.error.message || '自动备份失败'
+      : (failedTarget?.error ?? null)
+    shellBridge?.updateDesktopShell({
+      workspace: status?.active
+        ? {
+            id: status.active.id,
+            name: workspaceFolderName(status.active.path),
+            path: displayFilesystemPath(status.active.path),
+          }
+        : null,
+      recent: (status?.recent ?? []).map((entry) => ({
+        id: entry.id,
+        name: workspaceFolderName(entry.path),
+        path: displayFilesystemPath(entry.path),
+        open: () => recentWorkspace(entry.path, entry.id),
+      })),
+      autoBackupError,
+    })
+  },
+  { immediate: true },
+)
 
 const appWindow = getCurrentWindow()
 const controls = createWindowControls(appWindow)
@@ -106,6 +149,7 @@ onMounted(() => {
   void snap.start()
 })
 onUnmounted(() => {
+  shellBridge?.updateDesktopShell(null)
   observer?.disconnect()
   stopGeometry()
   controls.dispose()
@@ -117,7 +161,9 @@ onUnmounted(() => {
     <div class="desktop-titlebar" :class="{ 'is-unfocused': !focused }">
       <div class="desktop-titlebar-drag" data-tauri-drag-region>
         <Repeat2 :size="16" :stroke-width="2" aria-hidden="true" />
-        <span class="desktop-titlebar-name">Repeaty</span>
+        <span class="desktop-titlebar-name">{{
+          activeWorkspaceName ? `Repeaty — ${activeWorkspaceName}` : 'Repeaty'
+        }}</span>
         <span v-if="failed || windowCloseFailed" class="desktop-titlebar-error" role="alert">
           {{ t('窗口操作失败，请重试。') }}
         </span>
@@ -199,6 +245,10 @@ onUnmounted(() => {
   font-size: var(--font-size-meta);
   font-weight: var(--font-weight-medium);
   letter-spacing: 0.1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .desktop-titlebar-error {
   margin-left: 12px;

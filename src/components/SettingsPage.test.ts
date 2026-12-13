@@ -19,9 +19,13 @@ vi.mock('../plugins', () => ({
 vi.mock('../plugins/manager', () => ({
   usePluginManager: () => ({ pluginScope: boundary.state.scope }),
 }))
-vi.mock('../settings/application', () => ({
-  createApplicationSettings: () => boundary.state.application,
-}))
+vi.mock('../settings/application', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../settings/application')>()
+  return {
+    ...actual,
+    createApplicationSettings: () => boundary.state.application,
+  }
+})
 let app: App | undefined
 let host: HTMLDivElement
 const originalMatchMedia = window.matchMedia
@@ -297,4 +301,24 @@ it('uses the canonical localized title for connections.capture across locales', 
   setLocale('en')
   await nextTick()
   expect(category('connections.capture').textContent?.trim()).toBe('Quick capture')
+})
+
+it('resolves legacy connections.sync focusCategory alias to workspace.sync', async () => {
+  boundary.state.application.push({
+    ownerId: 'application',
+    scope: 'one',
+    isCurrent: () => true,
+    contribution: {
+      id: 'sync',
+      title: '设备同步',
+      category: [
+        { id: 'workspace', title: '工作目录' },
+        { id: 'sync', title: '设备同步' },
+      ],
+      fields: [{ key: 'relay', label: 'Relay', modelValue: '', onChange() {} }],
+    },
+  })
+  mount({ focusCategory: 'connections.sync' })
+  await nextTick()
+  expect(category('workspace.sync').getAttribute('aria-selected')).toBe('true')
 })

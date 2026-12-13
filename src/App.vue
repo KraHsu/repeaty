@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch, onScopeDispose } from 'vue'
+import { computed, defineAsyncComponent, watch, onScopeDispose } from 'vue'
 import UApp from '@nuxt/ui/components/App.vue'
 import { en, zh_cn, zh_tw, de, es, fr, it, ja, ko, pl, pt_br, ru } from '@nuxt/ui/locale'
 import AppSidebar from './app/views/AppSidebar.vue'
@@ -65,6 +65,8 @@ const {
   workspace,
   library,
   ready,
+  busy,
+  offline,
   loadError,
   refreshClock,
   tab,
@@ -74,6 +76,14 @@ const {
   mixed,
   navigate,
   run,
+  settingsTarget,
+  settingsCategory,
+  settingsCategoryToken,
+  detailsTarget,
+  workspaceFocusPendingToken,
+  configurePlugin,
+  configureSettings,
+  showPluginDetails,
 } = application
 const {
   width: sidebarWidth,
@@ -105,35 +115,12 @@ const {
   resizeWithKeyboard: resizeLogWithKeyboard,
   resetHeight: resetLogHeight,
 } = useLogPanelLayout({ scope: workspace.scope, ready })
-const settingsTarget = ref<string>()
-const settingsCategory = ref<string>()
-const detailsTarget = ref<string>()
-function configurePlugin(id: string) {
-  navigate('settings', () => {
-    settingsCategory.value = undefined
-    settingsTarget.value = id
-  })
-}
-function configureSettings(category: string) {
-  navigate('settings', () => {
-    settingsTarget.value = undefined
-    settingsCategory.value = category
-  })
-}
-function showPluginDetails(id: string) {
-  navigate('plugins', () => {
-    detailsTarget.value = id
-  })
-}
-watch(tab, (page) => {
-  if (page !== 'settings') settingsTarget.value = undefined
-  if (page !== 'settings') settingsCategory.value = undefined
-  if (page !== 'plugins') detailsTarget.value = undefined
-})
+const workspaceBrowserProps = computed<Record<string, unknown>>(() =>
+  desktopEdition
+    ? { focusPendingToken: workspaceFocusPendingToken.value }
+    : { beforeChange: application.beforeLeave },
+)
 watch(workspace.scope, () => {
-  settingsTarget.value = undefined
-  settingsCategory.value = undefined
-  detailsTarget.value = undefined
   closePageGrid()
 })
 watch([tab, review, mixed], () => {
@@ -205,7 +192,7 @@ watch([tab, review, mixed], () => {
               (!workspaceAvailable && tab !== 'settings' && tab !== 'plugins'))
           "
           :workspace="workspace"
-          v-bind="desktopEdition ? {} : { beforeChange: application.beforeLeave }"
+          v-bind="workspaceBrowserProps"
           @changed="refreshClock"
         />
         <SettingsPage
@@ -215,7 +202,11 @@ watch([tab, review, mixed], () => {
           :sync-settings="SyncSettingsPanel"
           :focus-plugin="settingsTarget"
           :focus-category="settingsCategory"
+          :focus-category-token="settingsCategoryToken"
+          :update-ready="offline.updateReady.value"
+          :busy="busy"
           @plugin-details="showPluginDetails"
+          @apply-update="offline.applyUpdate"
         />
         <PluginPanel
           v-else-if="tab === 'plugins'"
@@ -256,7 +247,8 @@ watch([tab, review, mixed], () => {
           @reveal="(id) => run(() => workspace.revealPracticeHistory(id, workspace.scope.value))"
         />
         <SourceView v-else-if="tab === 'sources'" @settings="configureSettings" />
-        <BackupPage v-else />
+        <BackupPage v-else-if="tab === 'data'" />
+        <OverviewPage v-else />
       </main>
       <MobileCommandBar
         v-if="isMobileShell"

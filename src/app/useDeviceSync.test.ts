@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, h, ref, shallowRef } from 'vue'
+import { createApp, h, nextTick, ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import { useDeviceSync } from './useDeviceSync'
 import {
   emptySyncUiState,
   type DeviceSyncController,
   type DeviceSyncOptions,
 } from '../sync/controller'
+import type { SyncUiController, SyncUiState } from '../sync/ui'
 import type { useLibrary } from '../composables/useLibrary'
 
 const apps: { unmount(): void }[] = []
@@ -26,23 +27,31 @@ function workspace() {
     applyDeviceSync: vi.fn(async () => {}),
   } as unknown as ReturnType<typeof useLibrary>
 }
-function service(): DeviceSyncController {
+interface MockSyncController extends DeviceSyncController {
+  state: ShallowRef<SyncUiState>
+}
+function service(): MockSyncController {
   return {
     state: shallowRef({ ...emptySyncUiState(), available: true }),
     run: vi.fn(async () => {}),
     refresh: vi.fn(async () => {}),
     dispose: vi.fn(async () => {}),
+    setAutoApply: vi.fn(),
+    flushAutoApplyIfReady: vi.fn(async () => true),
   }
 }
 function mount(
   reader: ReturnType<typeof useLibrary>,
   factory: (options: DeviceSyncOptions) => Promise<DeviceSyncController>,
+  blockedReason: Ref<string | null> = ref(null),
+  onFacade?: (facade: SyncUiController) => void,
 ) {
   const host = document.createElement('div')
   document.body.append(host)
   const app = createApp({
     setup() {
-      useDeviceSync(reader, ref(null), undefined, factory)
+      const facade = useDeviceSync(reader, blockedReason, undefined, factory)
+      onFacade?.(facade)
       return () => h('div')
     },
   })
@@ -152,4 +161,74 @@ it('serializes a late factory disposal before a new owner of the same workspace 
   await flush()
   expect(nextFactory).toHaveBeenCalledOnce()
   expect(next.refresh).toHaveBeenCalledOnce()
+})
+
+it('flushes deferred auto-apply when blockedReason transitions to null and forwards auto-apply helpers', async () => {
+  const reader = workspace()
+  const controller = service()
+  const blocked = ref<string | null>('请先结束当前复习，再合入同步更新。')
+  let facade!: SyncUiController
+  mount(
+    reader,
+    vi.fn(async () => controller),
+    blocked,
+    (value) => {
+      facade = value
+    },
+  )
+  await flush()
+
+  controller.state.value = {
+    ...controller.state.value,
+    autoApply: true,
+    autoApplyPending: true,
+    pending: 3,
+  }
+  await nextTick()
+  await flush()
+  expect(controller.flushAutoApplyIfReady).not.toHaveBeenCalled()
+
+  // Unblocking while busy waits until sync finishes and returns to idle.
+  controller.state.value = { ...controller.state.value, phase: 'busy' }
+  blocked.value = null
+  await nextTick()
+  await flush()
+  expect(controller.flushAutoApplyIfReady).not.toHaveBeenCalled()
+
+  controller.state.value = { ...controller.state.value, phase: 'idle' }
+  await nextTick()
+  await flush()
+  expect(controller.flushAutoApplyIfReady).toHaveBeenCalledOnce()
+
+  facade.setAutoApply?.(false)
+  expect(controller.setAutoApply).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+it('isolates auto-apply flush across workspace switches so disposed controllers never flush', async () => {
+  const reader = workspace()
+  const first = service()
+  const second = service()
+  const blocked = ref<string | null>('请先结束当前复习，再合入同步更新。')
+  let created = 0
+  const factory = vi.fn(async () => (++created === 1 ? first : second))
+  mount(reader, factory, blocked)
+  await flush()
+
+  first.state.value = { ...first.state.value, autoApply: true, autoApplyPending: true }
+  await nextTick()
+
+  // Switch workspace in the same tick as unblocking: old controller must be disposed, not flushed.
+  ;(reader.scope as { value: string }).value = 'local:workspace:second'
+  blocked.value = null
+  await nextTick()
+  await flush()
+
+  expect(first.flushAutoApplyIfReady).not.toHaveBeenCalled()
+  expect(first.dispose).toHaveBeenCalledOnce()
+  expect(second.flushAutoApplyIfReady).not.toHaveBeenCalled()
+
+  second.state.value = { ...second.state.value, autoApply: true, autoApplyPending: true }
+  await nextTick()
+  await flush()
+  expect(second.flushAutoApplyIfReady).toHaveBeenCalledOnce()
 })
