@@ -13,6 +13,7 @@ import {
   sourceExcerpt,
 } from '../../src/core/sources'
 import { exportArchive } from '../../src/core/archive'
+import { clickSourceReaderAction } from './source-controls'
 import { reviewCard } from '../../src/core/scheduler'
 import { sourceQuote, sourceText } from './source-flow'
 import { selectForExcerpt } from './source-excerpt-flow'
@@ -241,7 +242,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
   await selectForExcerpt(page)
   await page.getByRole('button', { name: '查看已有摘录', exact: true }).click()
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.getByRole('button', { name: '开始一轮阅读', exact: true }).click()
+  await page.getByRole('button', { name: '开始今日阅读', exact: true }).click()
   const round = page.getByRole('region', { name: '本轮阅读', exact: true })
   const counter = await round.textContent()
   await page
@@ -265,14 +266,14 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
 
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: '导航原文' }).click()
   await excerptRow(page, '开头摘录🙂')
     .getByRole('button', { name: '打开摘录「开头摘录🙂」', exact: true })
     .click()
-  await page.getByRole('button', { name: '删除材料', exact: true }).click()
+  await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.reload()

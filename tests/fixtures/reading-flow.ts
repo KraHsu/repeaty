@@ -16,6 +16,7 @@ import {
   isMobileSourceReader,
   openMobileSourceIfList,
   showSourceText,
+  waitForReadingPositionSaved,
 } from './source-controls'
 
 export const readingText = Array.from(
@@ -64,8 +65,7 @@ export async function moveReading(page: Page, fraction: number) {
   }, fraction)
 }
 export async function saveReading(page: Page) {
-  await page.getByRole('button', { name: '保存阅读位置', exact: true }).click()
-  await expect(page.locator('.reading-progress')).toHaveAttribute('data-reading-status', 'saved')
+  await waitForReadingPositionSaved(page)
 }
 
 export async function readingFlow(page: Page, read: () => Promise<Library>, info: TestInfo) {
@@ -134,7 +134,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   await clickMainNav(page, 'Sources')
   await exitMobileSourceReader(page)
   await page.locator('.source-list-title').filter({ hasText: markdown.title }).click()
-  await clickSourceReaderAction(page, 'Save reading position')
+  await saveReading(page)
   if (await isMobileSourceReader(page)) {
     await expect(page.locator('.reading-progress')).toHaveAttribute('data-reading-status', 'saved')
     await exitMobileSourceReader(page)
@@ -154,10 +154,10 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   await clickMainNav(page, '备份与恢复')
   // Leaving the reader flushes its latest position. Compare the backup to that
   // persisted state, including the exact timestamp, rather than the pre-flush state.
-  await expect(page.getByRole('heading', { name: '数据与备份', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '备份与恢复', exact: true })).toBeVisible()
   const backedUp = (await read()).sources.find((source) => source.id === markdown.id)!.reading!
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
   const archive = await parseArchive(new Blob([bytes]))
   expect(archive.library.sources.find((source) => source.id === markdown.id)!.reading).toEqual(

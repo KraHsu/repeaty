@@ -133,16 +133,18 @@ function inspectLog(logId: number, dismissModalId?: number) {
   overflow: visible;
   pointer-events: none;
 }
-/* While an application modal is open, anchor floating notifications near the top
-   center so they stay visible without covering modal footer action buttons. */
-body:has([data-app-modal-content]) .notification-center {
+/* While an application modal or sticky reader selection action bar is open, anchor
+   floating notifications near the top center so they stay visible without covering
+   bottom action buttons. */
+body:has([data-app-modal-content], .source-excerpt-action) .notification-center {
   top: 12px;
   bottom: auto;
   left: 50%;
   right: auto;
   transform: translateX(-50%);
 }
-body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
+body:has(.desktop-window):has([data-app-modal-content], .source-excerpt-action)
+  .notification-center {
   top: 48px;
 }
 .notification-stack {
@@ -205,7 +207,7 @@ body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
     bottom: calc(14px + var(--log-panel-offset, 0px));
     width: min(360px, calc(100vw - 32px));
   }
-  body:has([data-app-modal-content]) .notification-center {
+  body:has([data-app-modal-content], .source-excerpt-action) .notification-center {
     top: 10px;
     bottom: auto;
     left: 50%;
@@ -213,7 +215,8 @@ body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
     width: min(360px, calc(100vw - 24px));
     transform: translateX(-50%);
   }
-  body:has(.desktop-window):has([data-app-modal-content]) .notification-center {
+  body:has(.desktop-window):has([data-app-modal-content], .source-excerpt-action)
+    .notification-center {
     top: 46px;
   }
   /* On <= 720px non-desktop mobile shell, anchor toasts below MobileTopBar so they

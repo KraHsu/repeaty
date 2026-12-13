@@ -203,7 +203,7 @@ it('keeps reading priority persisted on failure and resets adaptive feedback to 
   await nextTick()
   expect(priority.textContent).toContain('普通')
   const schedule = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
-    button.textContent?.includes('读过，安排下次'),
+    button.textContent?.includes('读完 · 安排下次'),
   )!
   expect(schedule).toBeDefined()
   schedule.click()

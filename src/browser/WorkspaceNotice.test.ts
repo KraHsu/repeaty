@@ -19,6 +19,7 @@ it('only protects unsaved trial changes in the active scope and removes the list
   }
   const app = createApp(WorkspaceNotice, { scope: 'trial' }).use(pinia)
   app.mount(host)
+  expect(host.querySelectorAll('button[type="submit"]')).toHaveLength(0)
   const leaving = () => {
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)

@@ -1,4 +1,5 @@
 import { selectUiValue } from './fixtures/ui-flow'
+import { clickSourceReaderAction, sourcePriorityControl } from './fixtures/source-controls'
 import { test, expect } from './fixtures/empty-workspace'
 import { storedLibrary } from './fixtures/stored-library'
 import {
@@ -61,7 +62,7 @@ test('a failed next-source save retains the current round and position for retry
     page.getByRole('region', { name: '本轮阅读', exact: true, includeHidden: true }),
   ).toContainText('第 1 篇，共 2 篇')
   expect(await read(page)).toEqual(before)
-  await page.getByRole('button', { name: '稍后阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '稍后阅读')
   const dialog = page.getByRole('dialog', { name: '稍后阅读', exact: true })
   await dialog.getByRole('button', { name: /^3 天后/ }).click()
   const date = await dialog.getByLabel('下次阅读日期').inputValue()
@@ -146,7 +147,7 @@ test('a quota error preserves the last saved position and can retry the pending 
   await page.evaluate(() => {
     ;(window as unknown as { failReading: boolean }).failReading = false
   })
-  await page.getByRole('button', { name: '重试保存位置' }).click()
+  await page.locator('.reading-progress').getByRole('button', { name: '重试', exact: true }).click()
   await expect(page.locator('.reading-progress')).toHaveAttribute('data-reading-status', 'saved')
   expect((await read(page)).sources[0]!.reading!.offset).toBeGreaterThan(
     before.sources[0]!.reading!.offset,
@@ -175,19 +176,19 @@ test('a failed queue write retains its material, position and arrangement for a 
       return original.apply(this, args)
     }
   })
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.getByRole('alert')).toContainText('存储空间不足')
   expect(await read(page)).toEqual(before)
   await expect(page.getByRole('heading', { name: 'Queue retry', exact: true })).toBeVisible()
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
+  await selectUiValue(await sourcePriorityControl(page), '1')
   await expect(page.getByRole('alert')).toContainText('存储空间不足')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', 'inherit')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', 'inherit')
   expect(await read(page)).toEqual(before)
   await page.evaluate(() => ((window as unknown as { failQueue: boolean }).failQueue = false))
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
+  await selectUiValue(await sourcePriorityControl(page), '1')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
   expect((await read(page)).sources[0]!.studyPriority).toBe(1)
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.getByRole('heading', { name: '暂无待阅读材料', exact: true })).toBeVisible()
   await queueView(page, '已归档')
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
@@ -216,7 +217,7 @@ test('changing priority across list pages keeps the current material and support
   }
   const archive = (await exportArchive(library, async (id) => assets.get(id)))!
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'pages.repeaty',
     mimeType: 'application/zip',
@@ -228,7 +229,7 @@ test('changing priority across list pages keeps the current material and support
   await expect(page.locator('.source-list-title')).toHaveCount(20)
   await page.locator('.source-list-title').filter({ hasText: 'Page 01' }).click()
   await moveReading(page, 0.45)
-  const priority = page.getByLabel('学习优先级', { exact: true })
+  const priority = await sourcePriorityControl(page)
   await selectUiValue(priority, '9')
   await expect(priority).toHaveAttribute('value', '9')
   await expect(page.locator('.source-list-pages')).toContainText('2 / 2')

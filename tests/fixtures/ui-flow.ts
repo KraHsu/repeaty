@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /** Select a real, portalled Nuxt UI option by its public field value or label. */
 export async function selectUiValue(control: Locator, value: string | { label: string }) {
@@ -11,4 +11,68 @@ export async function selectUiValue(control: Locator, value: string | { label: s
         })
       : control.page().getByRole('option', { name: value.label, exact: true })
   await target.click()
+}
+
+/** Expand the NoteEditor collapsible ("更多选项" / "More options") when collapsed. */
+export async function openNoteEditorMore(scope: Page | Locator) {
+  const trigger = scope.locator('.note-desktop-more-trigger, .note-more-toggle').first()
+  if ((await trigger.isVisible()) && (await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  }
+}
+
+/** Expand the Deck editor study rules collapsible ("学习规则（可稍后修改）") when collapsed. */
+export async function openDeckRules(scope: Page | Locator) {
+  const trigger = scope.locator('.deck-rules-trigger').first()
+  if ((await trigger.isVisible()) && (await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  }
+}
+
+/** Trigger an action from a card table row's `⋯` overflow menu. */
+export async function clickCardRowMenuAction(row: Locator, name: string | RegExp) {
+  await row.locator('.row-menu-trigger').click()
+  await row
+    .page()
+    .getByRole('menuitem', { name, exact: typeof name === 'string' })
+    .click()
+}
+
+/** Trigger an action inside the Card Collection batch bar's "更多" overflow menu. */
+export async function clickBatchMoreAction(page: Page, name: string | RegExp) {
+  await page
+    .locator('.batch-panel')
+    .getByRole('button', { name: /^(更多|More)$/ })
+    .click()
+  await page.getByRole('menuitem', { name, exact: typeof name === 'string' }).click()
+}
+
+/** Expand the "其他格式" / "Other formats" collapsible on BackupPage and click legacy JSON export. */
+export async function clickExportLegacyJson(page: Page, english = false) {
+  const trigger = page.getByRole('button', {
+    name: english ? 'Other formats' : '其他格式',
+    exact: true,
+  })
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  }
+  await page
+    .getByRole('button', {
+      name: english ? 'Export compatibility format' : '导出兼容格式',
+      exact: true,
+    })
+    .click()
+}
+
+/** Expand the PluginPanel "技术信息" collapsible and click "重新扫描插件". */
+export async function rescanPlugins(page: Page) {
+  const trigger = page.locator('.plugin-tech-trigger').first()
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  }
+  await page.getByRole('button', { name: '重新扫描插件', exact: true }).click()
 }

@@ -10,6 +10,7 @@ export const attachmentMessages = {
   当前内容: 'Current content',
   历史快照: 'Snapshots',
   退役内容: 'Retired content',
+  已停用内容: 'Deactivated content',
   草稿: 'Drafts',
   撤销历史: 'Undo history',
   插件和设置: 'Plugins and settings',

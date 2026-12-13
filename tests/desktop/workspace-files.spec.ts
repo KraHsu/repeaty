@@ -80,7 +80,7 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
   )
   await scan(page, path)
   await page.getByRole('button', { name: '接受修改', exact: true }).click()
-  await expect(confirmation).toContainText('退役 1 张')
+  await expect(confirmation).toContainText('停用 1 张（保留记录，可恢复）')
   expect((await storedLibrary(page)).cards).toHaveLength(2)
   await confirmation.getByRole('button', { name: '确认接受', exact: true }).click()
   await expect(confirmation).toHaveCount(0)

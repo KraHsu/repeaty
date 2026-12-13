@@ -43,7 +43,33 @@ export async function openMobileSourceIfList(page: Page, title?: string) {
   await expect(page.locator('.sources-page.source-mobile-reader-active')).toBeVisible()
 }
 
-/** Click a source reader action directly on desktop, or via the mobile `⋯` actions sheet when inside Direction B mobile reader. */
+const SCHEDULE_MENU_ACTIONS = new Set([
+  '稍后阅读',
+  '归档材料',
+  '重置间隔',
+  '加入待阅读',
+  'Read later',
+  'Archive',
+  'Reset interval',
+  'Read now',
+])
+
+const MATERIAL_MENU_ACTIONS = new Set([
+  '编辑正文',
+  '编辑材料信息',
+  '历史版本',
+  '从头阅读',
+  '导出原文',
+  '删除材料',
+  'Edit text',
+  'Edit source details',
+  'Previous versions',
+  'Read from beginning',
+  'Export source',
+  'Delete source',
+])
+
+/** Click a source reader action directly when visible, or open the matching desktop split/overflow dropdown or mobile `⋯` sheet. */
 export async function clickSourceReaderAction(page: Page, name: string | RegExp) {
   const exact = typeof name === 'string'
   if (await isMobileSourceReader(page)) {
@@ -63,7 +89,49 @@ export async function clickSourceReaderAction(page: Page, name: string | RegExp)
     await sheet.getByRole('button', { name, exact }).click()
     return
   }
-  await page.getByRole('button', { name, exact }).click()
+  const direct = page.getByRole('button', { name, exact })
+  if (await direct.first().isVisible()) {
+    await direct.first().click()
+    return
+  }
+  const label = typeof name === 'string' ? name : ''
+  if (SCHEDULE_MENU_ACTIONS.has(label)) {
+    await page.locator('.source-reader-heading .source-split-trigger').click()
+    await page.getByRole('menuitem', { name, exact }).click()
+    return
+  }
+  if (MATERIAL_MENU_ACTIONS.has(label)) {
+    await page.locator('.source-reader-heading .source-more-menu').click()
+    await page.getByRole('menuitem', { name, exact }).click()
+    return
+  }
+  await direct.click()
+}
+
+/** Wait for automatic reading-position persistence to settle. */
+export async function waitForReadingPositionSaved(page: Page) {
+  await expect(page.locator('.reading-progress')).toHaveAttribute('data-reading-status', 'saved', {
+    timeout: 15_000,
+  })
+}
+
+/** Ensure the source context sidebar (properties, links, annotations, excerpts) is open. */
+export async function openSourceContext(page: Page) {
+  const panel = page.locator('.source-context-panel')
+  if (await panel.isVisible()) return
+  const toggle = page
+    .locator('.source-reader-heading')
+    .getByRole('button', { name: /^(上下文|Context)$/ })
+  if (await toggle.isVisible()) {
+    await toggle.click()
+    await expect(panel).toBeVisible()
+  }
+}
+
+/** Return the source priority combobox in the context sidebar, opening the sidebar if needed. */
+export async function sourcePriorityControl(page: Page) {
+  await openSourceContext(page)
+  return page.locator('.source-context-panel').getByLabel(/^(优先级|Priority)$/)
 }
 
 export async function showSourceFilters(page: Page) {

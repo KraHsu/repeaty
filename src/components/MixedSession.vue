@@ -353,7 +353,7 @@ defineExpose({
       <h2>{{ t('本轮混合学习结束') }}</h2>
       <p>{{ t('本轮材料已处理完，当前没有可复习卡片。') }}</p>
       <UiButton variant="primary" type="button" :disabled="locked" @click="close">
-        {{ t('返回学习概览') }}
+        {{ t('回到学习概览') }}
       </UiButton>
     </div>
   </section>
@@ -386,7 +386,12 @@ p {
   .mixed-header {
     padding: 1.25rem;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-header {
+}
+</style>
+
+<style>
+@media (max-width: 720px) {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-header {
     position: sticky;
     top: 0;
     z-index: 25;
@@ -401,11 +406,11 @@ p {
     border-bottom: 1px solid var(--ui-border-muted);
     max-width: 100%;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-header > div:first-child {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-header > div:first-child {
     min-width: 0;
     flex: 1 1 8rem;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-header h1 {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-header h1 {
     font-size: 0.9375rem;
     line-height: 1.25;
     margin: 0;
@@ -413,7 +418,7 @@ p {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-header p[role='status'] {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-header p[role='status'] {
     font-size: 0.75rem;
     line-height: 1.25;
     margin: 2px 0 0;
@@ -422,17 +427,17 @@ p {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-header .form-note {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-header .form-note {
     display: none;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-actions {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-actions {
     flex-wrap: nowrap;
     flex-shrink: 0;
     gap: 4px;
     max-width: 100%;
     overflow-x: auto;
   }
-  :global(.app-layout:not(.desktop-window)) .mixed-actions :deep(.ui-button) {
+  .app-layout:not(.desktop-window) .mixed-session .mixed-actions .ui-button {
     min-height: 44px;
     height: 44px;
     padding-inline: 8px;

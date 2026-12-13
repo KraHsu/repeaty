@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { openSettings, selectSettingsCategory } from './fixtures/settings-flow'
+import { openNoteEditorMore } from './fixtures/ui-flow'
 
 // Playwright's Chromium defaults include --hide-scrollbars. These checks and
 // screenshots exercise the rails users actually see in Chrome and WebView.
@@ -191,14 +192,26 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   await page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true }).click()
   await page.getByRole('button', { name: '添加卡片', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
-  const metaBoxes = await dialog
-    .locator('.note-metadata > .form-field')
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
-  expect(metaBoxes).toHaveLength(4)
-  for (const top of metaBoxes) expect(Math.abs(top - metaBoxes[0]!)).toBeLessThanOrEqual(2)
+  await expect(dialog.locator('.note-field-deck')).toBeVisible()
+  await expect(dialog.locator('.note-desktop-more-trigger')).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
   expect(
     await dialog.locator('.editor-scroll').evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
   ).toBe(true)
+  await openNoteEditorMore(dialog)
+  const metaBoxes = await dialog
+    .locator('.note-metadata-secondary > .form-field')
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+  expect(metaBoxes).toHaveLength(3)
+  for (const top of metaBoxes) expect(Math.abs(top - metaBoxes[0]!)).toBeLessThanOrEqual(2)
+  await dialog.locator('.note-desktop-more-trigger').click()
+  await expect
+    .poll(() =>
+      dialog.locator('.editor-scroll').evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+    )
+    .toBe(true)
   const sidesWidthBefore = await dialog
     .locator('.note-sides')
     .evaluate((el) => el.getBoundingClientRect().width)

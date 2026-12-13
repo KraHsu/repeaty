@@ -74,8 +74,14 @@ test('automatically detects saves and renames, keeps a review stable, and refuse
   await expect(page.locator('.card-question')).toContainText('保存时的原题目')
   unchangedLearning(await storedLibrary(page), before)
   await openFiles(page)
-  await page.locator('.workspace-file').filter({ hasText: doc.path }).click()
-  await expect(page.locator('.workspace-raw')).toContainText('外部第一次修改')
+  // Combined PR 1 + PR 2 handoff: clicking pending workspace badge lands directly on pending + diff.
+  await expect(
+    page.locator('.workspace-file-scope').getByRole('button', { name: /待处理/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    page.locator('.workspace-versions').getByRole('button', { name: /差异对比/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.workspace-diff')).toContainText('外部第一次修改')
   await page.getByRole('button', { name: '接受修改', exact: true }).click()
   const modal = page.getByRole('dialog', { name: '接受文件修改', exact: true })
   await expect(modal).toBeVisible()
@@ -86,12 +92,39 @@ test('automatically detects saves and renames, keeps a review stable, and refuse
   await expect(modal.getByLabel('内容格式')).toHaveAttribute('value', 'markdown')
   unchangedLearning(await storedLibrary(page), before)
   await modal.getByRole('button', { name: '取消', exact: true }).click()
-  await expect(page.locator('.workspace-raw')).toContainText('外部第二次修改')
+  await expect(page.locator('.workspace-diff')).toContainText('外部第二次修改')
   await page.getByRole('button', { name: '接受修改', exact: true }).click()
   await modal.getByRole('button', { name: '确认接受', exact: true }).click()
   await expect(modal).toHaveCount(0)
   await expect(pending(page)).toHaveCount(0)
   expect(values<Note>((await storedLibrary(page)).notes)[0]!.front).toContain('外部第二次修改')
+  // Leaving and re-entering Library with 0 pending changes opens in "全部", not stale "待处理".
+  await page.getByRole('button', { name: '学习概览', exact: true }).click()
+  await openFiles(page)
+  await expect(
+    page.locator('.workspace-file-scope').getByRole('button', { name: /全部/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '学习概览', exact: true }).click()
+  await writeFile(join(root, doc.path), doc.raw.replace('保存时的原题目', '通过关注中心进入'))
+  await expect(pending(page)).toHaveText('1')
+  // Attention Center handoff also lands directly on pending + diff.
+  const attentionChip = page.locator('.topbar-attention-trigger')
+  await expect(attentionChip).toBeVisible()
+  await attentionChip.click()
+  await page.locator('.attention-panel').getByRole('button', { name: '前往', exact: true }).click()
+  await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
+  await expect(
+    page.locator('.workspace-file-scope').getByRole('button', { name: /待处理/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(
+    page.locator('.workspace-versions').getByRole('button', { name: /差异对比/ }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.workspace-diff')).toContainText('通过关注中心进入')
+  await page.getByRole('button', { name: '接受修改', exact: true }).click()
+  await modal.getByRole('button', { name: '确认接受', exact: true }).click()
+  await expect(modal).toHaveCount(0)
+  await expect(pending(page)).toHaveCount(0)
+  await page.locator('.workspace-file-scope').getByRole('button', { name: /全部/ }).click()
   await mkdir(join(root, 'notes/子目录'))
   await rename(join(root, doc.path), join(root, 'notes/子目录/新名字.md'))
   await expect(
@@ -156,8 +189,8 @@ test('detects referenced attachment replacements without changing accepted bytes
       ),
     )
     .toBeGreaterThan(0)
-  await expect(page.locator('.workspace-raw')).not.toContainText('重新聚焦后看到的修改')
+  await expect(page.locator('.workspace-document')).not.toContainText('重新聚焦后看到的修改')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(page.locator('.workspace-raw')).toContainText('重新聚焦后看到的修改')
+  await expect(page.locator('.workspace-diff')).toContainText('重新聚焦后看到的修改')
   unchangedLearning(await storedLibrary(page), accepted)
 })

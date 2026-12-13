@@ -13,6 +13,7 @@ import {
 import { exportArchive } from '../../src/core/archive'
 import { reviewCard } from '../../src/core/scheduler'
 import { queueView } from './reading-queue-flow'
+import { sourcePriorityControl } from './source-controls'
 import { importReading, moveReading, readingText, saveReading } from './reading-flow'
 import { saveIndependentExcerpt, selectForExcerpt } from './source-excerpt-flow'
 import { showSourceFilters } from './source-controls'
@@ -54,7 +55,7 @@ export async function restoreFilters(page: Page) {
     async (id) => assets.find((a) => a.meta.id === id)?.blob,
   ))!
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'source-filters.repeaty',
     mimeType: 'application/zip',
@@ -125,7 +126,7 @@ export async function readingFilterFlow(page: Page, read: () => Promise<Library>
   await selectUiValue(kind, 'original')
   await expect(page.getByRole('heading', { name: '没有匹配的材料', exact: true })).toBeVisible()
   await expect(filtered).toBeDisabled()
-  await expect(page.getByRole('button', { name: '开始一轮阅读', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '开始今日阅读', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: '清除筛选', exact: true }).click()
   await expect(kind).toHaveAttribute('value', 'all')
   await expect(priority).toHaveAttribute('value', 'all')
@@ -187,8 +188,8 @@ export async function readingFilterFlow(page: Page, read: () => Promise<Library>
   await expect(page.getByRole('region', { name: '本轮阅读', exact: true })).toContainText(
     '第 1 篇，共 21 篇',
   )
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '9')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '9')
+  await selectUiValue(await sourcePriorityControl(page), '9')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '9')
   await moveReading(page, 0.6)
   for (let number = 2; number <= 21; number++) {
     await page.getByRole('button', { name: '下一篇', exact: true }).click()
@@ -216,7 +217,7 @@ export async function readingFilterFlow(page: Page, read: () => Promise<Library>
   await expect(query).toHaveValue('topic')
   await query.fill('no matching title')
   await expect(filtered).toBeDisabled()
-  await page.getByRole('button', { name: '开始一轮阅读', exact: true }).click()
+  await page.getByRole('button', { name: '开始今日阅读', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Other 原文', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: '本轮阅读', exact: true })).toContainText(
     '第 1 篇，共 25 篇',
@@ -270,8 +271,8 @@ export async function filteredRoundRetry(
   fail: (enabled: boolean) => Promise<void>,
 ) {
   await importReading(page, 'Retry A', 'plain', readingText)
-  await selectUiValue(page.getByLabel('学习优先级', { exact: true }), '1')
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', '1')
+  await selectUiValue(await sourcePriorityControl(page), '1')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
   await importReading(page, 'Retry B', 'plain', readingText)
   await showSourceFilters(page)
   await selectUiValue(page.getByLabel('材料类型', { exact: true }), 'original')

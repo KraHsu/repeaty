@@ -809,3 +809,47 @@ it('uses list-to-detail drill-down with a sticky bottom action bar on mobile vie
   expect(host.querySelector('.plugin-directory')).not.toBeNull()
   expect(host.querySelector('.plugin-detail-pane')).toBeNull()
 })
+
+it('uses danger variant for Uninstall in the detail header and tucks technical info into a collapsible', async () => {
+  const noPermBundle: PluginBundle = {
+    ...bundle,
+    manifest: { ...bundle.manifest, permissions: undefined },
+  }
+  boundary.manager.pluginPackages.splice(0, 1, {
+    id: 'example',
+    trusted: true,
+    bundle: noPermBundle,
+  })
+  await mount()
+
+  // Uninstall button uses explicit danger styling right inside the header next to Enable switch.
+  const headerActions = host.querySelector('.plugin-detail-heading .plugin-primary-actions')!
+  const uninstallBtn = button('卸载插件', headerActions)
+  expect(uninstallBtn).toBeDefined()
+  expect(uninstallBtn.dataset.variant).toBe('danger')
+  expect(headerActions.querySelector('[role=switch]')).not.toBeNull()
+
+  // Rescan is tucked inside Technical info rather than the page action header.
+  const pageHeaderActions = host.querySelector('.app-page-header__actions')!
+  expect(pageHeaderActions.textContent).not.toContain('重新扫描插件')
+
+  // Technical details collapsible holds plugin id, install path, no-native-capabilities, and rescan.
+  const techSection = host.querySelector('.plugin-tech-info')!
+  expect(techSection).not.toBeNull()
+  const trigger = techSection.querySelector<HTMLButtonElement>('.plugin-tech-trigger')!
+  expect(trigger.textContent).toContain('技术信息')
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  trigger.click()
+  await settle()
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(techSection.textContent).toContain('插件标识')
+  expect(techSection.textContent).toContain('example')
+  expect(techSection.textContent).toContain('安装位置')
+  expect(techSection.textContent).toContain('无原生能力')
+  expect(techSection.textContent).toContain('重新扫描插件')
+
+  // Clicking uninstall opens a danger confirmation button.
+  uninstallBtn.click()
+  await settle()
+  expect(accept().dataset.variant).toBe('danger')
+})

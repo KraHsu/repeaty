@@ -1,4 +1,5 @@
 import { expectLearningPreserved } from '../fixtures/stored-library'
+import { rescanPlugins } from '../fixtures/ui-flow'
 import { test, expect, storedLibrary } from './fixture'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -260,7 +261,7 @@ test('discovers copied package files without executing them until their exact co
   await writeFile(join(packageDirectory, 'README.md'), copied.readme)
   const before = await storedLibrary(page)
   await openPluginManager(page)
-  await page.getByRole('button', { name: '重新扫描插件', exact: true }).click()
+  await rescanPlugins(page)
   await selectPlugin(page, 'manual-check')
   await expect(panel(page)).toContainText('此设备尚未信任此插件包')
   await expect(panel(page).getByRole('switch')).not.toBeChecked()
@@ -306,7 +307,7 @@ test('discovers copied package files without executing them until their exact co
   await writeFile(join(packageDirectory, 'main.js'), replacement.main)
   await writeFile(join(packageDirectory, 'styles.css'), replacement.styles!)
   await openPluginManager(page)
-  await page.getByRole('button', { name: '重新扫描插件', exact: true }).click()
+  await rescanPlugins(page)
   await selectPlugin(page, 'manual-check')
   await expect(panel(page)).toContainText('此设备尚未信任此插件包')
   await expect(panel(page).getByTestId('external-version')).toHaveCount(0)

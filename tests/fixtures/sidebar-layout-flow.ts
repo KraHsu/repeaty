@@ -39,8 +39,9 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true }).click()
   await page.getByRole('button', { name: '选择卡组 Sidebar icon deck', exact: true }).click()
-  await page.locator('.b-browse-deck').click()
-  await expect(page.getByRole('heading', { name: 'Sidebar icon deck', exact: true })).toBeVisible()
+  await expect(
+    page.locator('.b-focus-card').getByRole('heading', { name: 'Sidebar icon deck', exact: true }),
+  ).toBeVisible()
   const overview = page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true })
   await expect(overview).toHaveAttribute('title', '学习概览')
   await expect(overview.locator('.nav-label')).toBeHidden()

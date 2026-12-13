@@ -5,6 +5,7 @@ import {
   commitCollection,
 } from './fixtures/collection-controls'
 import { setInterfaceLanguage } from './fixtures/settings-flow'
+import { clickSourceReaderAction } from './fixtures/source-controls'
 import { test, expect } from './fixtures/empty-workspace'
 import { storedLibrary } from './fixtures/stored-library'
 import {
@@ -50,7 +51,7 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   ).toBeUndefined()
   await showSourceText(page)
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出原文', exact: true }).click()
+  await clickSourceReaderAction(page, '导出原文')
   expect(await readFile((await (await download).path())!, 'utf8')).toBe(sourceText)
   await createExcerptCard(page)
   await page.reload()
@@ -76,7 +77,7 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   const sourceBeforeBackup = ((await storedLibrary(page)).sources as { value: Source }[])[0]!.value
   expect(sourceBeforeBackup).toMatchObject(source)
   const backupDownload = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const archive = await parseArchive(
     new Blob([await readFile((await (await backupDownload).path())!)]),
   )
@@ -110,7 +111,7 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   await setInterfaceLanguage(page, 'zh-CN')
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.screenshot({ path: testInfo.outputPath('sources-desktop.png'), fullPage: true })
-  await page.getByRole('button', { name: '删除材料', exact: true }).click()
+  await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.getByRole('heading', { name: '还没有学习材料' })).toBeVisible()
   const after = await storedLibrary(page)

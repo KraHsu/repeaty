@@ -14,7 +14,7 @@ import {
   selectPlugin,
 } from './settings-flow'
 import { localLibrary } from './source-excerpt-flow'
-import { selectUiValue } from './ui-flow'
+import { clickCardRowMenuAction, clickExportLegacyJson, selectUiValue } from './ui-flow'
 
 const title = '公式叶子遮挡 · 分母与根号'
 const latex = '\\frac{a+b}{c^2}=\\sqrt{x}+\\alpha'
@@ -29,7 +29,7 @@ async function prepare(page: Page, info: TestInfo) {
   initial.cards = []
   const library = addSource(initial, prepared.source, prepared.asset)
   await nav(page, '备份与恢复').click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'formula-source.json',
     mimeType: 'application/json',
@@ -104,10 +104,7 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
     await page.getByRole('button', { name: '结束复习', exact: true }).click()
 
   await nav(page, '全部卡片').click()
-  await page
-    .getByRole('button', { name: /^编辑卡片/ })
-    .first()
-    .click()
+  await clickCardRowMenuAction(page.locator('.card-table tbody tr').first(), '编辑')
   let editor = page.getByRole('dialog', { name: '编辑卡片', exact: true })
   const regionKey = graded.variant.slice(7),
     regionLabel = (note.plugin!.data.regions as { id: string; label: string }[]).find(
@@ -123,13 +120,13 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
 
   await nav(page, '备份与恢复').click()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出旧版 JSON', exact: true }).click()
+  await clickExportLegacyJson(page)
   const path = await (await download).path()
   const portable = parseBackup(await readFile(path!, 'utf8'))
   expect(portable.retired?.[0]?.cards[0]).toEqual(graded)
   expect(portable.retired?.[0]?.reviews).toEqual(rated.reviews)
   const archiveDownload = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const archivePath = await (await archiveDownload).path(),
     bytes = await readFile(archivePath!)
   const archived = await parseArchive(new Blob([new Uint8Array(bytes).buffer]))
@@ -142,10 +139,7 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.reload()
   await nav(page, '全部卡片').click()
-  await page
-    .getByRole('button', { name: /^编辑卡片/ })
-    .first()
-    .click()
+  await clickCardRowMenuAction(page.locator('.card-table tbody tr').first(), '编辑')
   editor = page.getByRole('dialog', { name: '编辑卡片', exact: true })
   await editor.getByRole('button', { name: `恢复 ${regionLabel}`, exact: true }).click()
   await editor.getByRole('button', { name: '保存卡片', exact: true }).click()
@@ -200,6 +194,7 @@ export async function imageOcclusionFlow(page: Page, info: TestInfo) {
   const originalDownload = page.waitForEvent('download')
   await reader.getByRole('button', { name: '保存原件', exact: true }).click()
   expect(await readFile((await (await originalDownload).path())!)).toEqual(bytes)
+  await reader.locator('.vo-stage').scrollIntoViewIfNeeded()
   const bounds = await reader.locator('.vo-stage').boundingBox()
   await page.mouse.move(bounds!.x + bounds!.width * 0.1, bounds!.y + bounds!.height * 0.2)
   await page.mouse.down()
@@ -246,6 +241,7 @@ export async function imageOcclusionFlow(page: Page, info: TestInfo) {
   await page.getByRole('button', { name: '制作图片遮挡题', exact: true }).click()
   const tool = page.getByRole('dialog', { name: '制作图片遮挡题', exact: true })
   await expect(tool.getByRole('button', { name: '创建 1 张卡片', exact: true })).toBeEnabled()
+  await tool.locator('.vo-stage').scrollIntoViewIfNeeded()
   const stage = await tool.locator('.vo-stage').boundingBox()
   await page.mouse.move(stage!.x + stage!.width * 0.55, stage!.y + stage!.height * 0.3)
   await page.mouse.down()

@@ -14,7 +14,7 @@ import { saveNote, type Library } from '../../src/core/model'
 export async function seedPolish(page: Page, library = fixture()) {
   await page.goto('./')
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'polish.json',
     mimeType: 'application/json',
@@ -92,8 +92,7 @@ export async function reviewPolishFlow(page: Page, read: () => Promise<Library>,
   await page.getByRole('button', { name: '显示答案', exact: true }).click()
   await expect(page.locator('.review-history-dots .history-dot')).toHaveCount(1)
   expect((await read()).reviews).toHaveLength(5)
-  await page.locator('.review-menu').click()
-  await page.getByRole('menuitem', { name: /撤销上次评分/ }).click()
+  await page.getByRole('button', { name: '撤销上次评分', exact: true }).click()
   expect((await read()).reviews).toEqual(before.reviews)
   await openPluginSettings(page)
   await page.getByLabel('翻面后才显示历史', { exact: true }).uncheck()

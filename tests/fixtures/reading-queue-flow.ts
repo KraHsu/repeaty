@@ -13,6 +13,7 @@ import {
   exitMobileSourceReader,
   isMobileSourceReader,
   openMobileSourceIfList,
+  sourcePriorityControl,
 } from './source-controls'
 
 export async function queueView(page: Page, name: '待阅读' | '稍后阅读' | '已归档' | '全部材料') {
@@ -44,12 +45,12 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   await importReading(page, 'Queue B', 'plain', 'Another material\n'.repeat(500))
   const baseline = await read()
   const first = baseline.sources.find((source) => source.title === 'Queue A')!
-  await expect(page.getByLabel('学习优先级', { exact: true })).toHaveAttribute('value', 'inherit')
+  await expect(await sourcePriorityControl(page)).toHaveAttribute('value', 'inherit')
   expect(baseline.sources.every((source) => source.priority === undefined)).toBe(true)
   await page.locator('.source-list-title').filter({ hasText: 'Queue A' }).click()
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
   await moveReading(page, 0.55)
-  const priority = page.getByLabel('学习优先级', { exact: true })
+  const priority = await sourcePriorityControl(page)
   await selectUiValue(priority, '9')
   await expect(priority).toHaveAttribute('value', '9')
   await expect(page.locator('.source-list-title')).toHaveText(['Queue B', 'Queue A'])
@@ -65,7 +66,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   await expect(page.locator('.source-list-title')).toHaveText(['Queue A', 'Queue B'])
   await moveReading(page, 0.6)
   // Do not wait for the idle save: archiving must capture the current position.
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.getByRole('heading', { name: 'Queue B', exact: true })).toBeVisible()
   const archived = (await read()).sources.find((source) => source.id === first.id)!
   expect(archived.queue?.state).toBe('archived')
@@ -100,7 +101,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
       custom: after(4),
     }
   })
-  await page.getByRole('button', { name: '稍后阅读', exact: true }).click()
+  await clickSourceReaderAction(page, '稍后阅读')
   const dialog = page.getByRole('dialog', { name: '稍后阅读', exact: true })
   const shortcuts = dialog.getByRole('group', { name: '快捷安排' })
   const tomorrowButton = shortcuts.getByRole('button', { name: /^明天/ })
@@ -186,9 +187,9 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
     await actionsSheet.getByRole('button', { name: 'Read later', exact: true }).click()
   } else {
     await expect(englishReadLaterTab).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('button', { name: 'Read now', exact: true })).toBeVisible()
-    await expect(page.getByLabel('Study priority', { exact: true })).toHaveAttribute('value', '1')
-    await page.getByLabel('Study priority', { exact: true }).click()
+    const priority = await sourcePriorityControl(page)
+    await expect(priority).toHaveAttribute('value', '1')
+    await priority.click()
     await expect(
       page.getByRole('option').filter({ has: page.locator('[data-select-value="1"]') }),
     ).toHaveAttribute('aria-selected', 'true')
@@ -196,7 +197,9 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
       .getByRole('option')
       .filter({ has: page.locator('[data-select-value="1"]') })
       .press('Escape')
-    await page.getByRole('button', { name: 'Read later', exact: true }).click()
+    await page.locator('.source-reader-heading .source-split-trigger').click()
+    await expect(page.getByRole('menuitem', { name: 'Read now', exact: true })).toBeVisible()
+    await page.getByRole('menuitem', { name: 'Read later', exact: true }).click()
   }
   const englishDialog = page.getByRole('dialog', { name: 'Read later', exact: true })
   const englishShortcuts = englishDialog.getByRole('group', { name: 'Quick schedule' })
@@ -227,7 +230,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
 
   await clickMainNav(page, '备份与恢复')
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
   const backup = await parseArchive(new Blob([bytes]))
   expect(backup.library.sources.find((source) => source.id === first.id)!.queue).toEqual(

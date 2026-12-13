@@ -68,14 +68,11 @@ const emit = defineEmits<{
   openVersions: []
   download: []
   openDelete: []
-  changeStudyPriority: [value: number | undefined]
-  changePriority: [value: string]
   openReadSchedule: []
   openDefer: []
   openIntervalReset: []
   arrange: [action: SourceQueueAction]
   reload: []
-  remember: []
   select: [sourceId: string, start: number, end: number, locator?: MaterialLocator]
   position: [update: ReadingUpdate]
   wiki: [target: string]
@@ -131,7 +128,6 @@ defineExpose({
   <section class="source-reader app-section-stack">
     <SourceReaderControls
       :source="source"
-      :library="library"
       :ancestry="ancestry"
       :queue-state="queueState"
       :mobile-reader-active="mobileReaderActive"
@@ -140,9 +136,9 @@ defineExpose({
       :in-round="inRound"
       :has-session="hasSession"
       :has-workbench="!!workbench"
-      :can-set-study-priority="!!workbench?.setPriority"
       :editing-content="editingContent"
       :editable-text="editableText"
+      :reader-ready="readerReady"
       :busy="busy"
       :saving-reading="Boolean(reading.savingId?.value)"
       :moving="moving"
@@ -160,10 +156,9 @@ defineExpose({
       @begin-edit="emit('beginEdit')"
       @open-details="emit('openDetails')"
       @open-versions="emit('openVersions')"
+      @restart-reader="reader?.restart()"
       @download="emit('download')"
       @open-delete="emit('openDelete')"
-      @change-study-priority="emit('changeStudyPriority', $event)"
-      @change-priority="emit('changePriority', $event)"
       @open-read-schedule="emit('openReadSchedule')"
       @open-defer="emit('openDefer')"
       @open-interval-reset="emit('openIntervalReset')"
@@ -198,7 +193,7 @@ defineExpose({
         "
       >
         <p v-if="readingError" class="import-warning" role="alert">{{ t(readingError) }}</p>
-        <p v-else class="form-note" role="status">
+        <p v-else class="reading-status-note" role="status">
           {{
             t(
               pendingReading
@@ -209,33 +204,15 @@ defineExpose({
             )
           }}
         </p>
-        <div class="source-actions">
-          <UiButton
-            v-if="readingError"
-            variant="ghost"
-            type="button"
-            :disabled="busy"
-            @click="reading.flush()"
-          >
-            {{ t('重试保存位置') }}
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            type="button"
-            :disabled="busy || !readerReady"
-            @click="emit('remember')"
-          >
-            {{ t('保存阅读位置') }}
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            type="button"
-            :disabled="busy || !readerReady"
-            @click="reader?.restart()"
-          >
-            {{ t('从头阅读') }}
-          </UiButton>
-        </div>
+        <UiButton
+          v-if="readingError"
+          variant="ghost"
+          type="button"
+          :disabled="busy"
+          @click="reading.flush()"
+        >
+          {{ t('重试') }}
+        </UiButton>
       </div>
       <div class="app-section-divider app-section-stack">
         <SourceReader
@@ -274,7 +251,7 @@ defineExpose({
             {{ t('查看出处') }}
           </UiButton>
           <UiButton
-            variant="primary"
+            variant="secondary"
             type="button"
             :disabled="busy || !library.decks.length"
             @click="emit('createFromWholeExcerpt')"
@@ -283,60 +260,68 @@ defineExpose({
           </UiButton>
         </div>
       </div>
-      <p v-if="duplicatesCount" class="source-duplicate" role="status">
-        <span>{{ t('这段原文已有 {count} 份摘录。', { count: duplicatesCount }) }}</span>
-        <UiButton
-          variant="ghost"
-          type="button"
-          :disabled="busy || moving"
-          @click="emit('showExcerptMatches')"
-        >
-          {{ t('查看已有摘录') }}
-        </UiButton>
-      </p>
-      <div class="source-excerpt-action">
-        <span>{{
-          excerpt ? t('已选 {count} 个字符', { count: excerpt.quote.length }) : t('尚未选取摘录')
-        }}</span>
-        <UiButton
-          variant="secondary"
-          type="button"
-          :disabled="busy || !excerpt"
-          @click="emit('openExcerpt')"
-        >
-          {{ t('保存为摘录') }}
-        </UiButton>
-        <UiButton
-          variant="primary"
-          type="button"
-          :disabled="busy || !excerpt || !library.decks.length"
-          @click="emit('createFromExcerpt')"
-        >
-          {{ t('用摘录制卡') }}
-        </UiButton>
-        <UiButton
-          v-if="canShare"
-          variant="secondary"
-          type="button"
-          :disabled="busy || !excerpt || !library.decks.length"
-          @click="emit('shareExcerpt')"
-        >
-          {{ t('通过 MCP 制卡') }}
-        </UiButton>
-        <UiButton
-          v-if="workbench"
-          variant="secondary"
-          :disabled="busy || !excerpt || !library.decks.length"
-          @click="emit('createFromExcerpt', 'cloze')"
-          >{{ t('制作挖空卡') }}</UiButton
-        >
-        <UiButton
-          v-if="workbench"
-          variant="ghost"
-          :disabled="busy || !excerpt"
-          @click="emit('addAnnotation')"
-          >{{ t('添加批注') }}</UiButton
-        >
+      <div v-if="duplicatesCount || excerpt" class="source-selection-dock">
+        <p v-if="duplicatesCount" class="source-duplicate" role="status">
+          <span>{{ t('这段原文已有 {count} 份摘录。', { count: duplicatesCount }) }}</span>
+          <UiButton
+            variant="ghost"
+            type="button"
+            :disabled="busy || moving"
+            @click="emit('showExcerptMatches')"
+          >
+            {{ t('查看已有摘录') }}
+          </UiButton>
+        </p>
+        <div v-if="excerpt" class="source-excerpt-action" role="region" :aria-label="t('选区操作')">
+          <span class="source-excerpt-count">{{
+            t('已选 {count} 个字符', { count: excerpt.quote.length })
+          }}</span>
+          <div class="source-actions">
+            <UiButton
+              variant="secondary"
+              type="button"
+              :disabled="busy"
+              @click="emit('openExcerpt')"
+            >
+              {{ t('保存为摘录') }}
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              type="button"
+              :disabled="busy || !library.decks.length"
+              @click="emit('createFromExcerpt')"
+            >
+              {{ t('用摘录制卡') }}
+            </UiButton>
+            <UiButton
+              v-if="canShare"
+              variant="ghost"
+              type="button"
+              :disabled="busy || !library.decks.length"
+              @click="emit('shareExcerpt')"
+            >
+              {{ t('发送给 AI 助手制卡') }}
+            </UiButton>
+            <UiButton
+              v-if="workbench"
+              variant="ghost"
+              type="button"
+              :disabled="busy || !library.decks.length"
+              @click="emit('createFromExcerpt', 'cloze')"
+            >
+              {{ t('制作挖空卡') }}
+            </UiButton>
+            <UiButton
+              v-if="workbench"
+              variant="ghost"
+              type="button"
+              :disabled="busy"
+              @click="emit('addAnnotation')"
+            >
+              {{ t('添加批注') }}
+            </UiButton>
+          </div>
+        </div>
       </div>
       <p v-if="!library.decks.length" class="form-note">
         {{ t('请先新建一个卡组，再用摘录制卡。') }}
@@ -349,15 +334,16 @@ defineExpose({
 <style scoped>
 .source-reader {
   min-width: 0;
-  padding: 1.75rem 2rem;
+  padding: 1.5rem 2rem;
   background: var(--ui-bg);
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
+  --app-content-gap: 0.75rem;
 }
 .source-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.375rem;
   align-items: center;
   flex-wrap: wrap;
 }
@@ -366,14 +352,14 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
+  gap: 0.375rem 0.75rem;
 }
 .reading-progress p {
   margin: 0;
+}
+.reading-status-note {
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .source-excerpt-tools {
   display: grid;
@@ -382,28 +368,42 @@ defineExpose({
 .source-excerpt-tools p {
   margin: 0;
 }
+.source-selection-dock {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 10;
+  display: grid;
+  gap: 0.5rem;
+}
 .source-duplicate {
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--ui-bg-muted);
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--app-panel-mid);
+  box-shadow: var(--shadow-card);
 }
 .source-excerpt-action {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
+  gap: 0.375rem 0.75rem;
   justify-content: space-between;
   align-items: center;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--ui-border-muted);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
+  background: var(--ui-bg);
+  box-shadow: var(--shadow-card);
   font-size: var(--font-size-caption);
   color: var(--ui-text-muted);
+}
+.source-excerpt-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1100px) {
   .source-reader {
@@ -416,6 +416,9 @@ defineExpose({
 @media (max-width: 720px) {
   .source-reader {
     padding: 1.25rem;
+  }
+  .source-selection-dock {
+    bottom: calc(var(--mobile-cmdbar-h, 62px) + var(--safe-bottom, 0px) + 0.5rem);
   }
 }
 </style>

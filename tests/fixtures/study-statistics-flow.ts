@@ -93,7 +93,7 @@ export async function studyStatisticsFlow(page: Page, info: TestInfo, workspaceS
     },
   ]
   await nav(page, '备份与恢复').click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'study-statistics.json',
     mimeType: 'application/json',

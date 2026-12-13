@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { createReusableTemplate } from '@vueuse/core'
 import { ArchiveRestore, RefreshCw, Trash2, Paperclip } from '@lucide/vue'
-import { UiButton, UiCheckbox, UiInput, UiSelect } from '../components/ui'
+import { SettingSection, UiButton, UiCheckbox, UiInput, UiSelect } from '../components/ui'
 import AppModal from '../components/AppModal.vue'
 import { locale, t } from '../i18n'
 import { workspaceStatus } from './workspaces'
@@ -13,6 +14,9 @@ import {
   type AttachmentInventory,
 } from './attachments'
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const [DefineAttachmentBody, ReuseAttachmentBody] = createReusableTemplate()
+const [DefineAttachmentActions, ReuseAttachmentActions] = createReusableTemplate()
 const client = createAttachmentClient()
 const inventory = shallowRef<AttachmentInventory>()
 const busy = ref(false),
@@ -56,7 +60,7 @@ function refLabel(key: string) {
       {
         active: t('当前内容'),
         history: t('历史快照'),
-        retired: t('退役内容'),
+        retired: t('已停用内容'),
         drafts: t('草稿'),
         undo: t('撤销历史'),
         plugins: t('插件和设置'),
@@ -138,21 +142,13 @@ watch(
 onUnmounted(cancel)
 </script>
 <template>
-  <section class="workspace-attachments" aria-labelledby="attachment-heading">
-    <header class="attachment-heading">
-      <div>
-        <h2 id="attachment-heading"><Paperclip :size="20" />{{ t('附件与空间') }}</h2>
-        <p>
-          {{
-            t('检查图片、音频、原始材料与目录文件。只有未被任何内容引用的受管附件可以移入回收站。')
-          }}
-        </p>
-      </div>
-      <UiButton :disabled="busy" @click="load"
-        ><RefreshCw :size="16" />{{ inventory ? t('重新检查') : t('检查附件') }}</UiButton
-      >
-      <UiButton v-if="busy && !pending" @click="cancel">{{ t('取消') }}</UiButton>
-    </header>
+  <DefineAttachmentActions>
+    <UiButton :disabled="busy" @click="load"
+      ><RefreshCw :size="16" />{{ inventory ? t('重新检查') : t('检查附件') }}</UiButton
+    >
+    <UiButton v-if="busy && !pending" @click="cancel">{{ t('取消') }}</UiButton>
+  </DefineAttachmentActions>
+  <DefineAttachmentBody>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="busy && !inventory" role="status">
       {{ t('正在核对附件及其引用…') }}
@@ -282,6 +278,31 @@ onUnmounted(cancel)
         >
       </div>
     </AppModal>
+  </DefineAttachmentBody>
+  <SettingSection
+    v-if="props.embedded"
+    :title="t('附件与空间')"
+    :description="
+      t('检查图片、音频、原始材料与目录文件。只有未被任何内容引用的受管附件可以移入回收站。')
+    "
+    class="workspace-attachments-embedded"
+  >
+    <template #actions><ReuseAttachmentActions /></template>
+    <ReuseAttachmentBody />
+  </SettingSection>
+  <section v-else class="workspace-attachments" aria-labelledby="attachment-heading">
+    <header class="attachment-heading">
+      <div>
+        <h2 id="attachment-heading"><Paperclip :size="20" />{{ t('附件与空间') }}</h2>
+        <p>
+          {{
+            t('检查图片、音频、原始材料与目录文件。只有未被任何内容引用的受管附件可以移入回收站。')
+          }}
+        </p>
+      </div>
+      <ReuseAttachmentActions />
+    </header>
+    <ReuseAttachmentBody />
   </section>
 </template>
 <style scoped>

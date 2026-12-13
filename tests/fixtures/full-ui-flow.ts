@@ -10,7 +10,8 @@ import { exportArchive } from '../../src/core/archive'
 import type { MediaUpload } from '../../src/core/model'
 import { readBrowserLibrary } from './adaptive-mixed-flow'
 import { setResponsiveViewport } from './viewport-flow'
-import { showSourceFilters } from './source-controls'
+import { clickSourceReaderAction, showSourceFilters } from './source-controls'
+import { openNoteEditorMore } from './ui-flow'
 
 async function dismissNotices(page: Page) {
   const close = page.getByRole('button', { name: '关闭提示', exact: true })
@@ -64,7 +65,7 @@ async function sourcePages(page: Page) {
     async (id) => uploads.find((entry) => entry.meta.id === id)?.blob,
   ))!
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择备份文件', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'full-ui-pagination.repeaty',
     mimeType: 'application/zip',
@@ -99,6 +100,7 @@ export async function fullUiFlow(page: Page, info: TestInfo) {
     .getByRole('button', { name: '选中文字挖空 · Ctrl / ⌘ + Shift + C', exact: true })
     .click()
   await expect(front).toHaveValue('The {{c1::selected text}} remains intact.')
+  await openNoteEditorMore(dialog)
   await expect(dialog.getByLabel('笔记类型', { exact: true })).toHaveAttribute('value', 'cloze')
   await dialog.getByLabel('补充说明', { exact: false }).fill('The stored answer remains intact.')
   await expect(dialog.locator('.modal-header button')).toHaveAttribute('data-variant', 'ghost')
@@ -178,7 +180,7 @@ export async function fullUiFlow(page: Page, info: TestInfo) {
   // Reading order puts the earlier due fixtures first; locate the new material via search.
   await page.getByLabel('搜索材料', { exact: true }).fill('Unified reading source')
   await page.locator('.source-list-title').filter({ hasText: 'Unified reading source' }).click()
-  await page.getByRole('button', { name: '编辑材料信息', exact: true }).click()
+  await clickSourceReaderAction(page, '编辑材料信息')
   dialog = page.getByRole('dialog', { name: '编辑材料信息', exact: true })
   await sharedControls(dialog)
   await dialog.getByLabel('材料标题', { exact: true }).fill('Discarded source title')

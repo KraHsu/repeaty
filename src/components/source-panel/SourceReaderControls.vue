@@ -1,19 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronLeft, Ellipsis, PanelRight } from '@lucide/vue'
-import { UiButton, UiSelect } from '../ui'
-import StudyPriorityField from '../StudyPriorityField.vue'
-import { studyPriorityOrigin } from '../study-priority-label'
+import { ChevronDown, ChevronLeft, Ellipsis, PanelRight } from '@lucide/vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import { UiButton } from '../ui'
+import UiStatus from '../ui/UiStatus.vue'
 import { duration, locale, t } from '../../i18n'
-import type { Library } from '../../core/model'
 import type { Source, SourceQueueAction } from '../../core/source-data'
 import type { SourceQueueState } from '../../core/source-queue'
-import { effectiveSourcePriority } from '../../core/study-priority'
-import { formatReadingDate, PRIORITY_LABELS } from './constants'
+import { formatReadingDate } from './constants'
 
 const props = defineProps<{
   source: Source
-  library: Library
   ancestry: readonly { source: Source }[]
   queueState?: SourceQueueState
   mobileReaderActive: boolean
@@ -22,9 +19,9 @@ const props = defineProps<{
   inRound: boolean
   hasSession: boolean
   hasWorkbench: boolean
-  canSetStudyPriority: boolean
   editingContent: boolean
   editableText: boolean
+  readerReady: boolean
   busy: boolean
   savingReading: boolean
   moving: boolean
@@ -45,41 +42,14 @@ const emit = defineEmits<{
   beginEdit: []
   openDetails: []
   openVersions: []
+  restartReader: []
   download: []
   openDelete: []
-  changeStudyPriority: [value: number | undefined]
-  changePriority: [value: string]
   openReadSchedule: []
   openDefer: []
   openIntervalReset: []
   arrange: [action: SourceQueueAction]
 }>()
-
-const priorityItems = computed(() =>
-  Object.entries(PRIORITY_LABELS).map(([value, label]) => ({
-    label: t(label),
-    value,
-  })),
-)
-
-const inheritedPriority = computed(() =>
-  effectiveSourcePriority(
-    { ...props.source, studyPriority: undefined, priority: undefined },
-    props.library,
-  ),
-)
-
-const inheritedPriorityOrigin = computed(() =>
-  studyPriorityOrigin(props.library, inheritedPriority.value),
-)
-
-const studyPriorityModelValue = computed(
-  () =>
-    props.source.studyPriority ??
-    (props.source.priority
-      ? ({ high: 1, normal: 5, low: 9 } as const)[props.source.priority]
-      : undefined),
-)
 
 const queueStateLabel = computed(() => {
   if (props.queueState === 'archived') return t('已归档')
@@ -88,6 +58,121 @@ const queueStateLabel = computed(() => {
       date: formatReadingDate(props.source.queue.availableOn, locale.value),
     })
   return t('待阅读')
+})
+
+const queueStatusTone = computed<'success' | 'neutral'>(() =>
+  props.queueState === 'ready' ? 'success' : 'neutral',
+)
+
+const hasInterval = computed(() =>
+  Boolean(props.source.readingIntervalDays || props.source.adaptiveReading),
+)
+
+const intervalText = computed(() => {
+  const days = props.source.adaptiveReading?.intervalDays ?? props.source.readingIntervalDays
+  return days ? duration(days, 'day') : ''
+})
+
+const scheduleDisabled = computed(() => props.busy || props.arranging || props.moving)
+
+const scheduleMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const primaryGroup: DropdownMenuItem[] = []
+  if (props.queueState !== 'archived') {
+    if (props.queueState !== 'ready') {
+      primaryGroup.push({
+        label: t('加入待阅读'),
+        icon: 'i-lucide-book-open',
+        disabled: scheduleDisabled.value,
+        onSelect: () => emit('arrange', { type: 'restore' }),
+      })
+    }
+    primaryGroup.push(
+      {
+        label: t('稍后阅读'),
+        icon: 'i-lucide-calendar-clock',
+        disabled: scheduleDisabled.value,
+        onSelect: () => emit('openDefer'),
+      },
+      {
+        label: t('归档材料'),
+        icon: 'i-lucide-archive',
+        disabled: scheduleDisabled.value,
+        onSelect: () => emit('arrange', { type: 'archive' }),
+      },
+    )
+  }
+
+  const groups: DropdownMenuItem[][] = []
+  if (primaryGroup.length) groups.push(primaryGroup)
+  if (hasInterval.value) {
+    groups.push([
+      {
+        label: t('重置间隔'),
+        icon: 'i-lucide-rotate-ccw',
+        disabled: scheduleDisabled.value,
+        onSelect: () => emit('openIntervalReset'),
+      },
+    ])
+  }
+  return groups
+})
+
+const materialMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const manageGroup: DropdownMenuItem[] = []
+  if (props.hasWorkbench && !props.hasSession && !props.editingContent && props.editableText) {
+    manageGroup.push({
+      label: t('编辑正文'),
+      icon: 'i-lucide-file-pen-line',
+      disabled: props.busy || props.moving || props.loading || props.hasError,
+      onSelect: () => emit('beginEdit'),
+    })
+  }
+  manageGroup.push({
+    label: t('编辑材料信息'),
+    icon: 'i-lucide-pencil',
+    disabled:
+      props.busy ||
+      props.moving ||
+      props.arranging ||
+      props.exporting ||
+      props.savingDetails ||
+      props.editingContent,
+    onSelect: () => emit('openDetails'),
+  })
+  if (props.source.versions?.length) {
+    manageGroup.push({
+      label: t('历史版本'),
+      icon: 'i-lucide-history',
+      disabled: props.busy || props.moving,
+      onSelect: () => emit('openVersions'),
+    })
+  }
+  manageGroup.push(
+    {
+      label: t('从头阅读'),
+      icon: 'i-lucide-rotate-ccw',
+      disabled: props.busy || !props.readerReady,
+      onSelect: () => emit('restartReader'),
+    },
+    {
+      label: t('导出原文'),
+      icon: 'i-lucide-download',
+      disabled: props.loading || props.hasError || props.exporting,
+      onSelect: () => emit('download'),
+    },
+  )
+
+  const destructiveGroup: DropdownMenuItem[] = [
+    {
+      label: t('删除材料'),
+      icon: 'i-lucide-trash-2',
+      color: 'error',
+      disabled: (props.busy && !props.savingReading) || props.exporting || props.moving,
+      onSelect: () => emit('openDelete'),
+    },
+  ]
+
+  return [manageGroup, destructiveGroup]
 })
 </script>
 
@@ -128,9 +213,9 @@ const queueStateLabel = computed(() => {
       </UiButton>
     </div>
   </header>
-  <div class="source-reader-heading">
-    <div>
-      <span v-if="source.kind === 'excerpt'" class="source-kind-badge">{{ t('摘录') }}</span>
+
+  <header class="source-reader-heading">
+    <div class="source-reader-identity">
       <nav v-if="ancestry.length > 1" class="source-ancestry" :aria-label="t('出处路径')">
         <template v-for="entry in ancestry" :key="entry.source.id">
           <span v-if="entry.source.id === source.id" aria-current="page">{{
@@ -147,155 +232,123 @@ const queueStateLabel = computed(() => {
           </UiButton>
         </template>
       </nav>
-      <h2>{{ source.title }}</h2>
-      <a v-if="source.url" :href="source.url" target="_blank" rel="noopener noreferrer">{{
-        source.url
-      }}</a>
-      <p class="form-note">
-        {{ t('保存于 {date}', { date: new Date(source.createdAt).toLocaleString(locale) }) }}
-      </p>
+      <div class="source-title-row">
+        <h2>{{ source.title }}</h2>
+        <UiStatus v-if="source.kind === 'excerpt'" tone="success">{{ t('摘录') }}</UiStatus>
+      </div>
+      <div class="source-meta-row">
+        <UiStatus :tone="queueStatusTone" class="source-state-chip">{{ queueStateLabel }}</UiStatus>
+        <span class="source-meta-item">
+          {{ t('保存于 {date}', { date: new Date(source.createdAt).toLocaleString(locale) }) }}
+        </span>
+        <span v-if="intervalText" class="source-meta-item">
+          {{ t('上次间隔：{interval}', { interval: intervalText }) }}
+        </span>
+        <a
+          v-if="source.url"
+          class="source-meta-link"
+          :href="source.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          >{{ source.url }}</a
+        >
+      </div>
     </div>
+
     <div class="source-actions source-header-actions">
       <UiButton
         v-if="inRound"
         variant="ghost"
+        type="button"
         :aria-expanded="contextOpen"
         @click="emit('toggleContext')"
-        >{{ t('上下文') }}</UiButton
       >
-      <UiButton
-        v-if="hasWorkbench && !hasSession && !editingContent && editableText"
-        variant="secondary"
-        :disabled="busy || moving || loading || hasError"
-        @click="emit('beginEdit')"
-        >{{ t('编辑正文') }}</UiButton
-      >
-      <UiButton
-        variant="ghost"
-        type="button"
-        :disabled="busy || moving || arranging || exporting || savingDetails || editingContent"
-        @click="emit('openDetails')"
-      >
-        {{ t('编辑材料信息') }}
+        {{ t('上下文') }}
       </UiButton>
-      <UiButton
-        v-if="source.versions?.length"
-        variant="ghost"
-        type="button"
-        :disabled="busy || moving"
-        @click="emit('openVersions')"
+      <div
+        v-if="queueState !== 'archived'"
+        class="source-split-action"
+        role="group"
+        :aria-label="t('阅读安排')"
       >
-        {{ t('历史版本') }}
-      </UiButton>
-      <UiButton
-        variant="ghost"
-        type="button"
-        :disabled="loading || hasError || exporting"
-        @click="emit('download')"
-      >
-        {{ t('导出原文') }}</UiButton
-      ><UiButton
-        variant="ghost"
-        class="source-danger-action"
-        type="button"
-        :disabled="(busy && !savingReading) || exporting || moving"
-        @click="emit('openDelete')"
-      >
-        {{ t('删除材料') }}
-      </UiButton>
-    </div>
-  </div>
-  <div class="source-control-strip">
-    <div class="source-reading-actions">
-      <span class="source-state-chip">{{ queueStateLabel }}</span>
-      <StudyPriorityField
-        v-if="canSetStudyPriority"
-        id="source-study-priority"
-        :model-value="studyPriorityModelValue"
-        :inherited-value="inheritedPriority.value"
-        :inherited-from="inheritedPriorityOrigin"
-        :disabled="busy || arranging"
-        @update:model-value="emit('changeStudyPriority', $event)"
-      />
-      <div v-else class="source-priority-control">
-        <label for="source-reading-priority">{{ t('阅读优先级') }}</label>
-        <UiSelect
-          id="source-reading-priority"
-          :items="priorityItems"
-          :model-value="source.priority ?? 'normal'"
-          :disabled="busy || arranging || moving"
-          aria-describedby="source-priority-help"
-          @update:model-value="emit('changePriority', String($event ?? ''))"
-        />
-      </div>
-      <div class="source-actions">
         <UiButton
-          v-if="queueState !== 'archived'"
           variant="primary"
           type="button"
+          class="source-split-primary"
           :disabled="!canMove"
           @click="emit('openReadSchedule')"
         >
-          {{ t('读过，安排下次') }}
+          {{ t('读完 · 安排下次') }}
         </UiButton>
+        <UDropdownMenu
+          :items="scheduleMenuItems"
+          :content="{
+            align: 'end',
+            onEscapeKeyDown: (event: KeyboardEvent) => event.stopPropagation(),
+          }"
+        >
+          <UiButton
+            variant="primary"
+            type="button"
+            icon
+            class="source-split-trigger"
+            :aria-label="t('更多阅读安排')"
+            :disabled="scheduleDisabled"
+          >
+            <ChevronDown :size="16" aria-hidden="true" />
+          </UiButton>
+        </UDropdownMenu>
+      </div>
+      <div v-else class="source-split-action" role="group" :aria-label="t('阅读安排')">
         <UiButton
-          v-if="queueState !== 'ready'"
-          variant="secondary"
+          variant="primary"
           type="button"
-          :disabled="busy || arranging || moving"
+          :class="{ 'source-split-primary': hasInterval }"
+          :disabled="scheduleDisabled"
           @click="emit('arrange', { type: 'restore' })"
         >
           {{ t('加入待阅读') }}
         </UiButton>
-        <UiButton
-          v-if="queueState !== 'archived'"
-          variant="secondary"
-          type="button"
-          :disabled="busy || arranging || moving"
-          @click="emit('openDefer')"
+        <UDropdownMenu
+          v-if="hasInterval"
+          :items="scheduleMenuItems"
+          :content="{
+            align: 'end',
+            onEscapeKeyDown: (event: KeyboardEvent) => event.stopPropagation(),
+          }"
         >
-          {{ t('稍后阅读') }}
-        </UiButton>
-        <UiButton
-          v-if="queueState !== 'archived'"
-          variant="ghost"
-          type="button"
-          :disabled="busy || arranging || moving"
-          @click="emit('arrange', { type: 'archive' })"
-        >
-          {{ t('归档材料') }}
-        </UiButton>
+          <UiButton
+            variant="primary"
+            type="button"
+            icon
+            class="source-split-trigger"
+            :aria-label="t('更多阅读安排')"
+            :disabled="scheduleDisabled"
+          >
+            <ChevronDown :size="16" aria-hidden="true" />
+          </UiButton>
+        </UDropdownMenu>
       </div>
-    </div>
-    <div class="source-control-subrow">
-      <p id="source-priority-help" class="form-note source-priority-help">
-        {{ t('待阅读先按优先级、再按日期排序。') }}
-      </p>
-      <div
-        v-if="source.readingIntervalDays || source.adaptiveReading"
-        class="source-interval-control"
+      <UDropdownMenu
+        :items="materialMenuItems"
+        :content="{
+          align: 'end',
+          onEscapeKeyDown: (event: KeyboardEvent) => event.stopPropagation(),
+        }"
       >
-        <p class="form-note">
-          {{
-            t('上次间隔：{interval}', {
-              interval: duration(
-                (source.adaptiveReading?.intervalDays ?? source.readingIntervalDays)!,
-                'day',
-              ),
-            })
-          }}
-        </p>
         <UiButton
           variant="ghost"
           type="button"
-          :disabled="busy || arranging || moving"
-          @click="emit('openIntervalReset')"
+          icon
+          class="source-more-menu"
+          :aria-label="t('材料操作')"
+          :disabled="busy && !savingReading"
         >
-          {{ t('重置间隔') }}
+          <Ellipsis :size="18" aria-hidden="true" />
         </UiButton>
-      </div>
+      </UDropdownMenu>
     </div>
-  </div>
+  </header>
 </template>
 
 <style scoped>
@@ -349,42 +402,57 @@ const queueStateLabel = computed(() => {
 .source-reader-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1.25rem;
+  gap: 0.75rem 1rem;
   align-items: flex-start;
   justify-content: space-between;
 }
-.source-reader-heading > div {
+.source-reader-identity {
+  flex: 1 1 18rem;
   min-width: 0;
+  display: grid;
+  gap: 0.375rem;
 }
-.source-reader-heading h2 {
-  margin: 0 0 0.375rem;
+.source-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.source-title-row h2 {
+  margin: 0;
   font-family: var(--font-heading);
   font-size: 1.5rem;
   font-weight: var(--font-weight-semibold);
-  line-height: 1.35;
+  line-height: 1.3;
   color: var(--ui-text);
   overflow-wrap: anywhere;
 }
-.source-reader-heading a {
+.source-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
+}
+.source-meta-item {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.source-meta-link {
+  color: var(--ui-primary);
   font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
 }
-.source-kind-badge {
-  display: inline-block;
-  justify-self: start;
-  margin-bottom: 0.4rem;
-  padding: 0.15rem 0.45rem;
-  border-radius: var(--radius-xs);
-  color: var(--green);
-  background: var(--sage);
-  font-size: var(--font-size-caption);
+.source-state-chip {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 .source-ancestry {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.75rem;
-  margin-bottom: 0.6rem;
+  gap: 0.25rem 0.625rem;
   font-size: var(--font-size-meta);
   overflow-wrap: anywhere;
 }
@@ -396,77 +464,39 @@ const queueStateLabel = computed(() => {
 .source-ancestry > * + *::before {
   content: '/';
   color: var(--muted);
-  padding-right: 0.75rem;
+  padding-right: 0.625rem;
 }
 .source-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.375rem;
   align-items: center;
   flex-wrap: wrap;
 }
 .source-header-actions {
-  gap: 0.25rem;
+  flex-shrink: 0;
 }
-.source-control-strip {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
-}
-.source-reading-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.625rem;
-}
-.source-control-subrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--ui-border-muted);
-}
-.source-control-subrow p {
-  margin: 0;
-}
-.source-state-chip {
+.source-split-action {
   display: inline-flex;
-  align-items: center;
-  padding: 0.15rem 0.5rem;
+  align-items: stretch;
+}
+.source-split-primary {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.source-split-trigger {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid color-mix(in srgb, var(--ui-text-inverted) 24%, transparent);
+  min-width: 2rem;
+  padding-inline: 0.375rem;
+}
+.source-more-menu {
   border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-xs);
-  background: var(--ui-bg);
-  color: var(--ui-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-caption);
-  font-variant-numeric: tabular-nums;
 }
-.source-danger-action {
-  color: var(--ui-error);
-}
-.source-priority-control {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  font-size: var(--font-size-body);
-}
-.source-priority-control :deep([role='combobox']) {
-  min-width: 6rem;
-  width: auto;
-}
-.source-interval-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-.source-interval-control p {
-  margin: 0;
+@media (pointer: coarse) {
+  .source-split-trigger {
+    min-width: var(--touch-min, 44px);
+    min-height: var(--touch-min, 44px);
+  }
 }
 </style>

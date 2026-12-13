@@ -8,6 +8,7 @@ import {
   sourceQuote,
 } from '../fixtures/source-flow'
 import { readFile } from 'node:fs/promises'
+import { clickSourceReaderAction } from '../fixtures/source-controls'
 test.setTimeout(60_000)
 
 test('desktop stores local sources, creates excerpts, exports the snapshot through native IPC and retains it after restart', async ({
@@ -17,7 +18,7 @@ test('desktop stores local sources, creates excerpts, exports the snapshot throu
   await previewSource(page)
   await saveSource(page)
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出原文', exact: true }).click()
+  await clickSourceReaderAction(page, '导出原文')
   expect(await readFile((await (await download).path())!, 'utf8')).toBe(sourceText)
   await createExcerptCard(page)
   await page.reload()

@@ -3,6 +3,12 @@ import { fixture } from '../../src/core/test-fixtures'
 import { localLibrary } from '../fixtures/source-excerpt-flow'
 import { openSettings, selectUiValue } from '../fixtures/settings-flow'
 import {
+  clickBatchMoreAction,
+  clickCardRowMenuAction,
+  openDeckRules,
+  openNoteEditorMore,
+} from '../fixtures/ui-flow'
+import {
   openCollection,
   fillCollectionText,
   previewCollection,
@@ -121,7 +127,7 @@ test('study settings, inherited priorities and explicit new-card balancing use p
 
   await nav('全部卡片').click()
   await page.getByRole('checkbox', { name: '选择本页卡片', exact: true }).check()
-  await page.getByRole('button', { name: '均衡安排新卡', exact: true }).click()
+  await clickBatchMoreAction(page, '均衡安排新卡')
   const balance = page.getByRole('dialog', { name: '均衡安排新卡', exact: true })
   await balance.getByRole('spinbutton', { name: '安排窗口', exact: true }).fill('3')
   await balance.getByRole('button', { name: '预览安排', exact: true }).click()
@@ -141,13 +147,16 @@ test('study settings, inherited priorities and explicit new-card balancing use p
     .poll(async () => (await localLibrary(page)).cards[0]!.schedule.due)
     .toBe(library.cards[0]!.schedule.due)
 
-  await page.getByRole('button', { name: '编辑卡片 待安排的新卡', exact: true }).click()
+  const targetRow = page.locator('.card-table tbody tr').filter({ hasText: '待安排的新卡' }).first()
+  await clickCardRowMenuAction(targetRow, '编辑')
   const note = page.getByRole('dialog', { name: '编辑卡片', exact: true })
+  await openNoteEditorMore(note)
   await selectUiValue(page, note.locator('#note-study-priority'), '0')
   await note.getByRole('button', { name: '保存卡片', exact: true }).click()
   await expect(note).toHaveCount(0)
   await expect.poll(async () => (await localLibrary(page)).notes[0]!.studyPriority).toBe(0)
-  await page.getByRole('button', { name: '编辑卡片 待安排的新卡', exact: true }).click()
+  await clickCardRowMenuAction(targetRow, '编辑')
+  await openNoteEditorMore(note)
   await selectUiValue(page, note.locator('#note-study-priority'), 'inherit')
   await note.getByRole('button', { name: '保存卡片', exact: true }).click()
   await expect(note).toHaveCount(0)
@@ -160,11 +169,13 @@ test('study settings, inherited priorities and explicit new-card balancing use p
   )
   await page.getByRole('button', { name: '编辑当前卡组', exact: true }).click()
   const deck = page.getByRole('dialog', { name: '编辑卡组', exact: true })
+  await openDeckRules(deck)
   await selectUiValue(page, deck.locator('#deck-study-priority'), '2')
   await deck.getByRole('button', { name: '保存卡组', exact: true }).click()
   await expect(deck).toHaveCount(0)
   await expect.poll(async () => (await localLibrary(page)).decks[0]!.studyPriority).toBe(2)
-  await page.getByRole('button', { name: '编辑卡片 待安排的新卡', exact: true }).click()
+  await clickCardRowMenuAction(targetRow, '编辑')
+  await openNoteEditorMore(note)
   await expect(note.locator('#note-study-priority')).toContainText('继承上级 · 2')
   await expect(note).toContainText(`继承来源：${library.decks[0]!.name}。`)
   await note.getByRole('button', { name: '取消', exact: true }).click()

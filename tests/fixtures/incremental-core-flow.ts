@@ -12,7 +12,12 @@ import { changeSourceDetails } from './source-details-flow'
 import { createSourceDeck } from './source-flow'
 import { importReading } from './reading-flow'
 import { saveIndependentExcerpt, selectForExcerpt } from './source-excerpt-flow'
-import { showSourceFilters, showSourceSelection, showSourceText } from './source-controls'
+import {
+  clickSourceReaderAction,
+  showSourceFilters,
+  showSourceSelection,
+  showSourceText,
+} from './source-controls'
 
 async function openBatch(page: Page, operation: 'priority' | 'defer' | 'archive' | 'restore') {
   await page.getByRole('button', { name: /^(批量安排|Arrange selected sources)$/ }).click()
@@ -222,14 +227,14 @@ export async function nestedDailyFlow(page: Page, read: () => Promise<Library>, 
   await expect(page.getByRole('heading', { name: root.title, exact: true })).toBeVisible()
   await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
-  await page.getByRole('button', { name: '归档材料', exact: true }).click()
+  await clickSourceReaderAction(page, '归档材料')
   await expect(page.getByRole('heading', { name: child.title, exact: true })).toBeVisible()
   await page.getByRole('button', { name: '撤销阅读安排', exact: true }).click()
   await expect(page.locator('.reading-round strong')).toHaveText('第 1 篇，共 3 篇')
   await expect(page.getByRole('heading', { name: root.title, exact: true })).toBeVisible()
   const beforeRead = (await read()).sources.find((source) => source.id === root.id)!
-  await page.getByRole('button', { name: '读过，安排下次', exact: true }).click()
-  const schedule = page.getByRole('dialog', { name: '读过，安排下次', exact: true })
+  await page.getByRole('button', { name: '读完 · 安排下次', exact: true }).click()
+  const schedule = page.getByRole('dialog', { name: '读完 · 安排下次', exact: true })
   await schedule.getByRole('button', { name: '保存阅读安排', exact: true }).click()
   await expect(schedule).toHaveCount(0)
   await expect(page.getByRole('heading', { name: child.title, exact: true })).toBeVisible()
@@ -282,7 +287,7 @@ export async function nestedDailyFlow(page: Page, read: () => Promise<Library>, 
   const rated = await read()
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: child.title }).click()
-  await page.getByRole('button', { name: '删除材料', exact: true }).click()
+  await clickSourceReaderAction(page, '删除材料')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: leaf.title }).click()
   await showSourceText(page)
@@ -297,7 +302,7 @@ export async function nestedDailyFlow(page: Page, read: () => Promise<Library>, 
   expect((await read()).sources).toEqual(detached.sources)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出 .repeaty', exact: true }).click()
+  await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const backup = await parseArchive(new Blob([await readFile((await (await download).path())!)]))
   expect([...backup.library.sources].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
     [...detached.sources].sort((a, b) => a.id.localeCompare(b.id)),
