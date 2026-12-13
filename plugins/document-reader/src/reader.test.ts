@@ -193,4 +193,66 @@ describe('document reader lifecycle', () => {
     )
     expect(element.querySelector('.document-viewport')).toBe(viewport)
   })
+  it('renders warnings trigger in UiCollapsible default slot and warning list in #content slot', async () => {
+    const { material, book, chapter } = fixture()
+    book.warnings = ['第一章：1 个外部或缺失资源未加载。']
+    const { element } = mount({
+      workspaceScope: 'test-library',
+      material,
+      text: chapter.text,
+      original: new Blob(['original']),
+      onSelect: vi.fn(),
+    })
+    await flush()
+    const trigger = element.querySelector('[data-collapsible-trigger]')
+    const content = element.querySelector('[data-collapsible-content]')
+    expect(trigger?.querySelector('button')?.textContent).toBe('部分资源未加载')
+    expect(content?.querySelector('ul li')?.textContent).toBe('第一章：1 个外部或缺失资源未加载。')
+  })
+  it('reloads parent audio element after assigning blob src to nested <source>', async () => {
+    const chapter = cleanHtml(
+      '<p>音频段落</p><audio><source src="clip.mp3"/></audio>',
+      'audio.html',
+      new Set(['clip.mp3']),
+      'Audio',
+    ).chapter
+    const material: MaterialRecord = {
+      id: 'audio-chapter',
+      title: 'Audio',
+      versionId: 'v1',
+      format: 'plain',
+      locked: false,
+      document: {
+        schemaVersion: 1,
+        providerId: 'document-reader',
+        format: 'html',
+        path: 'audio.html',
+        originalMediaId: 'orig-audio',
+        resources: [{ path: 'clip.mp3', mediaId: 'clip' }],
+      },
+    }
+    const book: DocumentBook = {
+      kind: 'html',
+      title: 'Audio',
+      chapters: [chapter],
+      toc: [],
+      resources: [],
+      warnings: [],
+    }
+    cacheBook('test-library:html:orig-audio:v1', book)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:audio-clip')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const { element } = mount({
+      workspaceScope: 'test-library',
+      material,
+      text: chapter.text,
+      original: new Blob(['original']),
+      resource: async () => new Blob(['mp3'], { type: 'audio/mpeg' }),
+      onSelect: vi.fn(),
+    })
+    await flush()
+    expect(element.querySelector('audio source')?.getAttribute('src')).toBe('blob:audio-clip')
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+  })
 })
