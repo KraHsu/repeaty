@@ -302,11 +302,7 @@ async function checkRelay() {
   await run({
     type: 'check',
     relayUrl: value || state.value?.relayUrl || '',
-    ...(clearAccessToken.value
-      ? { clearAccessToken: true }
-      : token
-        ? { accessToken: token }
-        : {}),
+    ...(clearAccessToken.value ? { clearAccessToken: true } : token ? { accessToken: token } : {}),
   })
 }
 
@@ -524,7 +520,9 @@ function fieldLabel(field: string) {
       <ul v-if="state?.conflicts.length" class="sync-list" :aria-label="t('待处理冲突')">
         <li v-for="entry in state.conflicts" :key="entry.id" class="sync-list-item">
           <div class="sync-entry">
-            <strong>{{ entry.label || entry.recordId.slice(0, 12) || t('关联记录存在冲突') }}</strong
+            <strong>{{
+              entry.label || entry.recordId.slice(0, 12) || t('关联记录存在冲突')
+            }}</strong
             ><span class="sync-help"
               >{{ storeLabel(entry.store) }} ·
               {{ entry.fields.map(fieldLabel).join('、') || t('整个记录') }}</span

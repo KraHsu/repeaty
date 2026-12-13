@@ -952,7 +952,8 @@ it('skips objects already complete on relay during push and skips objects/finish
     if (method === 'objects/read') {
       return { offset: 0, data: 'eA==', chunkHash: 'c'.repeat(64) }
     }
-    if (method === 'relay/objects/write') return { complete: false, received: [0], chunkSize: 262144 }
+    if (method === 'relay/objects/write')
+      return { complete: false, received: [0], chunkSize: 262144 }
     if (method === 'relay/objects/finish') return { complete: true }
     if (method === 'objects/finish') {
       finishLocalIds.push((payload as { object: { id: string } }).object.id)

@@ -1,6 +1,8 @@
 use crate::{CHUNK_SIZE, MAX_PULL_LIMIT};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -428,8 +430,7 @@ impl Store {
             .map_err(|e| sqlite_err("tx_begin_failed", e))?;
         self.verify_or_bind_group(&tx, group_id, auth_token_hash)?;
         let clock = read_received_clock(&tx, group_id)?;
-        tx.commit()
-            .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+        tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
         Ok(clock)
     }
 
@@ -513,8 +514,7 @@ impl Store {
         }
 
         let clock = read_received_clock(&tx, group_id)?;
-        tx.commit()
-            .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+        tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
         Ok(clock)
     }
 
@@ -543,8 +543,7 @@ impl Store {
             .map_err(|e| sqlite_err("tx_begin_failed", e))?;
         self.verify_or_bind_group(&tx, group_id, auth_token_hash)?;
         let out = query_pull_events(&tx, group_id, clock, effective_limit)?;
-        tx.commit()
-            .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+        tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
         Ok(out)
     }
 
@@ -593,8 +592,7 @@ impl Store {
             .map_err(|e| sqlite_err("tx_begin_failed", e))?;
         self.verify_or_bind_group(&tx, group_id, auth_token_hash)?;
         let page = query_objects_page(&tx, group_id, cursor, effective_limit)?;
-        tx.commit()
-            .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+        tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
         Ok(page)
     }
 
@@ -655,8 +653,7 @@ impl Store {
         };
 
         let received = list_received_chunks(&tx, group_id, object_key)?;
-        tx.commit()
-            .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+        tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
         Ok(ObjectProgress {
             complete,
             received,
@@ -802,8 +799,7 @@ impl Store {
                     && existing_sha.as_slice() == raw_sha256.as_slice()
                 {
                     let received = list_received_chunks(&tx, group_id, object_key)?;
-                    tx.commit()
-                        .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+                    tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
                     return Ok((true, received, Some(new_file_name.clone())));
                 }
                 return Err(StoreError::Equivocation);
@@ -856,8 +852,7 @@ impl Store {
             .map_err(|e| sqlite_err("group_usage_update_failed", e))?;
 
             let received = list_received_chunks(&tx, group_id, object_key)?;
-            tx.commit()
-                .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+            tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
             Ok((false, received, old_file_name))
         })();
 
@@ -1056,8 +1051,7 @@ impl Store {
                 params![group_id, object_key],
             )
             .map_err(|e| sqlite_err("object_finish_failed", e))?;
-            tx.commit()
-                .map_err(|e| sqlite_err("tx_commit_failed", e))?;
+            tx.commit().map_err(|e| sqlite_err("tx_commit_failed", e))?;
             return Ok(true);
         }
 
@@ -1108,8 +1102,10 @@ fn migrate_schema(conn: &mut Connection) -> Result<(), StoreError> {
         )
         .map_err(|e| sqlite_err("migrate_check_failed", e))?;
     if !has_file_name {
-        tx.execute_batch("ALTER TABLE object_chunks ADD COLUMN file_name TEXT NOT NULL DEFAULT '';")
-            .map_err(|e| sqlite_err("migrate_file_name_failed", e))?;
+        tx.execute_batch(
+            "ALTER TABLE object_chunks ADD COLUMN file_name TEXT NOT NULL DEFAULT '';",
+        )
+        .map_err(|e| sqlite_err("migrate_file_name_failed", e))?;
     }
 
     let has_sha: bool = tx
@@ -1674,7 +1670,11 @@ mod tests {
         {
             let store = Store::open(dir.path(), 8, 64 * 1024 * 1024).unwrap();
             let clock = store
-                .push_events(group, &auth, &[env("dev-a", 1), env("dev-a", 3), env("dev-b", 2)])
+                .push_events(
+                    group,
+                    &auth,
+                    &[env("dev-a", 1), env("dev-a", 3), env("dev-b", 2)],
+                )
                 .unwrap();
             assert_eq!(clock, BTreeMap::from([("dev-a".to_owned(), 1)]));
 

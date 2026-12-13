@@ -2104,7 +2104,10 @@ async fn list_objects_supports_cursor_pagination_and_backward_compatibility() {
         let st = auth_req(
             &client,
             reqwest::Method::POST,
-            format!("{}/v1/groups/{group_id}/objects/{key}/init", server.base_url),
+            format!(
+                "{}/v1/groups/{group_id}/objects/{key}/init",
+                server.base_url
+            ),
             &group_auth,
             "dev-1",
             None,
@@ -2151,17 +2154,27 @@ async fn list_objects_supports_cursor_pagination_and_backward_compatibility() {
             url.push_str(&format!("&cursor={c}"));
         }
         let (st, page) = json_body(
-            auth_req(&client, reqwest::Method::GET, url, &group_auth, "dev-1", None)
-                .send()
-                .await
-                .unwrap(),
+            auth_req(
+                &client,
+                reqwest::Method::GET,
+                url,
+                &group_auth,
+                "dev-1",
+                None,
+            )
+            .send()
+            .await
+            .unwrap(),
         )
         .await;
         assert_eq!(st, StatusCode::OK);
         for item in page["objects"].as_array().unwrap() {
             collected.push(item["objectKey"].as_str().unwrap().to_owned());
         }
-        cursor = page.get("nextCursor").and_then(Value::as_str).map(str::to_owned);
+        cursor = page
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         if cursor.is_none() {
             break;
         }
@@ -2173,7 +2186,10 @@ async fn list_objects_supports_cursor_pagination_and_backward_compatibility() {
     let st = auth_req(
         &client,
         reqwest::Method::GET,
-        format!("{}/v1/groups/{group_id}/objects?cursor=not-hex", server.base_url),
+        format!(
+            "{}/v1/groups/{group_id}/objects?cursor=not-hex",
+            server.base_url
+        ),
         &group_auth,
         "dev-1",
         None,

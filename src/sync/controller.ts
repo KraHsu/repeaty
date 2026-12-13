@@ -422,10 +422,7 @@ export function createSyncController(
     const cursor = parseSyncClock(relay.receivedClock)
     let limit = 128
     while (true) {
-      const batch = parseSyncEvents(
-        await call('journal/list', { clock: cursor, limit }),
-        groupId,
-      )
+      const batch = parseSyncEvents(await call('journal/list', { clock: cursor, limit }), groupId)
       if (!batch.length) return
       try {
         const response = z
@@ -483,10 +480,7 @@ export function createSyncController(
     while (true) {
       let batch: SyncEvent[]
       try {
-        batch = parseSyncEvents(
-          await call('relay/events/pull', { clock: cursor, limit }),
-          groupId,
-        )
+        batch = parseSyncEvents(await call('relay/events/pull', { clock: cursor, limit }), groupId)
       } catch (issue) {
         if (issue instanceof Error && issue.message === 'sync-message-limit' && limit > 1) {
           limit = Math.max(1, Math.floor(limit / 2))

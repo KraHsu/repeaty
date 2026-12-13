@@ -453,7 +453,8 @@ impl SyncService {
             let group = match state.store.group(&scope.workspace_id, &scope.group_id)? {
                 Some(mut existing) => {
                     let origin_changed = validated_url.as_deref().is_some_and(|url| {
-                        !existing.relay_url.is_empty() && !same_relay_origin(&existing.relay_url, url)
+                        !existing.relay_url.is_empty()
+                            && !same_relay_origin(&existing.relay_url, url)
                     });
                     if let Some(url) = validated_url {
                         existing.relay_url = url;

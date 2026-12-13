@@ -647,7 +647,10 @@ fn crypto_e2ee_roundtrip_domain_separation_and_tamper_rejection() {
 #[test]
 fn canonical_json_rfc8785_floats_and_non_bmp_keys_match_browser_golden_vectors() {
     // Reject non-finite values
-    assert_eq!(crypto::format_jcs_f64(f64::NAN).unwrap_err(), "sync-invalid-data");
+    assert_eq!(
+        crypto::format_jcs_f64(f64::NAN).unwrap_err(),
+        "sync-invalid-data"
+    );
     assert_eq!(
         crypto::format_jcs_f64(f64::INFINITY).unwrap_err(),
         "sync-invalid-data"
@@ -901,7 +904,9 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
 
     // Leave removes group persistently
     reopened.activate(scope.clone()).unwrap();
-    reopened.leave_group(&scope.workspace_id, &group_id).unwrap();
+    reopened
+        .leave_group(&scope.workspace_id, &group_id)
+        .unwrap();
     assert_eq!(reopened.status().unwrap()["enabled"], false);
     assert_eq!(reopened.status().unwrap()["group"], Value::Null);
     reopened.activate(scope).unwrap();

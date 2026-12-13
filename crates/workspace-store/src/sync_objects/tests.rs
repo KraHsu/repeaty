@@ -443,10 +443,7 @@ fn finish_object_cleans_assembled_temp_file_on_publish_error() {
         .sync_object_request("objects/finish", json!({"object":item}))
         .unwrap_err();
     assert_ne!(err.0, "");
-    let stage_dir = directory
-        .path()
-        .join(".repeaty/staging")
-        .join(item.stage());
+    let stage_dir = directory.path().join(".repeaty/staging").join(item.stage());
     let leftover_assembled: Vec<_> = std::fs::read_dir(&stage_dir)
         .unwrap()
         .filter_map(|e| e.ok())

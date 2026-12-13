@@ -119,7 +119,8 @@ pub fn schema(db: &Connection) -> Result<()> {
             Ok(())
         }
         Err(err) => {
-            let _ = db.execute_batch("ROLLBACK TO SAVEPOINT sync_schema; RELEASE SAVEPOINT sync_schema;");
+            let _ = db
+                .execute_batch("ROLLBACK TO SAVEPOINT sync_schema; RELEASE SAVEPOINT sync_schema;");
             Err(err)
         }
     }
@@ -483,7 +484,11 @@ pub fn received_clock(db: &Connection) -> Result<Clock> {
 }
 fn json_numbers_equal(left: &serde_json::Number, right: &serde_json::Number) -> bool {
     fn u64_eq_f64(u: u64, f: f64) -> bool {
-        f.is_finite() && f >= 0.0 && f.fract() == 0.0 && f < 18_446_744_073_709_551_616.0 && (f as u64) == u
+        f.is_finite()
+            && f >= 0.0
+            && f.fract() == 0.0
+            && f < 18_446_744_073_709_551_616.0
+            && (f as u64) == u
     }
     fn i64_eq_f64(i: i64, f: f64) -> bool {
         f.is_finite()
@@ -1016,15 +1021,11 @@ mod tests {
             .clone();
         assert_eq!(first_page.len(), 2);
         let writer = lib.db.sync_device.clone().unwrap();
-        let second_page = list(
-            &lib.db.connection,
-            &Clock::from([(writer.clone(), 2)]),
-            128,
-        )
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .clone();
+        let second_page = list(&lib.db.connection, &Clock::from([(writer.clone(), 2)]), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
         assert_eq!(second_page.len(), 2);
 
         // Single event between 8 MiB and 10 MiB is allowed and always returned by list() (>= 1 event)
@@ -1039,15 +1040,11 @@ mod tests {
             .unwrap();
             tx.commit().unwrap();
         }
-        let large_page = list(
-            &lib.db.connection,
-            &Clock::from([(writer.clone(), 4)]),
-            128,
-        )
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .clone();
+        let large_page = list(&lib.db.connection, &Clock::from([(writer.clone(), 4)]), 128)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
         assert_eq!(large_page.len(), 1);
         assert_eq!(large_page[0]["sequence"], 5);
 
@@ -1079,7 +1076,10 @@ mod tests {
             .connection
             .query_row("PRAGMA schema_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(schema_v1, schema_v2, "idempotent sync::schema must not recreate triggers");
+        assert_eq!(
+            schema_v1, schema_v2,
+            "idempotent sync::schema must not recreate triggers"
+        );
 
         let group_a = uuid::Uuid::new_v4().to_string();
         begin(&mut lib, &group_a);
