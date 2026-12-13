@@ -164,7 +164,7 @@ impl Stream {
             return Ok(());
         }
         let value: Value = serde_json::from_str(&data).map_err(|_| "model-invalid-response")?;
-        if value.get("error").is_some() {
+        if value.get("error").is_some_and(|v| !v.is_null()) {
             return Err("model-provider-error".into());
         }
         if let Some(usage) = value.get("usage").filter(|usage| usage.is_object()) {
@@ -405,6 +405,27 @@ mod tests {
         );
         run.finish(Err("model-stream-interrupted".into()));
         assert_eq!(run.poll(0).unwrap()["reply"]["text"], "partial");
+    }
+    #[test]
+    fn ignores_explicit_null_error_field_in_sse_chunks() {
+        let run = Run::new();
+        let mut stream = Stream::default();
+        let event = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"error":null,"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]})
+        );
+        stream.push(event.as_bytes(), &run).unwrap();
+        stream.finish(&request(), &run).unwrap();
+        run.finish(Ok(()));
+        assert_eq!(run.poll(0).unwrap()["reply"]["text"], "ok");
+
+        let run = Run::new();
+        let mut stream = Stream::default();
+        let failed = format!("data: {}\n\n", json!({"error":{"message":"bad"}}));
+        assert_eq!(
+            stream.push(failed.as_bytes(), &run).unwrap_err(),
+            "model-provider-error"
+        );
     }
     #[test]
     fn request_includes_multimodal_messages_and_explicit_function_schemas() {

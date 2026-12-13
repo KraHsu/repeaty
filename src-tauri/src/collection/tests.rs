@@ -251,6 +251,15 @@ fn cancellation_stops_traversal_and_file_reads_and_does_not_cancel_the_next_job(
     let future = inner.begin("library-a", &grant.id).unwrap();
     assert!(read_file_checked(&root, "large.txt", None, None, &|| future.check()).is_ok());
 }
+#[test]
+fn corrupt_collection_directories_degrades_gracefully_without_overwriting_file() {
+    let device = tempfile::tempdir().unwrap();
+    let config = device.path().join("collection-directories.json");
+    fs::write(&config, "{corrupt json").unwrap();
+    let collection = Collection::new(device.path()).unwrap();
+    assert!(collection.0.lock().unwrap().grants.is_empty());
+    assert_eq!(fs::read_to_string(&config).unwrap(), "{corrupt json");
+}
 #[cfg(windows)]
 #[test]
 fn directory_junctions_are_skipped_without_following_the_target() {

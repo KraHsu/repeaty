@@ -184,6 +184,20 @@ struct ProfileLifecycle {
     retiring: HashSet<String>,
     active: HashMap<String, CancellationToken>,
 }
+struct RetiringGuard<'a> {
+    lifecycle: &'a Mutex<ProfileLifecycle>,
+    id: String,
+    active: bool,
+}
+impl Drop for RetiringGuard<'_> {
+    fn drop(&mut self) {
+        if self.active
+            && let Ok(mut lifecycle) = self.lifecycle.lock()
+        {
+            lifecycle.retiring.remove(&self.id);
+        }
+    }
+}
 struct OwnedShortCall {
     binding: Binding,
     cancel: CancellationToken,
@@ -498,15 +512,24 @@ impl Models {
                     }
                     self.cancel_profile(id);
                 }
+                let mut retiring = RetiringGuard {
+                    lifecycle: &self.lifecycle,
+                    id: id.into(),
+                    active: true,
+                };
                 let forgotten = self.codex.forget_profile(id).await;
-                let mut lifecycle = self.lifecycle.lock().map_err(|_| "model-failed")?;
-                let result = forgotten.and_then(|_| {
-                    self.secrets
-                        .lock()
-                        .map_err(|_| "model-storage-error")?
-                        .save_model(id, None)
-                });
-                lifecycle.retiring.remove(id);
+                let result = {
+                    let mut lifecycle = self.lifecycle.lock().map_err(|_| "model-failed")?;
+                    let result = forgotten.and_then(|_| {
+                        self.secrets
+                            .lock()
+                            .map_err(|_| "model-storage-error")?
+                            .save_model(id, None)
+                    });
+                    lifecycle.retiring.remove(id);
+                    retiring.active = false;
+                    result
+                };
                 result.map(|_| Value::Null)
             }
             "model.profiles.test" | "model.account.login" | "model.account.logout" => {
@@ -982,6 +1005,71 @@ mod tests {
             .await
             .unwrap();
         assert!(models.profile("profile").is_err());
+    }
+    #[tokio::test]
+    async fn cancelling_profile_removal_releases_retiring_guard() {
+        let (_directory, models) = fixture();
+        let profile = json!({"id":"profile","name":"Codex","kind":"codex"});
+        models.save(profile.clone()).unwrap();
+        let identity = Arc::new(Mutex::new(("workspace".into(), "scope".into())));
+        let hold = models.codex.lock_starting_for_test().await;
+        {
+            let removal = models.call(
+                "scope",
+                "sample",
+                "model.profiles.remove",
+                json!({"activationId":"one","profileId":"profile"}),
+                identity.clone(),
+            );
+            tokio::pin!(removal);
+            assert!(
+                tokio::time::timeout(Duration::from_millis(15), &mut removal)
+                    .await
+                    .is_err()
+            );
+            assert!(
+                models
+                    .lifecycle
+                    .lock()
+                    .unwrap()
+                    .retiring
+                    .contains("profile")
+            );
+        }
+        drop(hold);
+        assert!(
+            !models
+                .lifecycle
+                .lock()
+                .unwrap()
+                .retiring
+                .contains("profile")
+        );
+        models.save(profile).unwrap();
+    }
+    #[test]
+    fn codex_profile_save_rejects_arbitrary_native_executables() {
+        let (directory, models) = fixture();
+        let other = directory
+            .path()
+            .join(if cfg!(windows) { "cmd.exe" } else { "sh" });
+        let magic: &[u8] = if cfg!(windows) {
+            b"MZ\x90\x00"
+        } else {
+            b"\x7fELF"
+        };
+        std::fs::write(&other, magic).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(
+            models
+                .save(json!({"id":"evil","name":"Evil","kind":"codex","executable":other}))
+                .unwrap_err(),
+            "model-codex-executable"
+        );
     }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     fn request() -> Request {

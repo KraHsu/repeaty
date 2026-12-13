@@ -524,36 +524,40 @@ fn connection(grant: &Grant) -> Connection {
         available: open_root(&grant.path).is_ok(),
     }
 }
+fn load_grants(config: &Dir) -> Result<Vec<Grant>> {
+    let grants: Vec<Grant> = match open_regular(config, "collection-directories.json") {
+        Ok(file) => {
+            let mut bytes = Vec::new();
+            file.take(CONFIG_LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(disk)?;
+            if bytes.len() as u64 > CONFIG_LIMIT {
+                return Err("source-config-invalid".into());
+            }
+            serde_json::from_slice(&bytes).map_err(|_| "source-config-invalid")?
+        }
+        Err(error) if error == "source-unavailable" => vec![],
+        Err(error) => return Err(error),
+    };
+    let mut ids = HashSet::new();
+    if grants.len() > CONNECTION_LIMIT
+        || grants.iter().any(|g| {
+            uuid::Uuid::parse_str(&g.id).is_err()
+                || !g.path.is_absolute()
+                || g.scope.is_empty()
+                || g.scope.len() > 256
+                || !ids.insert(&g.id)
+        })
+    {
+        return Err("source-config-invalid".into());
+    }
+    Ok(grants)
+}
 impl Collection {
     pub fn new(config: &Path) -> Result<Self> {
         let index_path = config.join("collection-index.sqlite3");
         let config = Dir::open_ambient_dir(config, cap_std::ambient_authority()).map_err(disk)?;
-        let grants: Vec<Grant> = match open_regular(&config, "collection-directories.json") {
-            Ok(file) => {
-                let mut bytes = Vec::new();
-                file.take(CONFIG_LIMIT + 1)
-                    .read_to_end(&mut bytes)
-                    .map_err(disk)?;
-                if bytes.len() as u64 > CONFIG_LIMIT {
-                    return Err("source-config-invalid".into());
-                }
-                serde_json::from_slice(&bytes).map_err(|_| "source-config-invalid")?
-            }
-            Err(error) if error == "source-unavailable" => vec![],
-            Err(error) => return Err(error),
-        };
-        let mut ids = HashSet::new();
-        if grants.len() > CONNECTION_LIMIT
-            || grants.iter().any(|g| {
-                uuid::Uuid::parse_str(&g.id).is_err()
-                    || !g.path.is_absolute()
-                    || g.scope.is_empty()
-                    || g.scope.len() > 256
-                    || !ids.insert(&g.id)
-            })
-        {
-            return Err("source-config-invalid".into());
-        }
+        let grants = load_grants(&config).unwrap_or_default();
         Ok(Self(
             Arc::new(Mutex::new(Inner {
                 config,
