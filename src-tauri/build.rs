@@ -14,6 +14,7 @@ fn main() {
             "export_finish",
             "export_cancel",
             "plugin_host",
+            "plugin_manage",
             "window_snap_epoch",
             "window_snap_region",
             "desktop_experience_status",

@@ -318,7 +318,7 @@ mod tests {
         .unwrap();
         let token = status["active"]["token"].as_str().unwrap().to_owned();
         let bundle = json!({"manifest":{"id":"publisher","name":"Publisher","version":"1.0.0","apiVersion":1,"dataVersion":1,"kind":"frontend","permissions":{"network":true,"secrets":true}},"main":"export default {};"});
-        host.call(
+        host.manage(
             &workspaces,
             token.clone(),
             "publisher".into(),
@@ -329,7 +329,7 @@ mod tests {
         .unwrap();
         let grant = json!({"activationId":"one","origin":"https://my-blog.example"});
         assert_eq!(
-            host.call(
+            host.manage(
                 &workspaces,
                 token.clone(),
                 "publisher".into(),
@@ -343,7 +343,7 @@ mod tests {
         let hash = super::super::Package::parse(bundle, "publisher")
             .unwrap()
             .hash();
-        host.call(
+        host.manage(
             &workspaces,
             token.clone(),
             "publisher".into(),
@@ -365,7 +365,19 @@ mod tests {
             .unwrap_err(),
             "permission-denied"
         );
-        host.call(
+        assert_eq!(
+            host.call(
+                &workspaces,
+                token.clone(),
+                "publisher".into(),
+                "network.authorize".into(),
+                grant.clone()
+            )
+            .await
+            .unwrap_err(),
+            "unknown-operation"
+        );
+        host.manage(
             &workspaces,
             token.clone(),
             "publisher".into(),
@@ -405,7 +417,7 @@ mod tests {
             .network
             .register(&binding, &json!({"requestId":"in-flight"}))
             .unwrap();
-        host.call(
+        host.manage(
             &workspaces,
             token.clone(),
             "publisher".into(),

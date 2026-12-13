@@ -550,13 +550,12 @@ impl Plugins {
         }
         Ok(())
     }
-    fn operation(
+    fn manage_operation(
         &self,
         root: Dir,
         id: &str,
         operation: &str,
         payload: Value,
-        binding: Option<&network::Binding>,
     ) -> Result<Value> {
         match operation {
             "list" => {
@@ -601,7 +600,7 @@ impl Plugins {
                 .lock()
                 .map_err(|_| "plugin-storage-error")?
                 .trust_state(),
-            _ => {
+            "read" | "install" | "remove" | "trust" => {
                 if !id_valid(id) {
                     return Err(invalid());
                 }
@@ -620,37 +619,97 @@ impl Plugins {
                             .trust(&hash)?;
                         Ok(Value::Null)
                     }
-                    "files" | "secrets" => {
-                        let package = package(&root, id)?;
-                        self.trusted(&package)?;
-                        if operation == "files" && package.manifest.permissions.files {
-                            plugin_file(&root, id, payload)
-                        } else if operation == "secrets" && package.manifest.permissions.secrets {
-                            let permissions = match binding {
-                                Some(binding) => self
-                                    .network
-                                    .permissions(binding, &package.manifest.permissions)?,
-                                None => package.manifest.permissions.clone(),
-                            };
-                            let slot = payload["slot"].as_str().map(str::to_owned);
-                            let changed =
-                                matches!(payload["action"].as_str(), Some("set" | "clear"));
-                            let result = self
-                                .secrets
-                                .lock()
-                                .map_err(|_| "plugin-storage-error")?
-                                .operation(id, &permissions, payload)?;
-                            if changed && let Some(slot) = slot {
-                                self.network.cancel_slot(id, &slot);
-                            }
-                            Ok(result)
-                        } else {
-                            Err("permission-denied".into())
-                        }
-                    }
-                    _ => Err("unknown-operation".into()),
+                    _ => unreachable!(),
                 }
             }
+            _ => Err("unknown-operation".into()),
+        }
+    }
+    fn runtime_operation(
+        &self,
+        root: Dir,
+        id: &str,
+        operation: &str,
+        payload: Value,
+        binding: Option<&network::Binding>,
+    ) -> Result<Value> {
+        if !matches!(operation, "files" | "secrets") {
+            return Err("unknown-operation".into());
+        }
+        if !id_valid(id) {
+            return Err(invalid());
+        }
+        let package = package(&root, id)?;
+        self.trusted(&package)?;
+        if operation == "files" && package.manifest.permissions.files {
+            plugin_file(&root, id, payload)
+        } else if operation == "secrets" && package.manifest.permissions.secrets {
+            let permissions = match binding {
+                Some(binding) => self
+                    .network
+                    .permissions(binding, &package.manifest.permissions)?,
+                None => package.manifest.permissions.clone(),
+            };
+            let slot = payload["slot"].as_str().map(str::to_owned);
+            let changed = matches!(payload["action"].as_str(), Some("set" | "clear"));
+            let result = self
+                .secrets
+                .lock()
+                .map_err(|_| "plugin-storage-error")?
+                .operation(id, &permissions, payload)?;
+            if changed && let Some(slot) = slot {
+                self.network.cancel_slot(id, &slot);
+            }
+            Ok(result)
+        } else {
+            Err("permission-denied".into())
+        }
+    }
+    fn check_scope(&self, workspaces: &crate::workspaces::Workspaces, token: &str) -> Result<()> {
+        // Advance from the actual identity, never from an untrusted delayed call token.
+        let identity = workspaces.active_identity();
+        let current = identity.lock().map_err(|_| "workspace-changed")?;
+        if current.1 != token {
+            return Err("workspace-changed".into());
+        }
+        self.network.scope(&current.1)
+    }
+    pub async fn manage(
+        &self,
+        workspaces: &crate::workspaces::Workspaces,
+        token: String,
+        id: String,
+        operation: String,
+        payload: Value,
+    ) -> Result<Value> {
+        let host = self.clone();
+        self.check_scope(workspaces, &token)?;
+        if operation == "network.authorize" {
+            let binding = network::Binding::from_payload(&token, &id, &payload)?;
+            crate::workspaces::with_plugin_workspace(workspaces, token, move |root| {
+                if !id_valid(&id) {
+                    return Err(invalid());
+                }
+                let package = package(&root, &id)?;
+                host.trusted(&package)?;
+                if !package.manifest.permissions.network {
+                    return Err("permission-denied".into());
+                }
+                host.network
+                    .authorize(&binding, payload["origin"].as_str().ok_or("invalid-data")?)?;
+                Ok(Value::Null)
+            })
+            .await
+        } else if matches!(
+            operation.as_str(),
+            "list" | "trust-state" | "read" | "install" | "remove" | "trust"
+        ) {
+            crate::workspaces::with_plugin_workspace(workspaces, token, move |root| {
+                host.manage_operation(root, &id, &operation, payload)
+            })
+            .await
+        } else {
+            Err("unknown-operation".into())
         }
     }
     pub async fn call(
@@ -662,21 +721,10 @@ impl Plugins {
         payload: Value,
     ) -> Result<Value> {
         let host = self.clone();
-        // Advance from the actual identity, never from an untrusted delayed call token.
-        {
-            let identity = workspaces.active_identity();
-            let current = identity.lock().map_err(|_| "workspace-changed")?;
-            if current.1 != token {
-                return Err("workspace-changed".into());
-            }
-            self.network.scope(&current.1)?;
-        }
-        if matches!(
-            operation.as_str(),
-            "network.authorize" | "http.cancel" | "http.dispose"
-        ) {
+        self.check_scope(workspaces, &token)?;
+        if matches!(operation.as_str(), "http.cancel" | "http.dispose") {
             let binding = network::Binding::from_payload(&token, &id, &payload)?;
-            crate::workspaces::with_plugin_workspace(workspaces, token, move |root| {
+            crate::workspaces::with_plugin_workspace(workspaces, token, move |_root| {
                 if !id_valid(&id) {
                     return Err(invalid());
                 }
@@ -693,18 +741,7 @@ impl Plugins {
                         )?;
                         Ok(Value::Null)
                     }
-                    _ => {
-                        let package = package(&root, &id)?;
-                        host.trusted(&package)?;
-                        if !package.manifest.permissions.network {
-                            return Err("permission-denied".into());
-                        }
-                        host.network.authorize(
-                            &binding,
-                            payload["origin"].as_str().ok_or("invalid-data")?,
-                        )?;
-                        Ok(Value::Null)
-                    }
+                    _ => unreachable!(),
                 }
             })
             .await
@@ -762,16 +799,18 @@ impl Plugins {
                 .await;
             crate::workspaces::with_plugin_workspace(workspaces, token, |_| Ok(())).await?;
             response
-        } else {
+        } else if matches!(operation.as_str(), "files" | "secrets") {
             let binding = if payload.get("activationId").is_some() {
                 Some(network::Binding::from_payload(&token, &id, &payload)?)
             } else {
                 None
             };
             crate::workspaces::with_plugin_workspace(workspaces, token, move |root| {
-                host.operation(root, &id, &operation, payload, binding.as_ref())
+                host.runtime_operation(root, &id, &operation, payload, binding.as_ref())
             })
             .await
+        } else {
+            Err("unknown-operation".into())
         }
     }
 }

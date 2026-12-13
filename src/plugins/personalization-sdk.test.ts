@@ -5,6 +5,7 @@ import { locale, setLocale, t } from '../i18n'
 
 vi.mock('@repeaty-plugin-host', () => ({
   callPluginHost: vi.fn(async () => ({})),
+  callPluginManage: vi.fn(async () => null),
   readPluginData: vi.fn(),
   writePluginData: vi.fn(),
 }))

@@ -11,8 +11,18 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir, Plugins, Dir) {
 fn bundle(id: &str) -> Value {
     json!({"manifest":{"id":id,"name":"Sample","version":"1.0.0","apiVersion":1,"dataVersion":1,"kind":"local","permissions":{"origins":["https://example.org"],"files":true,"secrets":true}},"main":"export default {};"})
 }
+fn manage(host: &Plugins, root: &Dir, id: &str, op: &str, value: Value) -> Result<Value> {
+    host.manage_operation(root.try_clone().unwrap(), id, op, value)
+}
+fn runtime(host: &Plugins, root: &Dir, id: &str, op: &str, value: Value) -> Result<Value> {
+    host.runtime_operation(root.try_clone().unwrap(), id, op, value, None)
+}
 fn call(host: &Plugins, root: &Dir, id: &str, op: &str, value: Value) -> Result<Value> {
-    host.operation(root.try_clone().unwrap(), id, op, value, None)
+    if matches!(op, "files" | "secrets") {
+        runtime(host, root, id, op, value)
+    } else {
+        manage(host, root, id, op, value)
+    }
 }
 fn install_trusted(host: &Plugins, root: &Dir, id: &str) {
     call(host, root, id, "install", bundle(id)).unwrap();
@@ -643,7 +653,7 @@ async fn workspace_token_guards_prevent_old_plugin_operations_after_switch() {
     drop(sessions);
     let workspaces = crate::workspaces::Workspaces::new(device.path());
     assert!(
-        host.call(
+        host.manage(
             &workspaces,
             old,
             "sample".into(),
@@ -654,6 +664,85 @@ async fn workspace_token_guards_prevent_old_plugin_operations_after_switch() {
         .is_err()
     );
     assert!(!workspace.path().join(".repeaty/plugins/sample").exists());
+}
+#[tokio::test]
+async fn plugin_host_rejects_management_operations_and_plugin_manage_rejects_runtime_operations() {
+    let (workspace, device, host, _root) = fixture();
+    let workspaces = crate::workspaces::Workspaces::new(device.path());
+    let path = workspace.path().to_owned();
+    let status = crate::workspaces::run(&workspaces, move |sessions| {
+        let epoch = sessions.status()?["epoch"].as_str().unwrap().to_owned();
+        sessions.choose(&epoch, &path, false)
+    })
+    .await
+    .unwrap();
+    let token = status["active"]["token"].as_str().unwrap().to_owned();
+    let pkg = bundle("sample");
+    let hash = Package::parse(pkg.clone(), "sample").unwrap().hash();
+    host.manage(
+        &workspaces,
+        token.clone(),
+        "sample".into(),
+        "install".into(),
+        pkg.clone(),
+    )
+    .await
+    .unwrap();
+    host.manage(
+        &workspaces,
+        token.clone(),
+        "sample".into(),
+        "trust".into(),
+        json!({"hash":hash}),
+    )
+    .await
+    .unwrap();
+    for (id, op, payload) in [
+        ("", "list", Value::Null),
+        ("", "trust-state", Value::Null),
+        ("sample", "read", Value::Null),
+        ("sample", "install", pkg),
+        ("sample", "remove", Value::Null),
+        ("sample", "trust", json!({"hash":hash})),
+        (
+            "sample",
+            "network.authorize",
+            json!({"activationId":"a","origin":"https://example.org"}),
+        ),
+    ] {
+        assert_eq!(
+            host.call(&workspaces, token.clone(), id.into(), op.into(), payload)
+                .await
+                .unwrap_err(),
+            "unknown-operation",
+            "plugin_host must reject management op {op}"
+        );
+    }
+    for (op, payload) in [
+        ("files", json!({"action":"read","path":"draft"})),
+        ("secrets", json!({"action":"state"})),
+        (
+            "http",
+            json!({"activationId":"a","requestId":"r","url":"https://example.org/"}),
+        ),
+        ("http.cancel", json!({"activationId":"a","requestId":"r"})),
+        ("http.dispose", json!({"activationId":"a"})),
+        ("model.profiles.list", json!({"activationId":"a"})),
+    ] {
+        assert_eq!(
+            host.manage(
+                &workspaces,
+                token.clone(),
+                "sample".into(),
+                op.into(),
+                payload
+            )
+            .await
+            .unwrap_err(),
+            "unknown-operation",
+            "plugin_manage must reject runtime op {op}"
+        );
+    }
 }
 #[cfg(unix)]
 #[test]

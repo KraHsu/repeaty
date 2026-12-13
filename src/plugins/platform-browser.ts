@@ -10,6 +10,14 @@ export async function callPluginHost(
 ): Promise<unknown> {
   throw new Error('此插件能力需要桌面客户端。')
 }
+export async function callPluginManage(
+  _id: string,
+  _operation: string,
+  _payload?: unknown,
+  _scope?: string,
+): Promise<unknown> {
+  throw new Error('此插件能力需要桌面客户端。')
+}
 async function database() {
   return openDB('repeaty-external-plugin-data', 1, {
     upgrade(db) {

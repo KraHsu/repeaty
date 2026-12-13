@@ -19,6 +19,7 @@
     "core:window:allow-destroy",
     "core:window:allow-start-dragging",
     "allow-plugin-host",
+    "allow-plugin-manage",
     "allow-window-snap-epoch",
     "allow-window-snap-region",
     "allow-desktop-experience-status",

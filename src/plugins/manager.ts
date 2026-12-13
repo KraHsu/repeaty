@@ -24,8 +24,8 @@ import {
 } from './package'
 import { assertPluginSupported } from './retired-official'
 import { PluginRuntime, type PluginModule } from './runtime'
-import { createPluginApi, evaluatePlugin, nativePluginCall } from './sdk'
-import { currentPluginWorkspace } from '@repeaty-plugin-host'
+import { createPluginApi, evaluatePlugin } from './sdk'
+import { callPluginManage, currentPluginWorkspace } from '@repeaty-plugin-host'
 import { createPluginPreferences, defaultPluginPreferences } from './preferences'
 import type { PluginStudyHostFactory } from './study'
 import type { PluginAutomationHostFactory } from './automation'
@@ -423,8 +423,8 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
         bundle: entry.bundle ? bundleSchema.parse(entry.bundle) : undefined,
       }))
     if (desktopEdition) {
-      const raw = (await nativePluginCall('', 'list', {}, scope)) as unknown[]
-      const trust = (await nativePluginCall('', 'trust-state', {}, scope)) as { hashes: string[] }
+      const raw = (await callPluginManage('', 'list', {}, scope)) as unknown[]
+      const trust = (await callPluginManage('', 'trust-state', {}, scope)) as { hashes: string[] }
       return Promise.all(
         raw.map(async (value) => {
           const result = bundleSchema.safeParse(value)
@@ -469,10 +469,10 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
         await storage.trust(bundle.manifest.id, await packageHash(bundle))
       }
     } else if (desktopEdition) {
-      await nativePluginCall(bundle.manifest.id, 'install', bundle, scope)
+      await callPluginManage(bundle.manifest.id, 'install', bundle, scope)
       if (trust) {
         await assertScope(scope, generation)
-        await nativePluginCall(
+        await callPluginManage(
           bundle.manifest.id,
           'trust',
           { hash: await packageHash(bundle) },
@@ -499,7 +499,7 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
   async function removePersisted(id: string, scope: string, generation: number) {
     await assertScope(scope, generation)
     if (storage) await storage.remove(id)
-    else if (desktopEdition) await nativePluginCall(id, 'remove', {}, scope)
+    else if (desktopEdition) await callPluginManage(id, 'remove', {}, scope)
     else {
       const db = await database()
       try {
@@ -756,7 +756,7 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
           await assertScope(pluginScope.value, generation)
           mutable()
           if (storage?.trust) await storage.trust(id, hash)
-          else if (desktopEdition) await nativePluginCall(id, 'trust', { hash }, pluginScope.value)
+          else if (desktopEdition) await callPluginManage(id, 'trust', { hash }, pluginScope.value)
           else throw new Error('插件包无效。')
           check(generation)
           mutable()

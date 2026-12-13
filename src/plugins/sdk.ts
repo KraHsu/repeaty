@@ -3,7 +3,12 @@ import { t, locale, createTranslator } from '../i18n'
 import { readSetting, writeSetting, persistSetting } from '../settings-store'
 import { practiceContentRevision } from '../core/practice'
 import { hasAttemptBody } from '../core/practice-data'
-import { callPluginHost, readPluginData, writePluginData } from '@repeaty-plugin-host'
+import {
+  callPluginHost,
+  callPluginManage,
+  readPluginData,
+  writePluginData,
+} from '@repeaty-plugin-host'
 import type { PluginManifest } from './package'
 import type { PluginModule } from './runtime'
 import type { PluginSettingsContribution, RegisterPluginSettings } from './settings'
@@ -87,16 +92,35 @@ export function createPluginApi(
   function guard() {
     if (!alive || !isCurrent()) throw new Error('插件已卸载或学习库已切换。')
   }
+  const hasNetworkPermission = Boolean(
+    manifest.permissions?.network || manifest.permissions?.origins?.length,
+  )
+  const withActivation = (payload: unknown) => {
+    const base =
+      payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {}
+    return { ...base, activationId }
+  }
   const settingsKey = (key: string) => `plugin:${manifest.id}:${key}`
   const native = async (operation: string, payload: unknown) => {
     guard()
-    if (operation === 'network.authorize') throw new Error('permission-denied')
-    if (operation === 'http') return requestHttp(payload as PluginHttpRequest)
-    if (operation.startsWith('http.') || operation === 'secrets')
-      payload = { ...(payload as Record<string, unknown>), activationId }
-    if (operation.startsWith('model.')) {
+    if (operation === 'files') {
+      if (!manifest.permissions?.files) throw new Error('permission-denied')
+    } else if (operation === 'secrets') {
+      if (!manifest.permissions?.secrets) throw new Error('permission-denied')
+      payload = withActivation(payload)
+    } else if (operation === 'http') {
+      if (!hasNetworkPermission) throw new Error('permission-denied')
+      return requestHttp(payload as PluginHttpRequest)
+    } else if (operation === 'http.cancel' || operation === 'http.dispose') {
+      if (!hasNetworkPermission) throw new Error('permission-denied')
+      payload = withActivation(payload)
+    } else if (operation.startsWith('model.')) {
       if (!manifest.permissions?.models) throw new Error('permission-denied')
-      payload = { ...(payload as Record<string, unknown>), activationId }
+      payload = withActivation(payload)
+    } else {
+      throw new Error('permission-denied')
     }
     const result = await nativePluginCall(manifest.id, operation, payload, scope)
     guard()
@@ -107,6 +131,7 @@ export function createPluginApi(
     signal?: AbortSignal,
   ): Promise<PluginHttpResponse> {
     guard()
+    if (!hasNetworkPermission) throw new Error('permission-denied')
     signal?.throwIfAborted()
     const requestId = crypto.randomUUID()
     const cancel = () => {
@@ -156,7 +181,7 @@ export function createPluginApi(
       )
         throw new Error('permission-denied')
       guard()
-      await nativePluginCall(manifest.id, 'network.authorize', { activationId, origin }, scope)
+      await callPluginManage(manifest.id, 'network.authorize', { activationId, origin }, scope)
       guard()
       authorizedOrigins.add(origin)
     },
@@ -166,14 +191,19 @@ export function createPluginApi(
     async get(id: string, requestedScope: string) {
       guard()
       if (requestedScope !== scope) throw new Error('stale-workspace-session')
-      return readPluginData(manifest.id, id, scope)
+      const result = await readPluginData(manifest.id, id, scope)
+      guard()
+      return result
     },
     async set(id: string, value: unknown, requestedScope: string) {
       guard()
       if (requestedScope !== scope) throw new Error('stale-workspace-session')
-      if (JSON.stringify(value ?? null).length > 2 * 1024 * 1024)
+      const serialized = JSON.stringify(value ?? null)
+      if (typeof serialized !== 'string') throw new Error('invalid-data')
+      if (new TextEncoder().encode(serialized).length > 2 * 1024 * 1024)
         throw new Error('插件数据超过大小限制。')
       await writePluginData(manifest.id, id, value, scope)
+      guard()
     },
   }
   const materialHost = () => {

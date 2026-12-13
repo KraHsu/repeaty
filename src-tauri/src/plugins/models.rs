@@ -833,7 +833,7 @@ mod tests {
         let token = status["active"]["token"].as_str().unwrap().to_owned();
         let package = json!({"manifest":{"id":"sample","name":"Sample","version":"1.0.0","apiVersion":1,"dataVersion":1,"kind":"local","permissions":{"models":true}},"main":"export default {};"});
         for remove in [false, true] {
-            host.call(
+            host.manage(
                 &workspaces,
                 token.clone(),
                 "sample".into(),
@@ -859,7 +859,7 @@ mod tests {
                 )
                 .unwrap();
             if remove {
-                host.call(
+                host.manage(
                     &workspaces,
                     token.clone(),
                     "sample".into(),
@@ -871,7 +871,7 @@ mod tests {
             } else {
                 let mut replacement = package.clone();
                 replacement["manifest"]["permissions"]["models"] = json!(false);
-                host.call(
+                host.manage(
                     &workspaces,
                     token.clone(),
                     "sample".into(),

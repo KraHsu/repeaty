@@ -138,6 +138,22 @@ async fn plugin_host(
         .call(&workspaces, token, id, operation, payload)
         .await
 }
+#[tauri::command]
+async fn plugin_manage(
+    window: tauri::WebviewWindow,
+    state: State<'_, Desktop>,
+    workspaces: State<'_, workspaces::Workspaces>,
+    token: String,
+    id: String,
+    operation: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    main_window(&window)?;
+    state
+        .plugins
+        .manage(&workspaces, token, id, operation, payload)
+        .await
+}
 fn external(url: &str) -> Result<(), String> {
     let parsed = reqwest::Url::parse(url).map_err(|_| "invalid-url")?;
     if !matches!(parsed.scheme(), "http" | "https")
@@ -362,6 +378,7 @@ fn main() {
             export_finish,
             export_cancel,
             plugin_host,
+            plugin_manage,
             window_snap_epoch,
             window_snap_region,
             desktop_experience::desktop_experience_status,
