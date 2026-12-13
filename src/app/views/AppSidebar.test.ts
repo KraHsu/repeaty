@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import { resetNavigationPreferences, setNavigationPreference } from '../../navigation-preferences'
+import { useNotifications } from '../../notifications'
 import AppSidebar from './AppSidebar.vue'
 
 const context = vi.hoisted(() => ({
@@ -312,4 +314,63 @@ it('renders the Library Switcher Capsule with recent libraries and Manage librar
   host.querySelector<HTMLButtonElement>('.sidebar-library-manage')!.click()
   await nextTick()
   expect(navigate).toHaveBeenCalledWith('workspace')
+})
+
+it('catches recent-library switch failures and reports them via workspace notifications', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
+  context.workspaceBrowser = {}
+  const pinia = createPinia()
+  const openFailed = vi.fn(async () => {
+    throw new Error('找不到该工作目录')
+  })
+  context.application = {
+    library: ref({ practices: [] }),
+    tab: ref('overview'),
+    review: ref(),
+    mixed: ref(),
+    modal: ref(),
+    navigate: vi.fn(),
+    openHistory: vi.fn(),
+    pluginPages: ref([]),
+    activePluginPage: ref(),
+    openPluginPage: vi.fn(),
+    activeLibraryName: ref('英语单词库'),
+    activeLibraryPath: ref('/home/user/english-deck'),
+    activeLibraryId: ref('ws-1'),
+    recentLibraries: ref([
+      { id: 'ws-missing', name: '已移动学习库', path: '/moved/library', open: openFailed },
+    ]),
+  }
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({ render: () => h(AppSidebar, { collapsed: false, canToggle: true }) }).use(
+    pinia,
+  )
+  app.mount(host)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+    host.remove()
+  })
+
+  const notifications = useNotifications(pinia)
+  host.querySelector<HTMLButtonElement>('.sidebar-library-trigger')!.click()
+  await nextTick()
+  host.querySelector<HTMLButtonElement>('.sidebar-library-item')!.click()
+  await nextTick()
+  await Promise.resolve()
+
+  expect(openFailed).toHaveBeenCalledOnce()
+  expect(notifications.notifications.value).toHaveLength(1)
+  expect(notifications.notifications.value[0]?.level).toBe('error')
+  expect(notifications.notifications.value[0]?.channel).toBe('workspace')
+  expect(String(notifications.notifications.value[0]?.text)).toContain('找不到该工作目录')
 })

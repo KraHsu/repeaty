@@ -8,6 +8,7 @@ import { UiButton } from '../../components/ui'
 import PluginNavigationIcon from '../../components/PluginNavigationIcon.vue'
 import { version } from '../../../package.json'
 import { t } from '../../i18n'
+import { useOptionalNotifications } from '../../notifications'
 import { useApplication } from '../context'
 import { useNavigationItems, type NavigationGroup } from '../useNavigationItems'
 
@@ -16,6 +17,7 @@ defineEmits<{ toggle: [] }>()
 
 const { navigate, activeLibraryName, activeLibraryPath, activeLibraryId, recentLibraries } =
   useApplication()
+const notifications = useOptionalNotifications()
 const {
   items,
   hasCustomOrder,
@@ -49,7 +51,11 @@ function groupHeading(group: NavigationGroup): string {
 
 async function switchToRecent(entry: { open: () => Promise<void> | void }) {
   libraryMenuOpen.value = false
-  await entry.open()
+  try {
+    await entry.open()
+  } catch (issue) {
+    notifications?.notify(issue instanceof Error ? issue : String(issue), 'error', 'workspace')
+  }
 }
 
 function manageLibraries() {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, shallowRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, shallowRef, watch } from 'vue'
 import { AlertTriangle, Check, ChevronDown, Circle, Terminal } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
 import { UiButton, UiCollapsible, UiNotice, UiStatus } from '../components/ui'
@@ -12,6 +12,7 @@ import {
   formatRelativeTime,
   formatScheduleSummary,
   formatTechnicalJson,
+  friendlySyncMessage,
   groupConflicts,
   isDeleteEditConflict,
   isMarkdownFieldConflict,
@@ -121,7 +122,8 @@ const modalTitle = computed(() => {
       total: totalResolvableCount.value,
     })
   }
-  return t('结构冲突说明')
+  if (hasStructuralConflict.value) return t('结构冲突说明')
+  return t('处理同步冲突')
 })
 
 const activeAffectedRecords = computed(() => {
@@ -337,8 +339,18 @@ async function exportDiagnostics() {
 
 async function applyUpdates() {
   if (!canApply.value) return
+  const current = generation
   const ok = await props.runAction({ type: 'apply' })
-  if (ok) emit('close')
+  await nextTick()
+  if (
+    ok &&
+    alive &&
+    current === generation &&
+    props.state.conflicts.length === 0 &&
+    !props.state.preview
+  ) {
+    emit('close')
+  }
 }
 </script>
 
@@ -350,6 +362,10 @@ async function applyUpdates() {
     wide
     @close="emit('close')"
   >
+    <UiNotice v-if="state.message && !state.error" tone="info" class="sync-modal-notice">
+      {{ friendlySyncMessage(state.message) }}
+    </UiNotice>
+
     <div v-if="groups.length" class="sync-conflict-layout">
       <nav class="sync-conflict-sidebar" :aria-label="t('冲突记录列表')">
         <ul class="sync-conflict-nav">
@@ -674,6 +690,10 @@ async function applyUpdates() {
 </template>
 
 <style scoped>
+.sync-modal-notice {
+  margin-bottom: 1rem;
+  white-space: pre-line;
+}
 .sync-conflict-layout {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);

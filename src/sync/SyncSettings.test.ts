@@ -899,6 +899,83 @@ describe('SyncConflictReview (record-grouped, editable, safe rendering, structur
     await click('重置所有选择')
     expect(run).toHaveBeenLastCalledWith({ type: 'resetChoices' })
   })
+
+  it('keeps SyncConflictReview open with inline notice on K4 drift and closes only after apply clears preview and conflicts', async () => {
+    let applyCount = 0
+    const { state } = await mount(
+      {
+        pending: 1,
+        preview: { changes: 1, events: 1 },
+        previewSummary: {
+          total: 1,
+          cards: 0,
+          notes: 1,
+          reviews: 0,
+          sources: 0,
+          decks: 0,
+          plugins: 0,
+          other: 0,
+        },
+        conflicts: [
+          {
+            id: 'c-k4',
+            store: 'notes',
+            recordId: 'note-k4',
+            label: 'K4 漂移测试卡片',
+            fields: ['front'],
+            kind: 'content',
+            resolvable: true,
+            base: '原题干',
+            local: '本机题干',
+            remote: '另一台题干',
+            choice: 'remote',
+          },
+        ],
+        unresolvedConflictCount: 0,
+      },
+      async (action) => {
+        if (action.type !== 'apply') return
+        applyCount++
+        if (applyCount === 1) {
+          // Simulate controller K4 drift: rebuilds preview preserving choices without setting phase: 'error'.
+          state.value = {
+            ...state.value,
+            phase: 'idle',
+            message: '学习库刚有变化，已重新核对',
+          }
+          return
+        }
+        state.value = {
+          ...state.value,
+          phase: 'idle',
+          pending: 0,
+          preview: null,
+          previewSummary: null,
+          conflicts: [],
+          unresolvedConflictCount: 0,
+          message: '已合入 1 项更新',
+        }
+      },
+    )
+
+    // Open conflict modal from pending section
+    await click('处理')
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog).not.toBeNull()
+    expect(dialog.textContent).toContain('处理同步冲突 · 已选 1/1')
+
+    // First apply hits K4 drift: modal stays open, preserves choice, and shows inline re-check notice
+    await click('合入 1 项更新', dialog)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      '学习库刚有变化，已重新核对',
+    )
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('已选：另一台设备')
+
+    // Second apply succeeds and clears preview/conflicts: modal closes
+    await click('合入 1 项更新', document.querySelector('[role="dialog"]')!)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
 })
 
 describe('English catalog coverage for Sync UI', () => {
