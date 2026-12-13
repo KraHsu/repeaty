@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, shallowReactive, type App } from 'vue'
 import SettingsPage from './SettingsPage.vue'
+import { shellBridgeKey } from '../app/shell-bridge'
 import { setLocale } from '../i18n'
 import type { PluginInstallation } from '../plugins/types'
 import type { SettingsEntry } from '../settings/types'
@@ -318,7 +319,19 @@ it('resolves legacy connections.sync focusCategory alias to workspace.sync', asy
       fields: [{ key: 'relay', label: 'Relay', modelValue: '', onChange() {} }],
     },
   })
-  mount({ focusCategory: 'connections.sync' })
+  const clearPendingSyncConflicts = vi.fn()
+  app = createApp(SettingsPage, { focusCategory: 'connections.sync' })
+  app.provide(shellBridgeKey, {
+    updateDesktopShell: vi.fn(),
+    openWorkspace: vi.fn(),
+    clearPendingSyncConflicts,
+  })
+  app.mount(host)
   await nextTick()
   expect(category('workspace.sync').getAttribute('aria-selected')).toBe('true')
+  expect(clearPendingSyncConflicts).not.toHaveBeenCalled()
+
+  category('general.appearance').click()
+  await nextTick()
+  expect(clearPendingSyncConflicts).toHaveBeenCalledOnce()
 })

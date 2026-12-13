@@ -2,8 +2,10 @@
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref, shallowRef, type ShallowRef } from 'vue'
+import { useNotifications } from '../notifications'
 import { useLibraryStore } from '../stores/library'
 import { emptySyncUiState, type DeviceSyncController } from '../sync/controller'
+import SyncSettings from '../sync/SyncSettings.vue'
 import type { SyncUiState } from '../sync/ui'
 import {
   createApplication,
@@ -221,5 +223,126 @@ describe('createApplication shell integration', () => {
     await application.attention.value.items[2]!.action()
     expect(application.tab.value).toBe('data')
     expect(application.pageTitle.value).toBe('备份与恢复')
+  })
+
+  it('opens SyncConflictReview when SyncSettings mounts asynchronously after attention or toast handoff, and cancels stale intents', async () => {
+    const pinia = createPinia()
+    let application!: ReturnType<typeof createApplication>
+    let bridge: ShellBridge | undefined
+    const syncSettingsMounted = ref(false)
+
+    const Host = {
+      setup() {
+        bridge = useOptionalShellBridge()
+        return () => (syncSettingsMounted.value ? h(SyncSettings) : h('div'))
+      },
+    }
+
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = createApp({
+      setup() {
+        application = createApplication()
+        return () => h(Host)
+      },
+    }).use(pinia)
+    app.mount(host)
+    cleanups.push(() => {
+      app.unmount()
+      disposePinia(pinia)
+      host.remove()
+    })
+
+    const libraryStore = useLibraryStore(pinia)
+    const notifications = useNotifications(pinia)
+    libraryStore.ready = true
+    libraryStore.scope = 'local:ws:sync-e2e'
+    await nextTick()
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+
+    mocks.syncController!.state.value = {
+      ...mocks.syncController!.state.value,
+      available: true,
+      enabled: true,
+      deviceId: 'dev-local-1',
+      groupId: 'grp-sync-1',
+      relayUrl: 'https://relay.example.com',
+      pending: 1,
+      conflicts: [
+        {
+          id: 'conflict-1',
+          store: 'notes',
+          recordId: 'note-1',
+          label: '同步冲突卡片',
+          fields: ['front'],
+          kind: 'content',
+          resolvable: true,
+          base: '原题干',
+          local: '本机题干',
+          remote: '另一台题干',
+          choice: null,
+          remoteDeviceId: 'peer-223344',
+        },
+      ],
+      unresolvedConflictCount: 1,
+      message: '发现 1 处冲突',
+    }
+    await nextTick()
+
+    // 1. Attention Center conflict item navigates to workspace.sync and fires event BEFORE SyncSettings mounts.
+    const conflictItem = application.attention.value.items.find(
+      (item) => item.kind === 'sync-conflict',
+    )
+    expect(conflictItem).toBeDefined()
+    await conflictItem!.action()
+    expect(application.tab.value).toBe('settings')
+    expect(application.settingsCategory.value).toBe('workspace.sync')
+    await nextTick()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    // 2. Async SyncSettings chunk now finishes loading & mounts after the window event already fired.
+    syncSettingsMounted.value = true
+    await nextTick()
+    await nextTick()
+    expect(document.body.textContent).toContain('处理同步冲突 · 已选 0/1')
+
+    // 3. Close the modal, then verify toast action re-opens it when SyncSettings is already mounted.
+    const closeBtn = document.querySelector<HTMLButtonElement>('[aria-label="关闭弹窗"]')
+    expect(closeBtn).not.toBeNull()
+    closeBtn!.click()
+    await nextTick()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    const conflictToast = notifications.notifications.value.find(
+      (entry) => entry.title === '同步冲突',
+    )
+    expect(conflictToast?.action?.label).toBe('去处理')
+    conflictToast!.action!.run()
+    await nextTick()
+    await nextTick()
+    expect(document.body.textContent).toContain('处理同步冲突 · 已选 0/1')
+
+    // 4. Stale handoff cancelled when leaving settings tab or clearing category before mount.
+    syncSettingsMounted.value = false
+    await nextTick()
+    await application.openSyncSettings({ openConflicts: true })
+    await application.navigate('overview')
+    await nextTick()
+    expect(bridge!.consumePendingSyncConflicts?.()).toBe(false)
+
+    await application.openSyncSettings({ openConflicts: true })
+    bridge!.clearPendingSyncConflicts?.()
+    syncSettingsMounted.value = true
+    await nextTick()
+    await nextTick()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    // 5. Stale handoff cancelled on workspace scope change before mount.
+    syncSettingsMounted.value = false
+    await nextTick()
+    await application.openSyncSettings({ openConflicts: true })
+    libraryStore.scope = 'local:ws:other'
+    await nextTick()
+    expect(bridge!.consumePendingSyncConflicts?.()).toBe(false)
   })
 })

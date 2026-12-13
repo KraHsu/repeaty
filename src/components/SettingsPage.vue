@@ -25,6 +25,7 @@ import { t } from '../i18n'
 import { desktopEdition } from '../edition'
 import { usePlugins } from '../plugins'
 import { usePluginManager } from '../plugins/manager'
+import { useOptionalShellBridge } from '../app/shell-bridge'
 import { createApplicationSettings, resolveSettingsCategoryAlias } from '../settings/application'
 import { buildSettingsCategories, collectSettingsCategoryEntries } from '../settings/categories'
 import type { SettingsCategoryNode, SettingsContribution, SettingsEntry } from '../settings/types'
@@ -46,6 +47,7 @@ const props = defineProps<{
 const emit = defineEmits<{ pluginDetails: [id: string]; applyUpdate: [] }>()
 const { installedPlugins, pluginEnabled } = usePlugins()
 const { pluginScope } = usePluginManager()
+const shellBridge = useOptionalShellBridge()
 const selected = ref('general')
 const focusOwner = ref<string>()
 const domId = `settings-${useId()}`
@@ -296,6 +298,7 @@ watch(
 function selectCategory(key: string) {
   selected.value = key
   focusOwner.value = undefined
+  if (key !== 'workspace.sync') shellBridge?.clearPendingSyncConflicts?.()
 }
 function openMobileCategory(key: string) {
   selectCategory(key)
@@ -303,6 +306,7 @@ function openMobileCategory(key: string) {
 }
 function closeMobileDetail() {
   mobileDetailOpen.value = false
+  shellBridge?.clearPendingSyncConflicts?.()
 }
 let handledTarget: string | undefined
 let handledCategory: string | undefined

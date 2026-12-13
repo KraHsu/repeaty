@@ -12,6 +12,7 @@ import {
   UiProgress,
   UiStatus,
 } from '../components/ui'
+import { useOptionalShellBridge } from '../app/shell-bridge'
 import { desktopEdition } from '../edition'
 import { t } from '../i18n'
 import { useOptionalLogs } from '../logs'
@@ -30,6 +31,7 @@ import {
 import { isValidRelayUrl, syncUiKey, type SyncAction, type SyncDeviceInfo } from './ui'
 
 const controller = inject(syncUiKey, undefined)
+const shellBridge = useOptionalShellBridge()
 const logs = useOptionalLogs()
 
 const state = computed(() => controller?.state.value)
@@ -260,6 +262,7 @@ watch(
 )
 
 function onOpenConflictsEvent() {
+  shellBridge?.consumePendingSyncConflicts?.()
   if (state.value?.available && state.value.conflicts.length > 0) {
     conflictModalOpen.value = true
   }
@@ -267,6 +270,9 @@ function onOpenConflictsEvent() {
 
 onMounted(() => {
   window.addEventListener('repeaty:open-sync-conflicts', onOpenConflictsEvent)
+  if (shellBridge?.consumePendingSyncConflicts?.()) {
+    onOpenConflictsEvent()
+  }
 })
 
 onUnmounted(() => {

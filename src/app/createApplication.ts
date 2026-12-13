@@ -2,18 +2,21 @@ import { useNativeCollection } from './useNativeCollection'
 import { useDeviceSync } from './useDeviceSync'
 import { useSyncFeedback, hasUnresolvedSyncConflicts } from './useSyncFeedback'
 import { useSourceConnections } from './useSourceConnections'
+import { computed, nextTick, onScopeDispose, provide, ref, shallowRef, unref, watch } from 'vue'
 import {
-  computed,
-  inject,
-  nextTick,
-  onScopeDispose,
-  provide,
-  ref,
-  shallowRef,
-  unref,
-  watch,
-  type InjectionKey,
-} from 'vue'
+  shellBridgeKey,
+  useOptionalShellBridge,
+  type DesktopShellSnapshot,
+  type RecentLibraryItem,
+  type ShellBridge,
+} from './shell-bridge'
+export {
+  shellBridgeKey,
+  useOptionalShellBridge,
+  type DesktopShellSnapshot,
+  type RecentLibraryItem,
+  type ShellBridge,
+}
 import { workspaceDetectionError, workspacePendingCount } from '@repeaty-platform'
 import { t } from '../i18n'
 import { useLibrary } from '../composables/useLibrary'
@@ -61,30 +64,6 @@ export function resolveSyncBlockedReason(ctx: SyncBlockContext): string | null {
   if (ctx.hasModal || ctx.sourceLocked || ctx.sourceStudying || ctx.hasMixedReader)
     return '请先结束阅读或编辑，再合入同步更新。'
   return null
-}
-
-export interface RecentLibraryItem {
-  id: string
-  name: string
-  path: string
-  open: () => Promise<void> | void
-}
-
-export interface DesktopShellSnapshot {
-  workspace: { id: string; name: string; path: string } | null
-  recent: RecentLibraryItem[]
-  autoBackupError: string | null
-}
-
-export interface ShellBridge {
-  updateDesktopShell: (snapshot: DesktopShellSnapshot | null) => void
-  openWorkspace: () => void
-}
-
-export const shellBridgeKey: InjectionKey<ShellBridge> = Symbol('repeaty-shell-bridge')
-
-export function useOptionalShellBridge(): ShellBridge | undefined {
-  return inject(shellBridgeKey, undefined)
 }
 
 export type AttentionItemKind =
@@ -292,17 +271,21 @@ export function createApplication() {
   const workspaceFocusPendingToken = shallowRef(0)
   const desktopShell = shallowRef<DesktopShellSnapshot | null>(null)
   let alive = true
+  let pendingSyncConflictsScope: string | null = null
   onScopeDispose(() => {
     alive = false
+    pendingSyncConflictsScope = null
   })
   function configurePlugin(id: string) {
     navigation.navigate('settings', () => {
+      pendingSyncConflictsScope = null
       settingsCategory.value = undefined
       settingsTarget.value = id
     })
   }
   function configureSettings(category: string) {
     navigation.navigate('settings', () => {
+      pendingSyncConflictsScope = null
       settingsTarget.value = undefined
       settingsCategory.value = category
       settingsCategoryToken.value++
@@ -324,9 +307,16 @@ export function createApplication() {
       settingsTarget.value = undefined
       settingsCategory.value = 'workspace.sync'
       settingsCategoryToken.value++
+      pendingSyncConflictsScope = options?.openConflicts ? expectedScope : null
       if (options?.openConflicts && typeof window !== 'undefined') {
         void nextTick(() => {
-          if (!alive || workspace.scope.value !== expectedScope) return
+          if (
+            !alive ||
+            workspace.scope.value !== expectedScope ||
+            navigation.tab.value !== 'settings'
+          ) {
+            return
+          }
           window.dispatchEvent(new CustomEvent('repeaty:open-sync-conflicts'))
         })
       }
@@ -338,6 +328,18 @@ export function createApplication() {
     },
     openWorkspace() {
       void navigation.navigate('workspace')
+    },
+    consumePendingSyncConflicts() {
+      const matched =
+        alive &&
+        pendingSyncConflictsScope !== null &&
+        pendingSyncConflictsScope === workspace.scope.value &&
+        navigation.tab.value === 'settings'
+      pendingSyncConflictsScope = null
+      return matched
+    },
+    clearPendingSyncConflicts() {
+      pendingSyncConflictsScope = null
     },
   })
   useSyncFeedback({
@@ -502,6 +504,7 @@ export function createApplication() {
     if (page !== 'settings') {
       settingsTarget.value = undefined
       settingsCategory.value = undefined
+      pendingSyncConflictsScope = null
     }
     if (page !== 'plugins') detailsTarget.value = undefined
   })
@@ -526,6 +529,7 @@ export function createApplication() {
     editor.resetEditor()
     settingsTarget.value = undefined
     settingsCategory.value = undefined
+    pendingSyncConflictsScope = null
     detailsTarget.value = undefined
     workspaceFocusPendingToken.value = 0
     clearNotifications()
