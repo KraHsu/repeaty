@@ -789,3 +789,48 @@ it('adaptively halves batch limit on sync-message-limit during push and pull', a
   expect(pushBatchSizes).toContain(3)
   expect(pullLimits.slice(0, 7)).toEqual([128, 64, 32, 16, 8, 4, 2])
 })
+
+it('forwards clearAccessToken on check and clears invite on configure, pause, and clearInvite', async () => {
+  const test = harness()
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'invite') {
+      return {
+        version: 2,
+        groupId: group,
+        relayUrl,
+        groupKey: 'k'.repeat(43),
+      }
+    }
+    if (method === 'configure' || method === 'pause') return test.transport
+    if (method === 'check') return { protocol: 2, status: 'ok' }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'refresh' })
+  await test.controller.run({ type: 'invite' })
+  expect(test.controller.state.value.invite).toBeTruthy()
+
+  await test.controller.run({ type: 'configure', relayUrl: 'https://relay-next.example.com' })
+  expect(test.controller.state.value.invite).toBeNull()
+
+  await test.controller.run({ type: 'invite' })
+  expect(test.controller.state.value.invite).toBeTruthy()
+  await test.controller.run({ type: 'pause' })
+  expect(test.controller.state.value.invite).toBeNull()
+
+  await test.controller.run({ type: 'invite' })
+  expect(test.controller.state.value.invite).toBeTruthy()
+  await test.controller.run({ type: 'clearInvite' })
+  expect(test.controller.state.value.invite).toBeNull()
+
+  await test.controller.run({
+    type: 'check',
+    relayUrl,
+    clearAccessToken: true,
+  })
+  expect(test.request).toHaveBeenCalledWith('check', {
+    relayUrl,
+    clearAccessToken: true,
+  })
+})

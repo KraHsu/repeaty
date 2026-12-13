@@ -135,6 +135,13 @@ const chunkSchema = z.object({
 })
 const cancelled = () => new Error('sync-cancelled')
 const invalid = () => new Error('sync-invalid-response')
+function sameRelayOrigin(left: string, right: string): boolean {
+  try {
+    return new URL(left).origin === new URL(right).origin
+  } catch {
+    return false
+  }
+}
 
 /** Redact exceptions by translating known codes; never echo transport, token, or invitation payloads. */
 export function syncErrorMessage(issue: unknown): string {
@@ -670,13 +677,17 @@ export function createSyncController(
           if (action.clearAccessToken) payload.clearAccessToken = true
           else if (accessToken) payload.accessToken = accessToken
           await call('configure', payload)
-          update({ message: '中继配置已保存。' })
+          update({ invite: null, message: '中继配置已保存。' })
         } else {
+          const originChanged =
+            Boolean(data.value.relayUrl) && !sameRelayOrigin(data.value.relayUrl, relayUrl)
           if (action.clearAccessToken) stagedToken = ''
           else if (accessToken) stagedToken = accessToken
+          else if (originChanged) stagedToken = ''
           update({
             relayUrl,
             hasAccessToken: Boolean(stagedToken),
+            invite: null,
             message: '中继配置已准备。可以创建同步组，或使用同步邀请加入。',
           })
           return
@@ -685,19 +696,27 @@ export function createSyncController(
       }
       case 'check': {
         const payload: Record<string, unknown> = {}
+        let targetUrl = data.value.relayUrl
         if (action.relayUrl !== undefined) {
           const relayUrl = action.relayUrl.trim()
           if (!relayUrl) throw new Error('sync-relay-required')
           if (!isValidRelayUrl(relayUrl)) throw new Error('sync-invalid-relay-url')
           payload.relayUrl = relayUrl
+          targetUrl = relayUrl
         } else if (!data.value.groupId) {
           if (!data.value.relayUrl) throw new Error('sync-relay-required')
           payload.relayUrl = data.value.relayUrl
         }
-        if (action.accessToken !== undefined) {
+        if (action.clearAccessToken) {
+          payload.clearAccessToken = true
+        } else if (action.accessToken !== undefined) {
           const token = action.accessToken.trim()
           if (token) payload.accessToken = token
-        } else if (!data.value.groupId && stagedToken) {
+        } else if (
+          !data.value.groupId &&
+          stagedToken &&
+          (!action.relayUrl || targetUrl === data.value.relayUrl)
+        ) {
           payload.accessToken = stagedToken
         }
         healthSchema.parse(await call('check', payload))
@@ -735,9 +754,15 @@ export function createSyncController(
         })
         break
       case 'pause':
-      case 'resume':
-        await call(action.type)
+        await call('pause')
+        update({ invite: null })
         break
+      case 'resume':
+        await call('resume')
+        break
+      case 'clearInvite':
+        update({ invite: null })
+        return
       case 'exchange':
         await exchange(call)
         break
@@ -809,6 +834,10 @@ export function createSyncController(
   }
   async function run(action: SyncAction) {
     if (!alive || !options.current()) return
+    if (action.type === 'clearInvite') {
+      if (data.value.invite !== null) update({ invite: null })
+      return
+    }
     if (action.type === 'cancel') {
       if (committing) {
         update({ message: '正在提交合入，已提交的学习内容会保留。' })

@@ -616,4 +616,77 @@ describe('browser E2EE device sync end-to-end', () => {
     ]).event
     expect(selectSyncEventsBatch([evNineMib], 128)).toHaveLength(1)
   })
+
+  it('never leaks stored Bearer token on check to a different relay URL and clears token on origin change', async () => {
+    const observedAuthByOrigin: Array<{ origin: string; auth: string | null }> = []
+    const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = new URL(String(input))
+      const headers = new Headers(init?.headers)
+      observedAuthByOrigin.push({ origin: url.origin, auth: headers.get('Authorization') })
+      return new Response(JSON.stringify({ protocol: PROTOCOL_VERSION, status: 'ok' }), {
+        status: 200,
+      })
+    }
+
+    const repo = createRepository(`sync-tok-leak-${crypto.randomUUID()}`)
+    await repo.load()
+    const sync = await createBrowserDeviceSync(
+      {
+        scope: repo.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async () => {},
+      },
+      repo,
+      fetchImpl as unknown as typeof fetch,
+    )
+    await sync.run({
+      type: 'configure',
+      relayUrl: 'https://relay-a.example.com',
+      accessToken: 'relay-a-secret',
+    })
+    await sync.run({ type: 'start' })
+    expect(sync.state.value.hasAccessToken).toBe(true)
+
+    // Checking the SAME URL reuses stored token
+    await sync.run({ type: 'check', relayUrl: 'https://relay-a.example.com/' })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://relay-a.example.com',
+      auth: 'Bearer relay-a-secret',
+    })
+
+    // Checking with clearAccessToken does NOT send stored token
+    await sync.run({
+      type: 'check',
+      relayUrl: 'https://relay-a.example.com',
+      clearAccessToken: true,
+    })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://relay-a.example.com',
+      auth: null,
+    })
+
+    // Checking a DIFFERENT relay URL must NEVER send stored token
+    await sync.run({ type: 'check', relayUrl: 'https://attacker.example.com' })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://attacker.example.com',
+      auth: null,
+    })
+
+    // Updating path on SAME origin preserves stored token
+    await sync.run({ type: 'configure', relayUrl: 'https://relay-a.example.com/subpath' })
+    expect(sync.state.value.hasAccessToken).toBe(true)
+
+    // Changing relayUrl to a DIFFERENT origin without explicit accessToken clears stored token
+    await sync.run({ type: 'configure', relayUrl: 'https://relay-b.example.com' })
+    expect(sync.state.value.hasAccessToken).toBe(false)
+    await sync.run({ type: 'check' })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://relay-b.example.com',
+      auth: null,
+    })
+
+    await sync.dispose()
+    await repo.close()
+  })
 })

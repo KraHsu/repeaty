@@ -85,6 +85,13 @@ pub struct SyncService {
     outgoing: Arc<Semaphore>,
 }
 
+fn same_relay_origin(left: &str, right: &str) -> bool {
+    match (url::Url::parse(left), url::Url::parse(right)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -389,11 +396,16 @@ impl SyncService {
             let mut state = self.lock()?;
             let group = match state.store.group(&scope.group_id)? {
                 Some(mut existing) => {
+                    let origin_changed = validated_url.as_deref().is_some_and(|url| {
+                        !existing.relay_url.is_empty() && !same_relay_origin(&existing.relay_url, url)
+                    });
                     if let Some(url) = validated_url {
                         existing.relay_url = url;
                     }
                     if let Some(token) = validated_token {
                         existing.access_token = token;
+                    } else if origin_changed {
+                        existing.access_token.clear();
                     }
                     existing
                 }
@@ -454,11 +466,15 @@ impl SyncService {
                 .store
                 .group(&expected.group_id)?
                 .ok_or("sync-not-enabled")?;
+            let origin_changed =
+                !group.relay_url.is_empty() && !same_relay_origin(&group.relay_url, &validated_url);
             group.relay_url = validated_url;
             if clear_access_token {
                 group.access_token.clear();
             } else if let Some(token) = validated_token {
                 group.access_token = token;
+            } else if origin_changed {
+                group.access_token.clear();
             }
             state.store.save_group(&group)?;
             state.cancel_operations();

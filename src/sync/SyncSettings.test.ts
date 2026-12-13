@@ -205,6 +205,26 @@ it('allows clearing a saved access token when hasAccessToken is true', async () 
   })
 })
 
+it('forwards clearAccessToken on relay connection test and clears invite on unmount', async () => {
+  const secret =
+    '{"version":2,"groupId":"group-this","relayUrl":"https://relay.example.com","groupKey":"secret-key"}'
+  const { host, run } = await mount({ hasAccessToken: true, invite: secret })
+  await click('配置中继或添加设备')
+  const checkbox = host.querySelector<HTMLButtonElement>('#sync-clear-token')!
+  checkbox.click()
+  await nextTick()
+  await click('测试中继连接')
+  expect(run).toHaveBeenLastCalledWith({
+    type: 'check',
+    relayUrl: 'https://relay.example.com',
+    clearAccessToken: true,
+  })
+
+  unmount?.()
+  unmount = undefined
+  expect(run).toHaveBeenCalledWith({ type: 'clearInvite' })
+})
+
 it('blocks applying during study and requires a preview with no unresolved conflict', async () => {
   const { state, run } = await mount({ pending: 2, blockedReason: '请先结束当前复习。' })
   expect(button('确认合入学习库').disabled).toBe(true)

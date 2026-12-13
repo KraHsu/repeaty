@@ -188,6 +188,11 @@ onUnmounted(() => {
   generation++
   invite.value = ''
   accessToken.value = ''
+  revealed.value = false
+  copied.value = false
+  if (controller?.state.value.invite) {
+    void controller.run({ type: 'clearInvite' }).catch(() => {})
+  }
 })
 
 async function run(action: SyncAction): Promise<boolean> {
@@ -273,9 +278,12 @@ async function checkRelay() {
     relayUrlError.value = '请先填写并保存公网中继地址。'
     return
   }
-  const token = accessToken.value.trim()
+  const token = clearAccessToken.value ? '' : accessToken.value.trim()
   const useStored =
-    Boolean(state.value?.groupId) && (!value || value === state.value?.relayUrl) && !token
+    Boolean(state.value?.groupId) &&
+    (!value || value === state.value?.relayUrl) &&
+    !token &&
+    !clearAccessToken.value
   if (useStored) {
     await run({ type: 'check' })
     return
@@ -283,7 +291,11 @@ async function checkRelay() {
   await run({
     type: 'check',
     relayUrl: value || state.value?.relayUrl || '',
-    ...(token ? { accessToken: token } : {}),
+    ...(clearAccessToken.value
+      ? { clearAccessToken: true }
+      : token
+        ? { accessToken: token }
+        : {}),
   })
 }
 

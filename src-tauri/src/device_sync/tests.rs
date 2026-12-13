@@ -721,9 +721,31 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
         json!({ "protocol": 2, "status": "ok" })
     );
 
-    // Updating relayUrl without accessToken preserves existing accessToken
+    // Updating relayUrl on same origin without accessToken preserves existing accessToken
     let st = svc
         .configure_group(scope.clone(), &format!("{}/", relay.url), None, false)
+        .unwrap();
+    assert_eq!(st["relayUrl"], relay.url);
+    assert_eq!(st["hasAccessToken"], true);
+
+    // Changing relayUrl to a DIFFERENT origin without explicit accessToken clears stored accessToken
+    let st = svc
+        .configure_group(scope.clone(), &other_relay.url, None, false)
+        .unwrap();
+    assert_eq!(st["relayUrl"], other_relay.url);
+    assert_eq!(st["hasAccessToken"], false);
+    assert_eq!(
+        svc.check_relay(None, None, false).await.unwrap_err(),
+        "sync-authentication-failed"
+    );
+    // Re-configure original relay + token for subsequent invite/diagnostics assertions
+    let st = svc
+        .configure_group(
+            scope.clone(),
+            &relay.url,
+            Some("secret-bearer-token"),
+            false,
+        )
         .unwrap();
     assert_eq!(st["relayUrl"], relay.url);
     assert_eq!(st["hasAccessToken"], true);

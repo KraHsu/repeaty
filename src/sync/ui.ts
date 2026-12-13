@@ -46,6 +46,7 @@ export type SyncAction =
         | 'pause'
         | 'resume'
         | 'invite'
+        | 'clearInvite'
         | 'exchange'
         | 'preview'
         | 'apply'
@@ -59,7 +60,7 @@ export type SyncAction =
       accessToken?: string
       clearAccessToken?: boolean
     }
-  | { type: 'check'; relayUrl?: string; accessToken?: string }
+  | { type: 'check'; relayUrl?: string; accessToken?: string; clearAccessToken?: boolean }
   | { type: 'join'; invite: string }
   | { type: 'resolve'; id: string; choice: 'local' | 'remote' }
 
