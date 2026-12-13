@@ -38,11 +38,32 @@ export function useSourceConnections(
     workspace.library.value.sourceCandidates.filter((c) => !c.dismissed),
   )
   const running = ref<string[]>([]),
-    error = ref(''),
-    progress = ref('')
+    errors = ref<Record<string, string>>({}),
+    progressByConnection = ref<Record<string, string>>({})
+  const error = computed(() => Object.values(errors.value).find(Boolean) ?? '')
+  const progress = computed(() => Object.values(progressByConnection.value).find(Boolean) ?? '')
+  function errorFor(id: string) {
+    return errors.value[id] ?? ''
+  }
+  function progressFor(id: string) {
+    return progressByConnection.value[id] ?? ''
+  }
+  function setConnectionError(id: string, message: string) {
+    const next = { ...errors.value }
+    if (message) next[id] = message
+    else delete next[id]
+    errors.value = next
+  }
+  function setConnectionProgress(id: string, message: string) {
+    const next = { ...progressByConnection.value }
+    if (message) next[id] = message
+    else delete next[id]
+    progressByConnection.value = next
+  }
   const directories = shallowRef(new Map<string, SourceDirectory>()),
     controllers = new Map<string, AbortController>(),
     attempted = new Map<string, number>()
+  let scopeController = new AbortController()
   const originals = shallowRef(new Map<string, NonNullable<SourceConnectorItem['original']>>())
   const availableGrants = shallowRef<Set<string>>(),
     failedDirectories = shallowRef(new Set<string>())
@@ -84,6 +105,8 @@ export function useSourceConnections(
   }
   const key = (connectionId: string, itemKey: string) => JSON.stringify([connectionId, itemKey])
   function reset() {
+    scopeController.abort()
+    scopeController = new AbortController()
     for (const controller of controllers.values()) controller.abort()
     controllers.clear()
     directories.value = new Map()
@@ -92,8 +115,8 @@ export function useSourceConnections(
     attempted.clear()
     originals.value = new Map()
     running.value = []
-    error.value = ''
-    progress.value = ''
+    errors.value = {}
+    progressByConnection.value = {}
   }
   watch(workspace.scope, reset, { flush: 'sync' })
   watch(
@@ -211,7 +234,8 @@ export function useSourceConnections(
     controllers.set(id, controller)
     running.value = [...controllers.keys()]
     attempted.set(id, Date.now())
-    error.value = ''
+    setConnectionError(id, '')
+    setConnectionProgress(id, '')
     try {
       if (connection.mode === 'index') {
         if (!platform.nativeCollection || typeof connection.settings.directoryId !== 'string')
@@ -220,7 +244,7 @@ export function useSourceConnections(
         assertScope(scope)
         controller.signal.throwIfAborted()
         await owner.markChecked({ connectionId: id, generation: connection.generation })
-        progress.value = '只读目录索引已更新。'
+        setConnectionProgress(id, '只读目录索引已更新。')
         return
       }
       const selected = connectors.value.find(
@@ -248,9 +272,11 @@ export function useSourceConnections(
                 signal: controller.signal,
                 onProgress: (value) => {
                   if (workspace.scope.value === scope)
-                    progress.value =
+                    setConnectionProgress(
+                      id,
                       value.message ??
-                      `正在读取 ${value.completed}${value.total ? ` / ${value.total}` : ''}`
+                        `正在读取 ${value.completed}${value.total ? ` / ${value.total}` : ''}`,
+                    )
                 },
               },
             )
@@ -270,7 +296,7 @@ export function useSourceConnections(
       for (const item of snapshot.items)
         if (item.original) next.set(key(id, item.key), item.original)
       originals.value = next
-      progress.value = '检查完成，请确认发现的变化。'
+      setConnectionProgress(id, '检查完成，请确认发现的变化。')
     } catch (reason) {
       if (
         !controller.signal.aborted &&
@@ -284,7 +310,7 @@ export function useSourceConnections(
           failedDirectories.value = new Set(failedDirectories.value).add(id)
       }
       if (!controller.signal.aborted && workspace.scope.value === scope)
-        error.value = String(reason instanceof Error ? reason.message : reason)
+        setConnectionError(id, String(reason instanceof Error ? reason.message : reason))
       throw reason
     } finally {
       if (controllers.get(id) === controller) controllers.delete(id)
@@ -303,6 +329,8 @@ export function useSourceConnections(
       expectedRevision: owner.snapshot().revision,
     })
     assertScope(scope)
+    setConnectionError(id, '')
+    setConnectionProgress(id, '')
     const remaining = new Map(directories.value)
     remaining.delete(id)
     directories.value = remaining
@@ -346,7 +374,7 @@ export function useSourceConnections(
       throw new Error('请先重新检查来源，以获取有效的原件位置。')
     let blob: Blob
     if (original.path) {
-      const directory = await readDirectory(connection, new AbortController().signal)
+      const directory = await readDirectory(connection, scopeController.signal)
       blob = await directory.read(original.path)
     } else {
       if (!platform.nativeCollection) throw new Error('在线原件下载需要桌面版。')
@@ -418,6 +446,10 @@ export function useSourceConnections(
     running,
     error,
     progress,
+    errors,
+    progressByConnection,
+    errorFor,
+    progressFor,
     originals,
     needsAuthorization,
     native: platform.nativeCollection,

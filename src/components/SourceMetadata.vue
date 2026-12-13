@@ -74,7 +74,7 @@ const fields = computed(() => {
   font-size: var(--text-sm);
 }
 .source-metadata dt {
-  color: var(--text-muted);
+  color: var(--ui-text-muted);
   overflow-wrap: anywhere;
 }
 .source-metadata dd {

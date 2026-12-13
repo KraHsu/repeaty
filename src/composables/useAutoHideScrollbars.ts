@@ -47,24 +47,34 @@ function isHiddenScrollbar(el: Element): boolean {
   return el.hasAttribute('data-no-scrollbar') || el.classList.contains('log-channel-tabs')
 }
 
-function hasVerticalOverflow(el: Element, doc: Document, win: Window): boolean {
-  if (isHiddenScrollbar(el)) return false
-  if (el.scrollHeight <= el.clientHeight + 1) return false
+function overflowAxes(el: Element, doc: Document, win: Window): { v: boolean; h: boolean } {
+  if (isHiddenScrollbar(el)) return { v: false, h: false }
+  const maybeV = el.scrollHeight > el.clientHeight + 1
+  const maybeH = el.scrollWidth > el.clientWidth + 1
+  if (!maybeV && !maybeH) return { v: false, h: false }
   const style = win.getComputedStyle(el)
   if (isRootElement(el, doc)) {
-    return style.overflowY !== 'hidden' && style.overflowY !== 'clip'
+    return {
+      v: maybeV && style.overflowY !== 'hidden' && style.overflowY !== 'clip',
+      h: maybeH && style.overflowX !== 'hidden' && style.overflowX !== 'clip',
+    }
   }
-  return style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay'
+  return {
+    v:
+      maybeV &&
+      (style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay'),
+    h:
+      maybeH &&
+      (style.overflowX === 'auto' || style.overflowX === 'scroll' || style.overflowX === 'overlay'),
+  }
+}
+
+function hasVerticalOverflow(el: Element, doc: Document, win: Window): boolean {
+  return overflowAxes(el, doc, win).v
 }
 
 function hasHorizontalOverflow(el: Element, doc: Document, win: Window): boolean {
-  if (isHiddenScrollbar(el)) return false
-  if (el.scrollWidth <= el.clientWidth + 1) return false
-  const style = win.getComputedStyle(el)
-  if (isRootElement(el, doc)) {
-    return style.overflowX !== 'hidden' && style.overflowX !== 'clip'
-  }
-  return style.overflowX === 'auto' || style.overflowX === 'scroll' || style.overflowX === 'overlay'
+  return overflowAxes(el, doc, win).h
 }
 
 function innerBox(el: Element): Bounds {
@@ -130,6 +140,11 @@ export function installAutoHideScrollbars(
 ): () => void {
   const doc = targetWindow.document
   const entries = new Map<Element, OverlayEntry>()
+  const scrollableCache = new WeakMap<
+    Element,
+    { epoch: number; at: number; items: { el: Element; v: boolean; h: boolean }[] }
+  >()
+  let layoutEpoch = 0
   let root: HTMLDivElement | null = null
   let edgeHoveredElement: Element | null = null
   let edgeHoveredAxis: 'v' | 'h' | null = null
@@ -215,6 +230,21 @@ export function installAutoHideScrollbars(
   }
 
   function destroyEntry(entry: OverlayEntry) {
+    if (activeDrag?.entry === entry) {
+      const { thumb, pointerId } = activeDrag
+      activeDrag = null
+      entry.dragging = null
+      thumb.classList.remove('is-dragging')
+      try {
+        thumb.releasePointerCapture?.(pointerId)
+      } catch {
+        // Ignore if capture was already released.
+      }
+    }
+    if (edgeHoveredElement === entry.element) {
+      edgeHoveredElement = null
+      edgeHoveredAxis = null
+    }
     clearTimers(entry)
     entry.vThumb?.remove()
     entry.hThumb?.remove()
@@ -360,11 +390,12 @@ export function installAutoHideScrollbars(
 
   function onScroll(event: Event) {
     const el = resolveScrollElement(event.target, doc)
-    if (
-      el &&
-      (hasVerticalOverflow(el, doc, targetWindow) || hasHorizontalOverflow(el, doc, targetWindow))
-    ) {
-      showEntry(getOrCreateEntry(el))
+    if (el) {
+      const axes = overflowAxes(el, doc, targetWindow)
+      if (axes.v || axes.h) {
+        if (!entries.has(el)) layoutEpoch++
+        showEntry(getOrCreateEntry(el))
+      }
     }
     // Keep any already-visible nested/outer overlay thumbs aligned during scroll.
     for (const entry of entries.values()) {
@@ -373,9 +404,32 @@ export function installAutoHideScrollbars(
   }
 
   function onResize() {
+    layoutEpoch++
     for (const entry of [...entries.values()]) {
       positionEntry(entry)
     }
+  }
+
+  function resolveScrollableAncestors(target: Element) {
+    const now = targetWindow.performance?.now?.() ?? Date.now()
+    const cached = scrollableCache.get(target)
+    if (
+      cached &&
+      cached.epoch === layoutEpoch &&
+      now - cached.at < 250 &&
+      cached.items.every((item) => item.el.isConnected)
+    ) {
+      return cached.items
+    }
+    const items: { el: Element; v: boolean; h: boolean }[] = []
+    let node: Element | null = target
+    while (node) {
+      const axes = overflowAxes(node, doc, targetWindow)
+      if (axes.v || axes.h) items.push({ el: node, v: axes.v, h: axes.h })
+      node = node.parentElement
+    }
+    scrollableCache.set(target, { epoch: layoutEpoch, at: now, items })
+    return items
   }
 
   function evaluateEdgeHover() {
@@ -386,13 +440,15 @@ export function installAutoHideScrollbars(
 
     let matched: Element | null = null
     let matchedAxis: 'v' | 'h' | null = null
-    let node = target instanceof Element ? target : null
-    while (node) {
-      if (hasHorizontalOverflow(node, doc, targetWindow)) {
-        const b = visibleBounds(node, doc, targetWindow)
+    const candidates =
+      target instanceof Element && target.isConnected ? resolveScrollableAncestors(target) : []
+    for (const item of candidates) {
+      const node = item.el
+      const b = visibleBounds(node, doc, targetWindow)
+      if (!b) continue
+      if (item.h) {
         const isMathDisplay = node.classList.contains('katex-display')
         if (
-          b &&
           x >= b.left &&
           x <= b.right &&
           (isMathDisplay
@@ -404,15 +460,13 @@ export function installAutoHideScrollbars(
           break
         }
       }
-      if (hasVerticalOverflow(node, doc, targetWindow)) {
-        const b = visibleBounds(node, doc, targetWindow)
-        if (b && x >= b.right - EDGE_REVEAL_PX && x <= b.right + 2 && y >= b.top && y <= b.bottom) {
+      if (item.v) {
+        if (x >= b.right - EDGE_REVEAL_PX && x <= b.right + 2 && y >= b.top && y <= b.bottom) {
           matched = node
           matchedAxis = 'v'
           break
         }
       }
-      node = node.parentElement
     }
     if (!matched) {
       const rootEl = doc.scrollingElement ?? doc.documentElement
@@ -449,6 +503,10 @@ export function installAutoHideScrollbars(
 
   function onPointerMove(event: PointerEvent) {
     if (activeDrag) {
+      if (!activeDrag.entry.element.isConnected) {
+        destroyEntry(activeDrag.entry)
+        return
+      }
       const { entry, axis, startPointer, startScroll, maxScroll, travel } = activeDrag
       const delta = (axis === 'v' ? event.clientY : event.clientX) - startPointer
       const nextScroll = Math.min(
@@ -488,6 +546,11 @@ export function installAutoHideScrollbars(
 
   return () => {
     if (hoverFrame) targetWindow.cancelAnimationFrame(hoverFrame)
+    hoverFrame = 0
+    pendingPointer = null
+    activeDrag = null
+    edgeHoveredElement = null
+    edgeHoveredAxis = null
     targetWindow.removeEventListener('scroll', onScroll, { capture: true })
     targetWindow.removeEventListener('resize', onResize)
     targetWindow.removeEventListener('pointermove', onPointerMove)

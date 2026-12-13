@@ -3,15 +3,14 @@ import { computed } from 'vue'
 import AppModal from '../../components/AppModal.vue'
 import { UiButton, UiNotice } from '../../components/ui'
 import { useApplication } from '../context'
-import { locale } from '../../i18n'
+import { t } from '../../i18n'
 const { automationConsent, library } = useApplication()
 const { prompt, resolve } = automationConsent
-const en = computed(() => locale.value === 'en')
 const scopeNames = computed(() => {
   const value = prompt.value
   if (!value || value.kind !== 'grant') return []
   const scope = value.scope
-  if (scope.kind === 'all') return [en.value ? 'Entire current library' : '当前学习库的全部内容']
+  if (scope.kind === 'all') return [t('当前学习库的全部内容')]
   if (scope.kind === 'sources')
     return scope.sourceIds.map((id) => library.value.sources.find((v) => v.id === id)?.title ?? id)
   return scope.folderIds.map(
@@ -21,58 +20,58 @@ const scopeNames = computed(() => {
 const changes = computed(() => {
   const value = prompt.value
   if (value?.kind !== 'apply') return []
-  const names: Record<string, [string, string]> = {
-    'source.create': ['新建材料', 'Create material'],
-    'source.patch': ['编辑材料', 'Edit material'],
-    'source.archive': ['归档材料', 'Archive material'],
-    'source.restore': ['恢复材料', 'Restore material'],
-    'source.move': ['移动材料', 'Move material'],
-    'folder.create': ['新建目录', 'Create folder'],
-    'folder.patch': ['重命名目录', 'Rename folder'],
-    'folder.remove': ['移除目录，保留内容', 'Unwrap folder'],
-    'folder.move': ['移动目录', 'Move folder'],
-    'collection.create': ['新建引用集合', 'Create reference collection'],
-    'collection.patch': ['重命名引用集合', 'Rename reference collection'],
-    'collection.members': ['调整集合成员', 'Edit collection members'],
-    'collection.reorder': ['调整集合顺序', 'Reorder collection'],
-    'collection.archive': ['删除引用集合，保留成员', 'Archive reference collection'],
-    'collection.restore': ['恢复引用集合', 'Restore reference collection'],
-    'note.create': ['新建笔记', 'Create note'],
-    'note.patch': ['编辑笔记', 'Edit note'],
-    'note.move': ['移动笔记', 'Move notes'],
-    'note.tags': ['修改标签', 'Edit tags'],
-    'note.remove': ['删除笔记', 'Delete notes'],
-    'deck.create': ['新建卡组', 'Create deck'],
-    'deck.patch': ['编辑卡组', 'Edit deck'],
-    'history.undo': ['撤销上一步', 'Undo last operation'],
-    'history.redo': ['重做上一步', 'Redo last operation'],
-    'retired.restore': ['恢复退役笔记', 'Restore retired note'],
-    'checkpoint.restore': ['恢复学习库快照', 'Restore library snapshot'],
+  const names: Record<string, string> = {
+    'source.create': '新建材料',
+    'source.patch': '编辑材料',
+    'source.archive': '归档材料',
+    'source.restore': '恢复材料',
+    'source.move': '移动材料',
+    'folder.create': '新建目录',
+    'folder.patch': '重命名目录',
+    'folder.remove': '移除目录，保留内容',
+    'folder.move': '移动目录',
+    'collection.create': '新建引用集合',
+    'collection.patch': '重命名引用集合',
+    'collection.members': '调整集合成员',
+    'collection.reorder': '调整集合顺序',
+    'collection.archive': '删除引用集合，保留成员',
+    'collection.restore': '恢复引用集合',
+    'note.create': '新建笔记',
+    'note.patch': '编辑笔记',
+    'note.move': '移动笔记',
+    'note.tags': '修改标签',
+    'note.remove': '删除笔记',
+    'deck.create': '新建卡组',
+    'deck.patch': '编辑卡组',
+    'history.undo': '撤销上一步',
+    'history.redo': '重做上一步',
+    'retired.restore': '恢复退役笔记',
+    'checkpoint.restore': '恢复学习库快照',
   }
-  const labels: Record<string, [string, string]> = {
-    title: ['标题', 'Title'],
-    body: ['正文', 'Content'],
-    front: ['问题', 'Question'],
-    back: ['答案', 'Answer'],
-    name: ['名称', 'Name'],
-    description: ['说明', 'Description'],
-    tags: ['标签', 'Tags'],
-    add: ['添加标签', 'Add tags'],
-    remove: ['移除标签', 'Remove tags'],
-    deckId: ['卡组', 'Deck'],
-    url: ['来源链接', 'Source URL'],
-    format: ['内容格式', 'Format'],
-    type: ['笔记类型', 'Note type'],
-    newLimit: ['每日新卡上限', 'Daily new cards'],
-    reviewLimit: ['每日复习上限', 'Daily reviews'],
-    burySiblings: ['暂缓关联卡片', 'Bury siblings'],
-    leechThreshold: ['难记卡阈值', 'Leech threshold'],
-    desiredRetention: ['目标保留率', 'Desired retention'],
-    studyPriority: ['学习优先级', 'Study priority'],
-    color: ['卡组颜色', 'Deck color'],
-    frontMedia: ['问题附件', 'Question attachments'],
-    backMedia: ['答案附件', 'Answer attachments'],
-    sourceIds: ['材料顺序', 'Material order'],
+  const labels: Record<string, string> = {
+    title: '标题',
+    body: '正文',
+    front: '问题',
+    back: '答案',
+    name: '名称',
+    description: '说明',
+    tags: '标签',
+    add: '添加标签',
+    remove: '移除标签',
+    deckId: '卡组',
+    url: '来源链接',
+    format: '内容格式',
+    type: '笔记类型',
+    newLimit: '每日新卡上限',
+    reviewLimit: '每日复习上限',
+    burySiblings: '暂缓关联卡片',
+    leechThreshold: '难记卡阈值',
+    desiredRetention: '目标保留率',
+    studyPriority: '学习优先级',
+    color: '卡组颜色',
+    frontMedia: '问题附件',
+    backMedia: '答案附件',
+    sourceIds: '材料顺序',
   }
   const sourceName = (id: string) => library.value.sources.find((v) => v.id === id)?.title ?? id
   const folderName = (id: string) =>
@@ -90,12 +89,8 @@ const changes = computed(() => {
           ? deckName(String(item))
           : typeof item === 'boolean'
             ? item
-              ? en.value
-                ? 'Yes'
-                : '是'
-              : en.value
-                ? 'No'
-                : '否'
+              ? t('是')
+              : t('否')
             : Array.isArray(item)
               ? item.join('、')
               : String(item)
@@ -104,13 +99,9 @@ const changes = computed(() => {
       fields.push([
         collection && key !== 'sourceIds'
           ? key === 'add'
-            ? en.value
-              ? 'Add materials'
-              : '添加材料'
-            : en.value
-              ? 'Remove materials'
-              : '移除材料'
-          : labels[key]![en.value ? 1 : 0],
+            ? t('添加材料')
+            : t('移除材料')
+          : t(labels[key]!),
         collection && Array.isArray(item)
           ? item.map((id) => sourceName(String(id))).join('、')
           : text,
@@ -119,18 +110,16 @@ const changes = computed(() => {
     if ('destination' in command && command.destination) {
       const dest = command.destination
       fields.push([
-        en.value ? 'Destination' : '移动到',
+        t('移动到'),
         dest.folderId
           ? folderName(dest.folderId)
           : 'parentSourceId' in dest && dest.parentSourceId
             ? sourceName(dest.parentSourceId)
-            : en.value
-              ? 'Library root'
-              : '学习库根目录',
+            : t('学习库根目录'),
       ])
     }
     if ('beforeId' in command && command.beforeId)
-      fields.push([en.value ? 'Place before' : '放在此项之前', sourceName(command.beforeId)])
+      fields.push([t('放在此项之前'), sourceName(command.beforeId)])
     const target =
       'collectionId' in command
         ? (library.value.materialCollections.find((v) => v.id === command.collectionId)?.name ??
@@ -148,22 +137,14 @@ const changes = computed(() => {
                   : 'checkpointId' in command
                     ? command.checkpointId
                     : ''
-    return { title: names[command.kind]![en.value ? 1 : 0], target, fields }
+    return { title: t(names[command.kind]!), target, fields }
   })
 })
 </script>
 <template>
   <AppModal
     v-if="prompt"
-    :title="
-      prompt.kind === 'grant'
-        ? en
-          ? 'Share library access'
-          : '授权学习库访问'
-        : en
-          ? 'Review proposed changes'
-          : '审查拟执行的修改'
-    "
+    :title="prompt.kind === 'grant' ? t('授权学习库访问') : t('审查拟执行的修改')"
     wide
     @close="resolve(false)"
   >
@@ -171,39 +152,25 @@ const changes = computed(() => {
       <p>{{ prompt.owner.label }}</p>
       <template v-if="prompt.kind === 'grant'">
         <p>
-          {{
-            en
-              ? 'Access is limited to this library and the selected scope, until revoked, disabled, or the library changes.'
-              : '授权仅对当前学习库和所选范围有效。撤销授权、停用插件或切换学习库后失效。'
-          }}
+          {{ t('授权仅对当前学习库和所选范围有效。撤销授权、停用插件或切换学习库后失效。') }}
         </p>
         <ul>
           <li v-for="name in scopeNames" :key="name">{{ name }}</li>
         </ul>
         <UiNotice>{{
           prompt.write
-            ? en
-              ? 'May read content and propose edits. Each batch is shown for your approval before saving.'
-              : '可读取内容并提出修改。每批修改在保存前都会展示给你确认。'
-            : en
-              ? 'Read-only access. No changes may be saved.'
-              : '仅允许读取内容，不能保存修改。'
+            ? t('可读取内容并提出修改。每批修改在保存前都会展示给你确认。')
+            : t('仅允许读取内容，不能保存修改。')
         }}</UiNotice>
         <p class="form-note">
-          {{
-            en
-              ? 'Content you send in a conversation is sent to the model provider you select.'
-              : '对话中使用的内容会发送给你选择的模型服务。'
-          }}
+          {{ t('对话中使用的内容会发送给你选择的模型服务。') }}
         </p>
       </template>
       <template v-else>
         <UiNotice>{{
-          en
-            ? 'The batch is saved as one transaction with a recovery point. Changes to the library invalidate this preview.'
-            : '本批修改会作为一次事务保存，并保留恢复点。学习库发生变化后，此预览自动失效。'
+          t('本批修改会作为一次事务保存，并保留恢复点。学习库发生变化后，此预览自动失效。')
         }}</UiNotice>
-        <p>{{ en ? 'Affected records' : '涉及记录' }}: {{ prompt.preview.changes.length }}</p>
+        <p>{{ t('涉及记录') }}: {{ prompt.preview.changes.length }}</p>
         <div class="automation-preview">
           <section
             v-for="(change, index) in changes"
@@ -222,15 +189,9 @@ const changes = computed(() => {
         </div>
       </template>
       <div class="form-actions">
-        <UiButton @click="resolve(false)">{{ en ? 'Cancel' : '取消' }}</UiButton>
+        <UiButton @click="resolve(false)">{{ t('取消') }}</UiButton>
         <UiButton variant="primary" @click="resolve(true)">{{
-          prompt.kind === 'grant'
-            ? en
-              ? 'Allow this scope'
-              : '允许此范围'
-            : en
-              ? 'Apply changes'
-              : '确认应用修改'
+          prompt.kind === 'grant' ? t('允许此范围') : t('确认应用修改')
         }}</UiButton>
       </div>
     </div>
@@ -254,10 +215,10 @@ const changes = computed(() => {
   overflow: auto;
   overflow-wrap: anywhere;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--ui-border);
   border-radius: 8px;
   font-size: var(--text-sm);
-  background: var(--surface-muted);
+  background: var(--app-surface-subtle);
 }
 .automation-preview h3 {
   font-size: var(--text-base);
@@ -270,7 +231,7 @@ const changes = computed(() => {
   margin: 12px 0 0;
 }
 .automation-preview dt {
-  color: var(--text-muted);
+  color: var(--ui-text-muted);
 }
 .automation-preview dd {
   margin: 0;

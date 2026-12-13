@@ -99,6 +99,7 @@ function setup() {
     controller,
     owner,
     environment,
+    listeners,
     commands,
     api,
     context,
@@ -314,6 +315,35 @@ describe('model transaction boundary', () => {
       'stale-workspace-session',
     )
     expect(fsrsModelSchema.safeParse(library.value.fsrsModels[0]).success).toBe(true)
+  })
+  it('auto-unsubscribes studyApi.subscribe on owner abort and never throws in reactive callbacks', () => {
+    const { api, controller, listeners, ready, scope } = setup()
+    const onEvent = vi.fn()
+    const unsubscribe = api.subscribe(onEvent)
+    expect(listeners.size).toBe(1)
+
+    for (const fn of listeners) fn()
+    expect(onEvent).toHaveBeenCalledTimes(1)
+
+    // Not ready or stale scope must silently ignore without throwing
+    ready.value = false
+    expect(() => {
+      for (const fn of listeners) fn()
+    }).not.toThrow()
+    expect(onEvent).toHaveBeenCalledTimes(1)
+
+    ready.value = true
+    scope.value = 'workspace-2'
+    expect(() => {
+      for (const fn of listeners) fn()
+    }).not.toThrow()
+    expect(onEvent).toHaveBeenCalledTimes(1)
+
+    // Aborting owner automatically cleans up subscription from environment
+    controller.abort()
+    expect(listeners.size).toBe(0)
+    // Repeated manual unsubscribe is a safe no-op
+    expect(() => unsubscribe()).not.toThrow()
   })
 })
 

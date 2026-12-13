@@ -153,3 +153,25 @@ it('bundles IBM Plex Latin WOFF2 faces with local IBM Plex Sans SC fallback and 
   expect(fonts).not.toMatch(/https?:\/\//)
   expect(license).toContain('SIL OPEN FONT LICENSE Version 1.1')
 })
+it('returns fresh clones from schema fallbacks and accepts key-order-independent object values', () => {
+  // Mutating appearance after fallback parse must not share references with defaults or reviewIcons
+  data.set(APPEARANCE_KEY, JSON.stringify({ materialIcons: 'corrupt', reviewIcons: 'corrupt' }))
+  restoreAppearance()
+  expect(appearance.materialIcons).not.toBe(defaultMaterialIcons)
+  expect(appearance.materialIcons).not.toBe(appearance.reviewIcons)
+  expect(appearance.materialIcons.pending).not.toBe(defaultMaterialIcons.pending)
+
+  // Key-order-independent equality for palette objects
+  const reorderedPalette = {
+    cloze: '#34674d',
+    highlight: '#f7eac0',
+    selection: '#cde0d4',
+    sidebar: '#ececef',
+    surface: '#ffffff',
+    canvas: '#f2f2f5',
+    text: '#1c1c1e',
+    accent: '#225544',
+  }
+  expect(setAppearance('light', reorderedPalette)).toBe(true)
+  expect(appearance.light.accent).toBe('#225544')
+})

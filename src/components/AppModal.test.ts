@@ -2,6 +2,7 @@
 import { createApp, h, nextTick, reactive, ref } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import AppModal from './AppModal.vue'
+import appModalSource from './AppModal.vue?raw'
 import UDropdownMenu from '@nuxt/ui/components/DropdownMenu.vue'
 
 const cleanups: (() => void)[] = []
@@ -319,4 +320,10 @@ it('renders a decorative sheet grabber and preserves 0.27 scrim dismissal above 
   pointer(layer, 'pointerdown', 21, 180, 80)
   pointer(layer, 'pointerup', 21, 180, 80)
   expect(close).toHaveBeenCalledTimes(1)
+})
+
+it('anchors desktop modal inset rules via body:has(.desktop-window) instead of broken child selector', () => {
+  expect(appModalSource).toContain('body:has(.desktop-window) .app-modal-layer')
+  expect(appModalSource).toContain('body:has(.desktop-window) .app-modal-layer .app-modal-panel')
+  expect(appModalSource).not.toContain(':has(> .desktop-titlebar)')
 })

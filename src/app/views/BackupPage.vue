@@ -69,7 +69,7 @@ function bindUpload(instance: unknown) {
     <div v-if="transfer" class="transfer-status" role="status">
       <span>{{ t(transfer.label) }} {{ Math.floor(transfer.percent) }}%</span>
       <UiProgress :model-value="transfer.percent" :max="100" :aria-label="t(transfer.label)" />
-      <UiButton variant="secondary" type="submit" @click="cancelTransfer">
+      <UiButton variant="secondary" type="button" @click="cancelTransfer">
         {{ t('取消传输') }}
       </UiButton>
     </div>
@@ -101,7 +101,7 @@ function bindUpload(instance: unknown) {
         <div class="backup-actions">
           <UiButton
             variant="primary"
-            type="submit"
+            type="button"
             :disabled="busy || !!transfer"
             @click="exportData()"
           >
@@ -109,7 +109,7 @@ function bindUpload(instance: unknown) {
           </UiButton>
           <UiButton
             variant="secondary"
-            type="submit"
+            type="button"
             v-if="filePicker"
             :disabled="busy || !!transfer"
             @click="exportData('file')"
@@ -118,7 +118,7 @@ function bindUpload(instance: unknown) {
           </UiButton>
           <UiButton
             variant="ghost"
-            type="submit"
+            type="button"
             :disabled="busy || !!transfer"
             @click="exportData('json')"
           >
@@ -146,7 +146,7 @@ function bindUpload(instance: unknown) {
             @change="importData"
           /><UiButton
             variant="secondary"
-            type="submit"
+            type="button"
             :disabled="busy || !!transfer"
             @click="upload?.click()"
           >
@@ -167,7 +167,7 @@ function bindUpload(instance: unknown) {
       </div>
       <UiButton
         variant="secondary"
-        type="submit"
+        type="button"
         class="data-sample-action"
         :disabled="busy || !!transfer"
         @click="run(workspace.addSample, '入门卡组已添加')"
@@ -180,7 +180,7 @@ function bindUpload(instance: unknown) {
         <h2>{{ t('自动快照') }}</h2>
         <UiButton
           variant="secondary"
-          type="submit"
+          type="button"
           :disabled="busy || !library.notes.length"
           @click="run(() => workspace.backupNow(true), '快照已保存；未变化的数据不会重复备份')"
         >
@@ -211,7 +211,7 @@ function bindUpload(instance: unknown) {
           </div>
           <UiButton
             variant="secondary"
-            type="submit"
+            type="button"
             :disabled="busy"
             @click="openSnapshot(backup.id)"
           >

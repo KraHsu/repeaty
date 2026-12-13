@@ -419,7 +419,12 @@ export function useStudyActions({
     return run(() => workspace.deleteSearch(id), '常用筛选已删除')
   }
   async function importNotes(notes: NoteInput[], skip: boolean) {
-    if (await run(() => workspace.importNotes(notes, skip), '笔记导入完成')) modal.value = null
+    if (
+      await run(() => workspace.importNotes(notes, skip), '笔记导入完成', {
+        context: 'modal:bulkImport',
+      })
+    )
+      modal.value = null
   }
   async function importAnki(
     plan: AnkiImportPlan,
@@ -427,7 +432,9 @@ export function useStudyActions({
     deckId: string,
     scope: string,
   ) {
-    return run(() => workspace.importAnki(plan, selection, deckId, scope), 'Anki 笔记导入完成')
+    return run(() => workspace.importAnki(plan, selection, deckId, scope), 'Anki 笔记导入完成', {
+      context: 'modal:bulkImport',
+    })
   }
   async function changeCards(ids: string[], action: CardAction) {
     return run(() => workspace.changeCards(new Set(ids), action))

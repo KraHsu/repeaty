@@ -97,37 +97,46 @@ export function createMaterialKnowledge(
 ) {
   const scope = options.scope(),
     lifetime = new AbortController()
-  let transport: KnowledgeTransport | undefined,
+  let rebuildController = new AbortController(),
+    generation = 0,
+    transport: KnowledgeTransport | undefined,
     tail: Promise<unknown> = Promise.resolve()
   const indexed = new Map<string, string>()
-  const current = () => {
-    if (lifetime.signal.aborted || scope !== options.scope()) throw aborted()
+  const current = (expectedGeneration = generation) => {
+    if (lifetime.signal.aborted || scope !== options.scope() || expectedGeneration !== generation)
+      throw aborted()
   }
   const metadata = (): IndexedMaterial[] =>
     options.sources().map(({ id, mediaId, title, format }) => ({ id, mediaId, title, format }))
   const signature = () => JSON.stringify(metadata())
-  const call = <T>(request: KnowledgeRequest, signal: AbortSignal) => {
-    current()
+  const call = <T>(request: KnowledgeRequest, signal: AbortSignal, runGeneration: number) => {
+    current(runGeneration)
     signal.throwIfAborted()
     transport ??= factory()
     return transport.call<T>(request, signal)
   }
-  async function result<T>(request: KnowledgeRequest, signal: AbortSignal) {
+  async function result<T>(request: KnowledgeRequest, signal: AbortSignal, runGeneration: number) {
     const before = signature()
-    const value = await call<T>(request, signal)
+    const value = await call<T>(request, signal, runGeneration)
+    current(runGeneration)
     if (before !== signature()) throw new Error('材料已变化，请重新搜索。')
     return value
   }
-  async function sync(sources: IndexedMaterial[], signal: AbortSignal) {
-    await call({ type: 'sync', sources }, signal)
+  async function sync(sources: IndexedMaterial[], signal: AbortSignal, runGeneration: number) {
+    await call({ type: 'sync', sources }, signal, runGeneration)
+    current(runGeneration)
     const versions = new Map(sources.map((source) => [source.id, source.mediaId]))
     for (const [id, version] of indexed) if (versions.get(id) !== version) indexed.delete(id)
   }
-  async function prepare(signal: AbortSignal, progress?: KnowledgeTask['progress']) {
-    current()
+  async function prepare(
+    signal: AbortSignal,
+    runGeneration: number,
+    progress?: KnowledgeTask['progress'],
+  ) {
+    current(runGeneration)
     const sources = metadata(),
-      signature = JSON.stringify(sources)
-    await sync(sources, signal)
+      snapshot = JSON.stringify(sources)
+    await sync(sources, signal, runGeneration)
     const changed = sources.filter((source) => indexed.get(source.id) !== source.mediaId)
     progress?.(0, changed.length)
     for (let offset = 0; offset < changed.length; offset += 4) {
@@ -138,42 +147,48 @@ export function createMaterialKnowledge(
           text: await options.read(source.id, signal, source.mediaId),
         })),
       )
-      current()
+      current(runGeneration)
       signal.throwIfAborted()
-      if (signature !== JSON.stringify(metadata())) throw new Error('材料已变化，请重新搜索。')
+      if (snapshot !== JSON.stringify(metadata())) throw new Error('材料已变化，请重新搜索。')
       for (const document of docs) {
-        await call({ type: 'put', document }, signal)
+        await call({ type: 'put', document }, signal, runGeneration)
+        current(runGeneration)
         indexed.set(document.id, document.mediaId)
       }
       progress?.(Math.min(offset + 4, changed.length), changed.length)
     }
-    current()
+    current(runGeneration)
     signal.throwIfAborted()
-    if (signature !== JSON.stringify(metadata())) throw new Error('材料已变化，请重新搜索。')
+    if (snapshot !== JSON.stringify(metadata())) throw new Error('材料已变化，请重新搜索。')
   }
-  function run<T>(task: KnowledgeTask, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  function run<T>(
+    task: KnowledgeTask,
+    action: (signal: AbortSignal, runGeneration: number) => Promise<T>,
+  ): Promise<T> {
+    const runGeneration = generation
+    const rebuildSignal = rebuildController.signal
     const controller = new AbortController()
     const cancel = () => controller.abort()
-    const parents = [lifetime.signal, ...(task.signal ? [task.signal] : [])]
+    const parents = [lifetime.signal, rebuildSignal, ...(task.signal ? [task.signal] : [])]
     for (const signal of parents) {
       if (signal.aborted) cancel()
       else signal.addEventListener('abort', cancel, { once: true })
     }
-    const result = tail
+    const pending = tail
       .catch(() => {})
       .then(async () => {
-        current()
+        current(runGeneration)
         controller.signal.throwIfAborted()
-        const value = await action(controller.signal)
-        current()
+        const value = await action(controller.signal, runGeneration)
+        current(runGeneration)
         controller.signal.throwIfAborted()
         return value
       })
       .finally(() => {
         for (const signal of parents) signal.removeEventListener('abort', cancel)
       })
-    tail = result
-    return result
+    tail = pending
+    return pending
   }
   return {
     signature,
@@ -184,18 +199,19 @@ export function createMaterialKnowledge(
       offset = 0,
       task: KnowledgeTask = {},
     ) {
-      return run(task, async (signal) => {
-        await prepare(signal, task.progress)
+      return run(task, async (signal, runGeneration) => {
+        await prepare(signal, runGeneration, task.progress)
         return result<MaterialSearchPage>(
           { type: 'search', text, groups, expand, offset, limit: 20 },
           signal,
+          runGeneration,
         )
       })
     },
     context(sourceId: string, task: KnowledgeTask = {}) {
-      return run(task, async (signal) => {
-        await prepare(signal, task.progress)
-        return result<WikiContext>({ type: 'context', sourceId }, signal)
+      return run(task, async (signal, runGeneration) => {
+        await prepare(signal, runGeneration, task.progress)
+        return result<WikiContext>({ type: 'context', sourceId }, signal, runGeneration)
       })
     },
     resolve(target: string) {
@@ -203,32 +219,42 @@ export function createMaterialKnowledge(
       return resolveWikiTarget(target, metadata())
     },
     preview(sourceId: string, task: KnowledgeTask = {}) {
-      return run(task, async (signal) => {
+      return run(task, async (signal, runGeneration) => {
         const sources = metadata(),
           before = JSON.stringify(sources),
           source = sources.find((item) => item.id === sourceId)
         if (!source) return undefined
-        await sync(sources, signal)
+        await sync(sources, signal, runGeneration)
         if (indexed.get(source.id) !== source.mediaId) {
           const text = await options.read(source.id, signal, source.mediaId)
-          current()
+          current(runGeneration)
           signal.throwIfAborted()
           if (before !== signature()) throw new Error('材料已变化，请重新搜索。')
-          await call({ type: 'put', document: { ...source, text } }, signal)
+          await call({ type: 'put', document: { ...source, text } }, signal, runGeneration)
+          current(runGeneration)
           indexed.set(source.id, source.mediaId)
         }
         if (before !== signature()) throw new Error('材料已变化，请重新搜索。')
-        return result<MaterialSearchHit | undefined>({ type: 'preview', sourceId }, signal)
+        return result<MaterialSearchHit | undefined>(
+          { type: 'preview', sourceId },
+          signal,
+          runGeneration,
+        )
       })
     },
     rebuild() {
       current()
+      generation += 1
+      rebuildController.abort(aborted())
+      rebuildController = new AbortController()
       transport?.dispose()
       transport = undefined
       indexed.clear()
     },
     dispose() {
+      generation += 1
       lifetime.abort()
+      rebuildController.abort(aborted())
       transport?.dispose()
       transport = undefined
       indexed.clear()

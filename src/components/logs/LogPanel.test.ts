@@ -227,3 +227,28 @@ it('filters via channel tabs and level pills, tokenizes JSON payloads safely, an
   expect(host.querySelectorAll('.log-entry')).toHaveLength(1)
   expect(host.querySelector('.log-status-bar')?.textContent).toContain('1 / 2')
 })
+
+it('does not close on Escape while an AppModal is open above the log panel', async () => {
+  const { host, logs } = mountPanel()
+  logs.openLogPanel()
+  await nextTick()
+
+  const panel = host.querySelector<HTMLElement>('.log-panel')!
+  const modalLayer = document.createElement('div')
+  modalLayer.setAttribute('data-app-modal-content', '')
+  document.body.append(modalLayer)
+  cleanups.push(() => modalLayer.remove())
+
+  panel.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  )
+  await nextTick()
+  expect(logs.open.value).toBe(true)
+
+  modalLayer.remove()
+  panel.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  )
+  await nextTick()
+  expect(logs.open.value).toBe(false)
+})

@@ -215,3 +215,22 @@ it('anchors mobile non-desktop toasts near the top with opacity-only transitions
   )
   expect(notificationCenterSource).toContain('transform: none')
 })
+
+it('restores interactivity on already-visible toasts when a modal marks the toast container hidden or inert', async () => {
+  const { host, notifications } = mountCenter()
+  notifications.notify('已存在提示', 'warning')
+  await settle()
+
+  const center = host.querySelector<HTMLElement>('.notification-center')!
+  expect(center).not.toBeNull()
+
+  // Simulate an AppModal / aria-hidden library hiding sibling body subtrees after the toast mounted.
+  center.setAttribute('aria-hidden', 'true')
+  center.setAttribute('data-aria-hidden', 'true')
+  center.setAttribute('inert', '')
+  await settle()
+
+  expect(center.getAttribute('aria-hidden')).toBeNull()
+  expect(center.getAttribute('data-aria-hidden')).toBeNull()
+  expect(center.hasAttribute('inert')).toBe(false)
+})

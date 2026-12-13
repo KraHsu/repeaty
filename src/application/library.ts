@@ -89,6 +89,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
   let writeQueueDepth = 0
   let exclusiveOwner = 0
   let exclusiveActive = 0
+  let runningExclusive = 0
   let backupRead = 0
   let epoch = 0
   let initialization: Promise<void> | undefined
@@ -120,7 +121,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
   }
   function init(): Promise<void> {
     if (initialization) return initialization
-    if (busy.value) return Promise.resolve()
+    if (busy.value && runningExclusive > 0) return Promise.resolve()
     const pending = load()
     initialization = pending
     return pending.finally(() => {
@@ -154,7 +155,18 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
         return
       }
       repository = candidate
-      const saved = await initializeWorkspace(candidate)
+      const previousDone = savingDone
+      let finishInit!: () => void
+      const initDone = new Promise<void>((resolve) => {
+        finishInit = resolve
+      })
+      savingDone = previousDone.then(() => initDone)
+      let saved: Awaited<ReturnType<typeof initializeWorkspace>>
+      try {
+        saved = await initializeWorkspace(candidate)
+      } finally {
+        finishInit()
+      }
       if (!owns()) return
       library.value = saved.library
       scope.value = repository.scope()
@@ -179,6 +191,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       throw new LocalizedError(msg('正在保存，请稍候。'))
     }
     busy.value = true
+    runningExclusive++
     const previous = repository
     let owner = epoch
     if (exclusiveOwner !== owner) {
@@ -227,6 +240,7 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
       if (repository !== next) await release(next)
       throw error
     } finally {
+      runningExclusive = Math.max(0, runningExclusive - 1)
       writeQueueDepth = Math.max(0, writeQueueDepth - 1)
       if (exclusiveOwner === owner) {
         exclusiveActive = Math.max(0, exclusiveActive - 1)
@@ -334,51 +348,38 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
     })
     writeQueueDepth++
     let acquiredBusy = false
+    let started = false
     let finishSave: (() => void) | undefined
-    const acquireActive = () => {
-      if (exclusiveOwner !== owner) {
-        exclusiveOwner = owner
-        exclusiveActive = 0
-      }
-      if (!acquiredBusy) {
-        acquiredBusy = true
-        exclusiveActive++
-        busy.value = true
-      }
-      if (!finishSave) {
-        const previousDone = savingDone
-        let done!: () => void
-        const currentDone = new Promise<void>((resolve) => {
-          done = resolve
-        })
-        savingDone = previousDone.then(() => currentDone)
-        finishSave = done
-      }
+    if (exclusiveOwner !== owner) {
+      exclusiveOwner = owner
+      exclusiveActive = 0
     }
-    if (!queue) {
-      if (exclusiveOwner !== owner) {
-        exclusiveOwner = owner
-        exclusiveActive = 0
-      }
-      acquiredBusy = true
-      exclusiveActive++
-      busy.value = true
-      if (!wait) {
-        let done!: () => void
-        savingDone = new Promise<void>((resolve) => {
-          done = resolve
-        })
-        finishSave = done
-      }
+    acquiredBusy = true
+    exclusiveActive++
+    busy.value = true
+    if (!wait) {
+      started = true
+      runningExclusive++
     }
+    const previousDone = savingDone
+    let done!: () => void
+    const currentDone = new Promise<void>((resolve) => {
+      done = resolve
+    })
+    savingDone = previousDone.then(() => currentDone)
+    finishSave = done
     return (async () => {
       try {
         if (wait) await previous
         if (!owns() || !ready.value)
           throw options.staleError?.() ?? new LocalizedError(msg('学习库内容已变化，请重新载入。'))
-        acquireActive()
+        if (!started) {
+          started = true
+          runningExclusive++
+        }
         return await task(exclusiveTx)
       } finally {
+        if (started) runningExclusive = Math.max(0, runningExclusive - 1)
         writeQueueDepth = Math.max(0, writeQueueDepth - 1)
         if (acquiredBusy && exclusiveOwner === owner) {
           exclusiveActive = Math.max(0, exclusiveActive - 1)

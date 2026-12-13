@@ -330,7 +330,7 @@ watch(feedback, (value) => {
 }
 .desktop-version span,
 .desktop-description {
-  color: var(--text-muted);
+  color: var(--ui-text-muted);
 }
 .desktop-version span {
   margin-inline-start: 0.75rem;
@@ -341,7 +341,7 @@ watch(feedback, (value) => {
   overflow-wrap: anywhere;
   max-height: 20rem;
   overflow: auto;
-  font-family: var(--font-body);
+  font-family: var(--font-ui);
   font-size: var(--font-size-body);
 }
 .desktop-diagnostics-summary {
@@ -368,7 +368,7 @@ summary {
   padding-block: 0.5rem;
 }
 a {
-  color: var(--accent);
+  color: var(--ui-primary);
   text-underline-offset: 0.2em;
 }
 a:hover {

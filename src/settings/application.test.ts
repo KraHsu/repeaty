@@ -147,3 +147,42 @@ it('registers only device sync under connections when syncSettings is provided w
   expect(entries.some(({ contribution }) => contribution.id === 'mcp')).toBe(false)
   expect(entries.some(({ contribution }) => contribution.id === 'experience')).toBe(false)
 })
+
+it('keeps desktop connection setting titles and categories reactive across locale switches', () => {
+  const entries = createApplicationSettings({
+    scope: () => 'workspace-locale',
+    platformSettings: defineComponent({
+      props: { section: String },
+      setup: (props) => () => h('p', props.section),
+    }),
+  })
+  const capture = entries.find(({ contribution }) => contribution.id === 'capture')!
+  const sync = entries.find(({ contribution }) => contribution.id === 'sync')!
+  const mcp = entries.find(({ contribution }) => contribution.id === 'mcp')!
+  const proxy = entries.find(({ contribution }) => contribution.id === 'proxy')!
+
+  expect(capture.contribution.title).toBe('快捷收集')
+  expect(capture.contribution.category?.map((item) => item.title)).toEqual(['连接', '快捷收集'])
+  expect(sync.contribution.category?.map((item) => item.title)).toEqual(['连接', '设备同步'])
+  expect(mcp.contribution.category?.map((item) => item.title)).toEqual(['连接', 'MCP 连接'])
+  expect(proxy.contribution.category?.map((item) => item.title)).toEqual(['连接', '网络代理'])
+
+  setLocale('en')
+  expect(capture.contribution.title).toBe('Quick capture')
+  expect(capture.contribution.category?.map((item) => item.title)).toEqual([
+    'Connections',
+    'Quick capture',
+  ])
+  expect(sync.contribution.category?.map((item) => item.title)).toEqual([
+    'Connections',
+    'Device sync',
+  ])
+  expect(mcp.contribution.category?.map((item) => item.title)).toEqual([
+    'Connections',
+    'MCP connection',
+  ])
+  expect(proxy.contribution.category?.map((item) => item.title)).toEqual([
+    'Connections',
+    'Network proxy',
+  ])
+})

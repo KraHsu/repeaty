@@ -996,4 +996,65 @@ describe('library-owned material transactions', () => {
     await rejected
     expect((await next.repo.load()).library.sources).toEqual([])
   })
+
+  it('frees committed import plans from the 4-plan cap while preserving idempotent retries, and releases pendingPlans on expiry', async () => {
+    const test = await setup()
+    let firstReq!: { planId: string; expectedRevision: number; operationId: string }
+    let firstRes!: { sourceIds: readonly string[]; revision: number }
+    for (let i = 0; i < 5; i++) {
+      const file = documentFile([
+        {
+          key: `chapter-${i}`,
+          title: `章节 ${i}`,
+          text: `正文 ${i}`,
+          format: 'plain',
+          documentFormat: 'study-json',
+          readerId: 'chapter',
+        },
+      ])
+      const plan = await test.prepare([file])
+      expect(test.state.pendingPlans.value).toBe(1)
+      const req = { planId: plan.id, expectedRevision: plan.revision, operationId: `imp-${i}` }
+      const res = await test.api.commitImport(req)
+      expect(test.state.pendingPlans.value).toBe(0)
+      if (i === 0) {
+        firstReq = req
+        firstRes = res
+      }
+    }
+    expect(test.state.library.value.sources).toHaveLength(5)
+    expect((await test.api.commitImport(firstReq)).sourceIds).toEqual(firstRes.sourceIds)
+
+    // Expiry during commitImport releases pendingPlans
+    const expiring = await test.prepare()
+    expect(test.state.pendingPlans.value).toBe(1)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60_000)
+    await expect(
+      test.api.commitImport({
+        planId: expiring.id,
+        expectedRevision: expiring.revision,
+        operationId: 'imp-expired',
+      }),
+    ).rejects.toThrow('过期')
+    expect(test.state.pendingPlans.value).toBe(0)
+    nowSpy.mockRestore()
+
+    // Expiry timer releases pendingPlans automatically
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const timed = await test.prepare()
+      expect(test.state.pendingPlans.value).toBe(1)
+      vi.advanceTimersByTime(15 * 60_000)
+      expect(test.state.pendingPlans.value).toBe(0)
+      await expect(
+        test.api.commitImport({
+          planId: timed.id,
+          expectedRevision: timed.revision,
+          operationId: 'imp-timer-expired',
+        }),
+      ).rejects.toThrow('过期')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

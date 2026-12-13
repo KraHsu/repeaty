@@ -198,7 +198,7 @@ dialog:modal {
   z-index: 1000;
   background: var(--scrim);
 }
-.app-modal-layer:has(> .desktop-titlebar) {
+body:has(.desktop-window) .app-modal-layer {
   top: var(--desktop-titlebar-height, 36px);
   height: calc(100dvh - var(--desktop-titlebar-height, 36px));
 }
@@ -208,7 +208,7 @@ dialog:modal {
   min-width: 0;
   flex-shrink: 0;
 }
-.app-modal-layer:has(> .desktop-titlebar) .app-modal-panel {
+body:has(.desktop-window) .app-modal-layer .app-modal-panel {
   max-height: calc(100dvh - var(--desktop-titlebar-height, 36px) - 2rem);
 }
 .app-modal-panel-wide {

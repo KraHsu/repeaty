@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { t, locale, currentLanguagePack } from '../i18n'
 import { useOptionalNotifications } from '../notifications'
 import {
@@ -16,6 +16,14 @@ const file = ref<HTMLInputElement>(),
   pending = ref<LanguagePack>(),
   issue = ref(''),
   busy = ref(false)
+let alive = true,
+  selectGeneration = 0,
+  applyGeneration = 0
+onUnmounted(() => {
+  alive = false
+  selectGeneration++
+  applyGeneration++
+})
 watch(issue, (value) => {
   if (value && notifications) {
     notifications.notify(value, 'error', 'system', {
@@ -25,33 +33,40 @@ watch(issue, (value) => {
   }
 })
 async function select(event: Event) {
-  const selected = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const selected = input.files?.[0]
+  const generation = ++selectGeneration
+  const isCurrent = () => alive && generation === selectGeneration && props.isCurrent()
   pending.value = undefined
   issue.value = ''
   if (!selected) return
   try {
     if (selected.size > 2_000_000) throw new Error('语言包过大。')
     const pack = parseLanguagePack(await selected.text())
-    if (props.isCurrent()) pending.value = pack
+    if (isCurrent()) pending.value = pack
   } catch (error) {
-    if (props.isCurrent()) issue.value = t(error as Error)
+    if (isCurrent()) issue.value = t(error as Error)
+  } finally {
+    input.value = ''
   }
-  ;(event.target as HTMLInputElement).value = ''
 }
 async function apply(remove = false) {
-  if (!props.isCurrent() || busy.value) return
+  if (!alive || !props.isCurrent() || busy.value) return
+  const generation = ++applyGeneration
+  const toSave = pending.value
+  const isCurrent = () => alive && generation === applyGeneration && props.isCurrent()
   busy.value = true
   try {
     if (remove) await removeLanguagePack(locale.value)
-    else if (pending.value) await saveLanguagePack(pending.value)
-    if (props.isCurrent()) {
+    else if (toSave) await saveLanguagePack(toSave)
+    if (isCurrent()) {
       pending.value = undefined
       issue.value = ''
     }
   } catch {
-    if (props.isCurrent()) issue.value = t('语言包未保存，请重试。')
+    if (isCurrent()) issue.value = t('语言包未保存，请重试。')
   } finally {
-    busy.value = false
+    if (alive && generation === applyGeneration) busy.value = false
   }
 }
 function exportPack() {

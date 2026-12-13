@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { useOptionalInputCommands } from '../input/controller'
 import { chordFromEvent, normalizeChord } from '../input/shortcuts'
@@ -7,6 +7,7 @@ import { SettingField, SettingGroup, UiButton, UiInput, UiNotice, UiSelect } fro
 import { useOptionalNotifications } from '../notifications'
 import AppModal from './AppModal.vue'
 
+const props = defineProps<{ isCurrent?: () => boolean }>()
 const input = useOptionalInputCommands()
 const filter = ref(''),
   context = ref('all'),
@@ -40,35 +41,67 @@ const chords = computed(() =>
     .filter(Boolean),
 )
 const conflicts = computed(() => input?.conflicts(editing.value, chords.value) ?? [])
+let alive = true
+let saveGeneration = 0
+onUnmounted(() => {
+  alive = false
+  saveGeneration++
+})
+function isScopeCurrent() {
+  return props.isCurrent?.() ?? true
+}
 function edit(id: string) {
+  if (!isScopeCurrent()) return
+  saveGeneration++
+  saving.value = false
   editing.value = id
   chord.value = input?.bindings(id).join(', ') ?? ''
   recording.value = false
   error.value = ''
   feedback.value = ''
 }
+function closeEditor() {
+  saveGeneration++
+  saving.value = false
+  editing.value = ''
+  recording.value = false
+}
 function capture(event: KeyboardEvent) {
   if (!recording.value) return
   event.preventDefault()
   event.stopPropagation()
+  event.stopImmediatePropagation()
+  if (event.key === 'Escape') {
+    recording.value = false
+    return
+  }
   const value = chordFromEvent(event)
   if (value) {
     chord.value = value
     recording.value = false
   }
 }
+watch(recording, (active, _prev, onCleanup) => {
+  if (!active) return
+  window.addEventListener('keydown', capture, true)
+  onCleanup(() => window.removeEventListener('keydown', capture, true))
+})
 const notifications = useOptionalNotifications()
 async function save(action: () => Promise<unknown>, close = false) {
-  if (saving.value) return
+  if (saving.value || !alive || !isScopeCurrent()) return
+  const current = ++saveGeneration
+  const isCurrent = () => alive && current === saveGeneration && isScopeCurrent()
   saving.value = true
   error.value = ''
   feedback.value = ''
   try {
     await action()
+    if (!isCurrent()) return
     feedback.value = t('设置已保存')
     notifications?.notify('设置已保存', 'info', 'system', { title: '设置已保存', skipLog: true })
-    if (close) editing.value = ''
+    if (close) closeEditor()
   } catch (issue) {
+    if (!isCurrent()) return
     error.value = t(issue instanceof Error ? issue : new Error('设置未能保存，请重试。'))
     notifications?.notify(
       issue instanceof Error ? issue : '设置未能保存，请重试。',
@@ -77,7 +110,7 @@ async function save(action: () => Promise<unknown>, close = false) {
       { title: '快捷键设置异常', presentation: 'toast' },
     )
   } finally {
-    saving.value = false
+    if (alive && current === saveGeneration) saving.value = false
   }
 }
 </script>
@@ -139,7 +172,7 @@ async function save(action: () => Promise<unknown>, close = false) {
       v-if="editing && selected"
       :title="t(selected.title)"
       :busy="saving"
-      @close="editing = ''"
+      @close="closeEditor"
     >
       <div class="shortcut-editor" @keydown.capture="capture">
         <SettingField

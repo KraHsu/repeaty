@@ -515,3 +515,64 @@ it('captures text with a leading blank line without changing its bytes or requir
   const source = test.state.library.value.sources.find((s) => s.id === result.sourceIds[0])!
   expect(await (await test.repo.getMedia(source.mediaId))!.text()).toBe(text)
 })
+
+it('frees committed plans from the 4-plan cap while preserving idempotent retries, and releases pendingPlans on expiry', async () => {
+  const test = await setup()
+  const requests: { planId: string; expectedRevision: number; operationId: string }[] = []
+  const results: { sourceIds: readonly string[]; revision: number }[] = []
+  for (let i = 0; i < 6; i++) {
+    const plan = await test.api.prepareCollection({
+      text: { text: `Collected item ${i}`, title: `Item ${i}` },
+      destination: 'inbox',
+    })
+    expect(test.state.pendingPlans.value).toBe(1)
+    const req = { planId: plan.id, expectedRevision: plan.revision, operationId: `batch-${i}` }
+    const res = await test.api.commitCollection(req)
+    expect(test.state.pendingPlans.value).toBe(0)
+    requests.push(req)
+    results.push(res)
+  }
+  expect(test.state.library.value.sources).toHaveLength(6)
+  // Idempotent retry on an already-committed plan still succeeds
+  const replay = await test.api.commitCollection(requests[0]!)
+  expect(replay.sourceIds).toEqual(results[0]!.sourceIds)
+
+  // Expiry during commitCollection releases pendingPlans so study activity is not permanently paused
+  const expiring = await test.api.prepareCollection({
+    text: { text: 'Will expire via clock', title: 'Expired' },
+    destination: 'inbox',
+  })
+  expect(test.state.pendingPlans.value).toBe(1)
+  const futureNow = Date.now() + 16 * 60_000
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(futureNow)
+  await expect(
+    test.api.commitCollection({
+      planId: expiring.id,
+      expectedRevision: expiring.revision,
+      operationId: 'expired-commit',
+    }),
+  ).rejects.toThrow('过期')
+  expect(test.state.pendingPlans.value).toBe(0)
+  nowSpy.mockRestore()
+
+  // Expiry timer releases pendingPlans automatically even if commitCollection is never called
+  vi.useFakeTimers()
+  try {
+    const timerPlan = await test.api.prepareCollection({
+      text: { text: 'Will expire via timer', title: 'Timer' },
+      destination: 'inbox',
+    })
+    expect(test.state.pendingPlans.value).toBe(1)
+    vi.advanceTimersByTime(15 * 60_000)
+    expect(test.state.pendingPlans.value).toBe(0)
+    await expect(
+      test.api.commitCollection({
+        planId: timerPlan.id,
+        expectedRevision: timerPlan.revision,
+        operationId: 'timer-expired',
+      }),
+    ).rejects.toThrow('过期')
+  } finally {
+    vi.useRealTimers()
+  }
+})

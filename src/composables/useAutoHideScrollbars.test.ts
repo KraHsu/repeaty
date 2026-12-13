@@ -203,4 +203,50 @@ describe('useAutoHideScrollbars (zero-width macOS overlay)', () => {
     stop()
     raf.mockRestore()
   })
+
+  it('caches scrollable ancestor lookup across repeated pointermoves and clears activeDrag on disconnect', () => {
+    vi.useFakeTimers()
+    const raf = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb: FrameRequestCallback) => {
+        cb(0)
+        return 1
+      })
+    const stop = installAutoHideScrollbars(window, 600)
+
+    const outer = document.createElement('div')
+    const middle = document.createElement('div')
+    const inner = document.createElement('span')
+    outer.append(middle)
+    middle.append(inner)
+    document.body.append(outer)
+
+    const styleSpy = vi.spyOn(window, 'getComputedStyle')
+    for (let i = 0; i < 10; i++) {
+      inner.dispatchEvent(
+        new MouseEvent('pointermove', { clientX: 50 + i, clientY: 50, bubbles: true }),
+      )
+    }
+    const callsAfterMoves = styleSpy.mock.calls.length
+    expect(callsAfterMoves).toBeLessThanOrEqual(4)
+
+    // Disconnecting a dragged container clears activeDrag without mutating detached scrollTop
+    const panel = document.createElement('div')
+    panel.style.overflowY = 'auto'
+    mockScrollMetrics(panel, { clientWidth: 400, clientHeight: 200, scrollHeight: 1000 })
+    document.body.append(panel)
+    panel.dispatchEvent(new Event('scroll'))
+    const thumb = document.querySelector<HTMLElement>('.mac-scrollbar-thumb.is-vertical')!
+    thumb.dispatchEvent(
+      new MouseEvent('pointerdown', { button: 0, clientY: 10, bubbles: true, cancelable: true }),
+    )
+    panel.remove()
+    const scrollBefore = panel.scrollTop
+    window.dispatchEvent(new MouseEvent('pointermove', { clientY: 120, bubbles: true }))
+    expect(panel.scrollTop).toBe(scrollBefore)
+    expect(document.querySelector('.mac-scrollbar-thumb.is-vertical')).toBeNull()
+
+    stop()
+    raf.mockRestore()
+  })
 })

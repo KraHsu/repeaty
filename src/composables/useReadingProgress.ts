@@ -54,12 +54,22 @@ export function useReadingProgress(workspace: ReturnType<typeof useLibrary>) {
       }, 700)
   }
   async function flush() {
-    if (savingId.value || workspace.busy.value || !workspace.ready.value || disposed || holds)
-      return
-    clearTimeout(timer)
-    timer = undefined
+    if (!workspace.ready.value || disposed || holds) return
     const generation = epoch
-    while (pending.size && generation === epoch && !workspace.busy.value && !disposed && !holds) {
+    while (generation === epoch && !disposed && !holds && workspace.ready.value) {
+      if (activeSave) {
+        const running = activeSave
+        try {
+          await running
+        } catch {
+          // Waiter exits on failure; the owner recorded entry.error for explicit retry.
+          return
+        }
+        continue
+      }
+      if (savingId.value || workspace.busy.value || pending.size === 0) return
+      clearTimeout(timer)
+      timer = undefined
       const entry = pending.values().next().value!
       savingId.value = entry.update.sourceId
       let save: Promise<void> | undefined
@@ -72,7 +82,7 @@ export function useReadingProgress(workspace: ReturnType<typeof useLibrary>) {
       } catch (error) {
         if (generation === epoch && pending.get(entry.update.sourceId)?.token === entry.token) {
           pending.set(entry.update.sourceId, { ...entry, error: error as Error })
-          break
+          return
         }
       } finally {
         if (save && activeSave === save) activeSave = undefined
@@ -83,7 +93,13 @@ export function useReadingProgress(workspace: ReturnType<typeof useLibrary>) {
   watch(
     () => workspace.busy.value,
     (busy) => {
-      if (!busy && !holds && !timer && ![...pending.values()].some((entry) => entry.error))
+      if (
+        !busy &&
+        !holds &&
+        !timer &&
+        pending.size > 0 &&
+        ![...pending.values()].some((entry) => entry.error)
+      )
         timer = setTimeout(() => {
           // Let the completed operation clear stale work after a restore.
           timer = undefined

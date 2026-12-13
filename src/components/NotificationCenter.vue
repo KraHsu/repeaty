@@ -33,19 +33,41 @@ const centerStyle = computed(() =>
   props.bottomOffset > 0 ? { '--log-panel-offset': `${props.bottomOffset}px` } : undefined,
 )
 
-// Reka dialogs mark sibling body nodes aria-hidden when opened; keep active
-// floating popups exposed to assistive tech and pointer/click interactions.
+function exposeCenter() {
+  const el = centerRef.value
+  if (!el || !floating.value.length) return
+  if (el.hasAttribute('aria-hidden')) el.removeAttribute('aria-hidden')
+  if (el.hasAttribute('data-aria-hidden')) el.removeAttribute('data-aria-hidden')
+  if (el.hasAttribute('inert')) el.removeAttribute('inert')
+}
+
+// Reka dialogs mark sibling body nodes aria-hidden/inert when opened; keep active
+// floating popups exposed to assistive tech and pointer/click interactions both when
+// new toasts appear and when a modal opens over already-visible toasts.
 watch(
   () => floating.value.map((entry) => entry.id),
   async (ids) => {
     if (!ids.length) return
     await nextTick()
-    const el = centerRef.value
-    if (el) {
-      el.removeAttribute('aria-hidden')
-      el.removeAttribute('data-aria-hidden')
-      el.removeAttribute('inert')
-    }
+    exposeCenter()
+  },
+  { flush: 'post' },
+)
+
+watch(
+  centerRef,
+  (el, _previous, onCleanup) => {
+    if (!el) return
+    exposeCenter()
+    if (typeof MutationObserver === 'undefined') return
+    const observer = new MutationObserver(() => {
+      exposeCenter()
+    })
+    observer.observe(el, {
+      attributes: true,
+      attributeFilter: ['aria-hidden', 'data-aria-hidden', 'inert'],
+    })
+    onCleanup(() => observer.disconnect())
   },
   { flush: 'post' },
 )
