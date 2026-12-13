@@ -110,6 +110,10 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
           invalidateSnap() {
             emitWindowEvent('window-snap-invalidated', { epoch: desktopWindow.snapEpoch })
           },
+          /** Delivers a native event to the main window (for example a macOS menu command). */
+          emit(event: string, payload: unknown) {
+            emitWindowEvent(event, payload)
+          },
           update(state: { maximized?: boolean; focused?: boolean }) {
             if (state.maximized !== undefined) {
               desktopWindow.maximized = state.maximized

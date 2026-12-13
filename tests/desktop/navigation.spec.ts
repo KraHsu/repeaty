@@ -24,11 +24,18 @@ for (const [width, height, language] of [
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.getByRole('dialog').locator('.modal-header button').click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    const help = page.locator('.sidebar-help')
+    const help = page.locator('.sidebar-bottom .sidebar-help')
     await help.scrollIntoViewIfNeeded()
     await expect(help).toBeInViewport()
-    await expect(help).toHaveAccessibleName(language === 'en' ? 'Keyboard shortcuts' : '快捷键')
+    await expect(help).toHaveAccessibleName(language === 'en' ? 'Help' : '帮助')
     await help.click()
+    await page
+      .locator('.sidebar-help-panel')
+      .getByRole('button', {
+        name: language === 'en' ? 'Keyboard shortcuts' : '快捷键',
+        exact: true,
+      })
+      .click()
     await expect(
       page.getByRole('dialog', {
         name: language === 'en' ? 'Keyboard shortcuts' : '快捷键',

@@ -5,20 +5,21 @@ export async function sidebarDragFlow(page: Page) {
   await expect(page.getByRole('button', { name: '创建卡组', exact: true }).first()).toBeEnabled()
   const separator = page.getByRole('separator', { name: '调整侧栏宽度', exact: true })
   await expect(separator).toHaveAttribute('aria-orientation', 'vertical')
-  await expect(separator).toHaveAttribute('aria-valuenow', '56')
+  // Windows of at least 1100px open with a labelled sidebar until a width is saved.
+  await expect(separator).toHaveAttribute('aria-valuenow', '216')
   const box = (await separator.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + 90)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2 + 244, box.y + 130, { steps: 5 })
+  await page.mouse.move(box.x + box.width / 2 + 84, box.y + 130, { steps: 5 })
   await page.mouse.up()
   await expect(separator).toHaveAttribute('aria-valuenow', '300')
   await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-resizing/)
   await page.reload()
   await expect(separator).toHaveAttribute('aria-valuenow', '300')
   await separator.dblclick()
-  await expect(separator).toHaveAttribute('aria-valuenow', '56')
+  await expect(separator).toHaveAttribute('aria-valuenow', '216')
   await page.reload()
-  await expect(separator).toHaveAttribute('aria-valuenow', '56')
+  await expect(separator).toHaveAttribute('aria-valuenow', '216')
 }
 
 export async function sidebarKeyboardFlow(page: Page) {
@@ -46,10 +47,13 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(overview).toHaveAttribute('title', '学习概览')
   await expect(overview.locator('.nav-label')).toBeHidden()
   await expect(overview.locator('svg')).toBeVisible()
-  const footer = page.locator('.sidebar-bottom').getByRole('link', { name: 'GitHub', exact: true })
-  await expect(footer).toHaveAttribute('title', 'GitHub')
-  await expect(footer.locator('.sidebar-footer-icon')).toBeVisible()
-  await expect(footer.locator('.sidebar-footer-label')).toBeHidden()
+  // One Help entry replaces the old shortcut item and repository icon in the footer.
+  const footer = page.locator('.sidebar-bottom').getByRole('button', { name: '帮助', exact: true })
+  await expect(footer).toHaveAttribute('title', '帮助')
+  await expect(footer.locator('svg')).toBeVisible()
+  await expect(footer.locator('.sidebar-help-label')).toBeHidden()
+  await expect(page.locator('.main-nav').getByRole('button', { name: '快捷键' })).toHaveCount(0)
+  await expect(page.locator('.sidebar a[href*="github.com"]')).toHaveCount(0)
   const settings = page.locator('.main-nav').getByRole('button', { name: '设置', exact: true })
   await expect(settings).toHaveAttribute('title', '设置')
   await expect(settings.locator('.nav-label')).toBeHidden()
@@ -58,10 +62,13 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(plugins).toHaveAttribute('title', '插件')
   await expect(plugins.locator('.nav-label')).toBeHidden()
   await expect(plugins.locator('svg')).toBeVisible()
-  const help = page.locator('.main-nav').getByRole('button', { name: '快捷键', exact: true })
-  await expect(help.locator('.nav-label')).toBeHidden()
-  await expect(help.locator('svg')).toBeVisible()
-  await help.click()
+  await footer.click()
+  const helpPanel = page.locator('.sidebar-help-panel')
+  await expect(helpPanel.getByRole('link', { name: 'GitHub 仓库', exact: true })).toHaveAttribute(
+    'href',
+    'https://github.com/KraHsu/repeaty',
+  )
+  await helpPanel.getByRole('button', { name: '快捷键', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '快捷键', exact: true })).toBeVisible()
   await page.getByRole('dialog').locator('.modal-header button').click()
   await settings.click()
@@ -81,8 +88,8 @@ export async function sidebarKeyboardFlow(page: Page) {
   await expect(page.locator('.app-layout')).not.toHaveClass(/sidebar-collapsed/)
   await expect(settings.locator('.nav-label')).toBeVisible()
   await expect(plugins.locator('.nav-label')).toBeVisible()
-  await expect(help.locator('.nav-label')).toHaveText('快捷键')
-  await expect(help.locator('.nav-label')).toBeVisible()
+  await expect(footer.locator('.sidebar-help-label')).toHaveText('帮助')
+  await expect(footer.locator('.sidebar-help-label')).toBeVisible()
 }
 
 export async function sidebarToggleFlow(page: Page) {
@@ -90,24 +97,24 @@ export async function sidebarToggleFlow(page: Page) {
   await expect(page.getByRole('button', { name: '创建卡组', exact: true }).first()).toBeEnabled()
   const toggle = page.locator('.sidebar-toggle')
   const separator = page.getByRole('separator', { name: '调整侧栏宽度', exact: true })
-  const help = page.locator('.main-nav').getByRole('button', { name: '快捷键', exact: true })
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  const help = page.locator('.sidebar-bottom .sidebar-help')
+  // At 1280px the sidebar opens expanded until the library saves a width.
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(toggle).toHaveAttribute('aria-controls', 'primary-navigation')
   const origin = (await toggle.boundingBox())!
   const center = { x: origin.x + origin.width / 2, y: origin.y + origin.height / 2 }
   // Click the same physical point repeatedly: the affordance must never chase the rail edge.
-  for (const expanded of [true, false, true, false]) {
+  for (const expanded of [false, true, false, true]) {
     await page.mouse.click(center.x, center.y)
     await expect(toggle).toHaveAttribute('aria-expanded', String(expanded))
     await expect(toggle).toHaveAccessibleName(expanded ? '收起侧栏' : '展开侧栏')
-    await expect(separator).toHaveAttribute('aria-valuenow', expanded ? '208' : '56')
+    await expect(separator).toHaveAttribute('aria-valuenow', expanded ? '216' : '56')
     const box = (await toggle.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - center.x)).toBeLessThanOrEqual(0.5)
     expect(Math.abs(box.y + box.height / 2 - center.y)).toBeLessThanOrEqual(0.5)
-    if (expanded) await expect(help.locator('.nav-label')).toBeVisible()
-    else await expect(help.locator('.nav-label')).toBeHidden()
+    if (expanded) await expect(help.locator('.sidebar-help-label')).toBeVisible()
+    else await expect(help.locator('.sidebar-help-label')).toBeHidden()
   }
-  await page.mouse.click(center.x, center.y)
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   const libraryHeading = page.locator('.sidebar-group-heading[data-group="library"]')
   const systemHeading = page.locator('.sidebar-group-heading[data-group="system"]')
