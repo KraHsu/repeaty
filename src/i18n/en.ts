@@ -1745,4 +1745,21 @@ export const en = {
     'Clear untouched local starter deck before joining (recommended)',
   '检测到当前学习库仅含未学习的默认入门卡组。清空后再加入，可避免与已有设备的入门卡组重复。':
     'This library only contains the unmodified starter deck. Clearing it before joining avoids duplicating the starter deck across devices.',
+  '管理当前学习库文件夹、查看数据概览，或在需要时检查外部文件修改。':
+    'Manage your library folder, view library stats, or inspect external file edits when needed.',
+  在文件管理器中打开: 'Open in file manager',
+  学习库概览: 'Library overview',
+  未开启: 'Not enabled',
+  需要处理冲突: 'Conflicts to resolve',
+  有待合入更新: 'Updates to apply',
+  管理完整备份与空间释放: 'Manage full backups & storage',
+  当前: 'Current',
+  外部文件检查: 'External file checks',
+  '使用外部编辑器直接修改目录中的 Markdown 文件时，改动会自动列在这里，确认后才会用于学习。':
+    'Edits made to Markdown files in this folder with an external editor appear here and take effect only after you accept them.',
+  收起文件列表: 'Hide file list',
+  '浏览全部文件 ({count})': 'Browse all files ({count})',
+  搜索标题或文件路径: 'Search title or file path',
+  '选择左侧文件，预览内容或对比磁盘上的修改。':
+    'Choose a file on the left to preview its content or compare external edits.',
 } as const

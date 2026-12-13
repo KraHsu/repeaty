@@ -22,10 +22,7 @@ interface Props {
   showStep3?: boolean
   pristineStarter?: boolean
   runAction: (action: SyncAction) => Promise<boolean>
-  joinAndSync?: (
-    invite: string,
-    options?: { clearPristineStarter?: boolean },
-  ) => Promise<boolean>
+  joinAndSync?: (invite: string, options?: { clearPristineStarter?: boolean }) => Promise<boolean>
 }
 
 interface Emits {
@@ -563,7 +560,9 @@ async function joinAndSync() {
         </label>
         <p class="sync-starter-note">
           {{
-            t('检测到当前学习库仅含未学习的默认入门卡组。清空后再加入，可避免与已有设备的入门卡组重复。')
+            t(
+              '检测到当前学习库仅含未学习的默认入门卡组。清空后再加入，可避免与已有设备的入门卡组重复。',
+            )
           }}
         </p>
       </div>

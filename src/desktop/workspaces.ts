@@ -196,3 +196,12 @@ export const recentWorkspace = (path: string, id: string) =>
   )
 export const restoreWorkspace = () =>
   changeWorkspace(() => invoke('workspace_restore', { epoch: workspaceStatus.value?.epoch }))
+export async function openWorkspaceFolder() {
+  const active = workspaceStatus.value?.active
+  if (!active) throw nativeError('workspace-not-open')
+  try {
+    await invoke('workspace_open_folder', { token: active.token })
+  } catch (issue) {
+    throw nativeError(issue)
+  }
+}

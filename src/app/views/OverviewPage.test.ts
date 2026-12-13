@@ -249,7 +249,9 @@ describe('OverviewPage focused deck and mixed study scoping', () => {
     await nextTick()
     expect(context.application.reorderDecks).toHaveBeenCalledWith(['deck-2', 'deck-1', 'deck-3'])
 
-    const moveDownFirst = host.querySelector<HTMLButtonElement>('button[aria-label="下移 线性代数"]')!
+    const moveDownFirst = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="下移 线性代数"]',
+    )!
     moveDownFirst.click()
     await nextTick()
     expect(context.application.reorderDecks).toHaveBeenCalledWith(['deck-2', 'deck-1', 'deck-3'])

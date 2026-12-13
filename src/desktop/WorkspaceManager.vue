@@ -1,31 +1,35 @@
 <script setup lang="ts">
-import { UiButton, UiInput, UiSelect, UiCollapsible } from '../components/ui'
-import { computed, onMounted, onUnmounted, ref, reactive, watch } from 'vue'
+import { UiButton, UiInput, UiSelect, UiCollapsible, UiStatus } from '../components/ui'
+import { computed, onMounted, onUnmounted, ref, reactive, shallowRef, watch } from 'vue'
 import {
+  ArchiveRestore,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Database,
+  ExternalLink,
+  Files,
   FolderOpen,
   FolderPlus,
+  History,
+  Layers,
   RefreshCw,
   X,
-  Check,
-  CheckCircle2,
-  Clock,
-  FileText,
-  ChevronDown,
-  ArchiveRestore,
-  History,
 } from '@lucide/vue'
-import { t, validationMessage, type DisplayMessage } from '../i18n'
-import type { useLibrary } from '../composables/useLibrary'
-import type { ChangeStatus, FileChange } from '../workspace/changes'
-import { previewScanSchema } from '../workspace/preview'
-import { createInspector } from './workspace-inspector'
-import { workspaceMonitor } from './workspace-monitor'
-import { scanSchema, type WorkspaceScan } from './workspace-scan'
 import { z } from 'zod'
+import { useOptionalApplication } from '../app/context'
 import AppModal from '../components/AppModal.vue'
 import AppPage from '../components/AppPage.vue'
-import WorkspaceRecovery from './WorkspaceRecovery.vue'
+import type { useLibrary } from '../composables/useLibrary'
+import type { NoteInput } from '../core/model'
 import { noteLifecycle, retiredSummarySchema, type RetiredNote } from '../core/retirement'
+import type { SourceInput } from '../core/source-data'
+import { prepareSource } from '../core/sources'
+import { t, validationMessage, type DisplayMessage } from '../i18n'
+import type { ChangeStatus, FileChange } from '../workspace/changes'
+import { workspacePathKey } from '../workspace/changes'
 import {
   readWorkspaceMarkdown,
   registerWorkspaceNote,
@@ -33,13 +37,16 @@ import {
   rewriteWorkspaceDocument,
   WorkspaceFormatError,
 } from '../workspace/markdown'
-import { workspacePathKey } from '../workspace/changes'
+import { previewScanSchema } from '../workspace/preview'
 import { displayFilesystemPath } from './display-path'
-import { computeLineDiff } from './text-diff'
-import type { NoteInput } from '../core/model'
-import { prepareSource } from '../core/sources'
-import type { SourceInput } from '../core/source-data'
 import type { DocumentWrite } from './repository'
+import { computeLineDiff } from './text-diff'
+import { describeWorkspaceFile, folderBasename } from './workspace-file-display'
+import WorkspaceFileInspector, { type InspectorViewMode } from './WorkspaceFileInspector.vue'
+import { createInspector } from './workspace-inspector'
+import { workspaceMonitor } from './workspace-monitor'
+import WorkspaceRecovery from './WorkspaceRecovery.vue'
+import { scanSchema, type WorkspaceScan } from './workspace-scan'
 import {
   workspaceStatus as status,
   workspaceLoading,
@@ -48,33 +55,40 @@ import {
   loadWorkspaceStatus,
   chooseWorkspace,
   closeWorkspace,
+  openWorkspaceFolder,
   recentWorkspace,
   restoreWorkspace,
   workspaceApi,
   nativeError,
 } from './workspaces'
+
 const props = defineProps<{
   workspace: ReturnType<typeof useLibrary>
   focusPendingToken?: number
 }>()
 const emit = defineEmits<{ changed: [] }>()
+
+const app = useOptionalApplication()
 const inspector = createInspector()
-const busy = ref(true),
-  error = ref<DisplayMessage>(''),
-  files = ref<FileChange[]>([]),
-  selected = ref(''),
-  viewMode = ref<'working' | 'diff' | 'accepted'>('working'),
-  fileScope = ref<'all' | 'pending'>('all'),
-  query = ref(''),
-  page = ref(1)
-const scan = ref<WorkspaceScan>()
-const archived = ref<{ notes: z.infer<typeof retiredSummarySchema>[]; total: number }>({
+
+const busy = shallowRef(true)
+const error = shallowRef<DisplayMessage>('')
+const files = shallowRef<FileChange[]>([])
+const selected = shallowRef('')
+const viewMode = shallowRef<InspectorViewMode>('preview')
+const fileScope = shallowRef<'all' | 'pending'>('all')
+const filesExpanded = shallowRef(false)
+const query = shallowRef('')
+const page = shallowRef(1)
+const scan = shallowRef<WorkspaceScan>()
+const archived = shallowRef<{ notes: z.infer<typeof retiredSummarySchema>[]; total: number }>({
   notes: [],
   total: 0,
 })
-const archiveQuery = ref(''),
-  archivePage = ref(1)
-async function loadArchive(page = 1) {
+const archiveQuery = shallowRef('')
+const archivePage = shallowRef(1)
+
+async function loadArchive(nextPage = 1) {
   const active = status.value?.active
   if (!active) return
   const value = z
@@ -82,27 +96,66 @@ async function loadArchive(page = 1) {
     .parse(
       await workspaceApi('workspace_read', {
         token: active.token,
-        request: { type: 'retired-list', query: archiveQuery.value, offset: (page - 1) * 50 },
+        request: { type: 'retired-list', query: archiveQuery.value, offset: (nextPage - 1) * 50 },
       }),
     )
   if (!alive) return
   const last = Math.max(1, Math.ceil(value.total / 50))
-  if (page > last) {
+  if (nextPage > last) {
     await loadArchive(last)
     return
   }
   archived.value = value
-  archivePage.value = page
+  archivePage.value = nextPage
 }
+
 const locked = computed(() => busy.value || props.workspace.busy.value || workspaceLoading.value)
-const current = computed(() => files.value.find((file) => file.path === selected.value))
-const accepted = computed(
-  () =>
-    scan.value?.accepted.find(
-      (doc) => doc.id === current.value?.identity?.id && doc.kind === current.value.identity.kind,
-    ) ?? scan.value?.accepted.find((doc) => doc.path === selected.value),
+
+const workingByPath = computed(
+  () => new Map((scan.value?.working ?? []).map((doc) => [doc.path, doc])),
 )
-const observed = computed(() => scan.value?.working.find((doc) => doc.path === selected.value))
+const acceptedByKey = computed(() => {
+  const byId = new Map<string, WorkspaceScan['accepted'][number]>()
+  const byPath = new Map<string, WorkspaceScan['accepted'][number]>()
+  for (const doc of scan.value?.accepted ?? []) {
+    byId.set(`${doc.kind}:${doc.id}`, doc)
+    byPath.set(doc.path, doc)
+  }
+  return { byId, byPath }
+})
+
+function findAccepted(file: FileChange | undefined) {
+  if (!file) return undefined
+  if (file.identity) {
+    const matched = acceptedByKey.value.byId.get(`${file.identity.kind}:${file.identity.id}`)
+    if (matched) return matched
+  }
+  return acceptedByKey.value.byPath.get(file.path)
+}
+
+const fileEntries = computed(() =>
+  files.value.map((file) => {
+    const workingDoc = workingByPath.value.get(file.path)
+    const acceptedDoc = findAccepted(file)
+    return {
+      file,
+      display: describeWorkspaceFile(
+        file,
+        props.workspace.library.value,
+        workingDoc?.raw,
+        acceptedDoc?.raw,
+      ),
+    }
+  }),
+)
+
+const entryByPath = computed(
+  () => new Map(fileEntries.value.map((entry) => [entry.file.path, entry])),
+)
+const current = computed(() => files.value.find((file) => file.path === selected.value))
+const currentDisplay = computed(() => entryByPath.value.get(selected.value)?.display)
+const accepted = computed(() => findAccepted(current.value))
+const observed = computed(() => workingByPath.value.get(selected.value))
 const raw = computed(
   () =>
     (viewMode.value === 'accepted' ? accepted.value?.raw : observed.value?.raw) ??
@@ -110,23 +163,76 @@ const raw = computed(
     '',
 )
 const diff = computed(() => computeLineDiff(accepted.value?.raw ?? '', observed.value?.raw ?? ''))
-const filtered = computed(() =>
-  files.value.filter(
-    (file) =>
-      (fileScope.value === 'all' || file.status !== 'unchanged') &&
-      file.path.toLowerCase().includes(query.value.toLowerCase()),
-  ),
+
+const filteredEntries = computed(() => {
+  const needle = query.value.trim().toLowerCase()
+  return fileEntries.value.filter((entry) => {
+    if (fileScope.value === 'pending' && entry.file.status === 'unchanged') return false
+    if (!needle) return true
+    return (
+      entry.file.path.toLowerCase().includes(needle) ||
+      entry.display.title.toLowerCase().includes(needle) ||
+      entry.display.subtitle.toLowerCase().includes(needle)
+    )
+  })
+})
+
+const pages = computed(() => Math.max(1, Math.ceil(filteredEntries.value.length / 50)))
+const visibleEntries = computed(() =>
+  filteredEntries.value.slice((page.value - 1) * 50, page.value * 50),
 )
-const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / 50)))
-const visible = computed(() => filtered.value.slice((page.value - 1) * 50, page.value * 50))
 const pendingCount = computed(
   () => files.value.filter((file) => file.status !== 'unchanged').length,
 )
+const showInspector = computed(() =>
+  Boolean(scan.value && files.value.length && (filesExpanded.value || pendingCount.value > 0)),
+)
 const workspaceName = computed(() => {
   const path = displayFilesystemPath(status.value?.active?.path ?? '')
-  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+  return folderBasename(path)
 })
-const fileName = (path: string) => path.split('/').at(-1) ?? path
+const libraryStats = computed(() => {
+  const lib = props.workspace.library.value
+  return {
+    decks: lib.decks.length,
+    cards: lib.cards.length,
+    sources: lib.sources.length,
+    reviews: lib.reviews.length,
+  }
+})
+const recentEntries = computed(() => {
+  const activeId = status.value?.active?.id
+  const activePath = status.value?.active?.path
+  return (status.value?.recent ?? []).map((entry) => {
+    const displayPath = displayFilesystemPath(entry.path)
+    return {
+      ...entry,
+      name: folderBasename(displayPath),
+      displayPath,
+      isCurrent: Boolean(
+        activeId && entry.id === activeId && (!activePath || entry.path === activePath),
+      ),
+    }
+  })
+})
+
+const syncSummary = computed<{
+  label: string
+  tone: 'neutral' | 'success' | 'warning' | 'danger' | 'busy'
+} | null>(() => {
+  const state = app?.deviceSync?.state.value
+  if (!state?.available) return null
+  if (state.phase === 'busy') return { label: t('正在同步…'), tone: 'busy' }
+  if (state.phase === 'error' || state.error) return { label: t('同步出错'), tone: 'danger' }
+  if (!state.groupId || !state.enabled) return { label: t('未开启'), tone: 'neutral' }
+  if (state.paused) return { label: t('同步已暂停'), tone: 'neutral' }
+  if ((state.unresolvedConflictCount ?? 0) > 0 || state.conflicts.length > 0) {
+    return { label: t('需要处理冲突'), tone: 'warning' }
+  }
+  if (state.pending > 0) return { label: t('有待合入更新'), tone: 'neutral' }
+  return { label: t('已是最新'), tone: 'success' }
+})
+
 const labels: Record<ChangeStatus, string> = {
   unchanged: '未变化',
   modified: '文件已修改',
@@ -139,11 +245,12 @@ const labels: Record<ChangeStatus, string> = {
   conflict: '存在冲突',
   missing: '文件缺失',
 }
+
 let mediaCheck = 0
 async function checkMedia(path: string) {
-  const sequence = ++mediaCheck,
-    active = status.value?.active
-  const file = files.value.find((file) => file.path === path)
+  const sequence = ++mediaCheck
+  const active = status.value?.active
+  const file = files.value.find((entry) => entry.path === path)
   if (!active || !file?.identity || file.status !== 'unchanged') return
   try {
     const result = z.object({ changed: z.array(z.string()) }).parse(
@@ -153,31 +260,36 @@ async function checkMedia(path: string) {
       }),
     )
     if (!alive || sequence !== mediaCheck || selected.value !== path) return
-    if (result.changed.length)
+    if (result.changed.length) {
       files.value = files.value.map((entry) =>
         entry === file ? { ...entry, status: 'modified', reason: 'media-changed' } : entry,
       )
+      filesExpanded.value = true
+    }
   } catch (issue) {
     if (alive && sequence === mediaCheck) error.value = issue as Error
   }
 }
-function defaultViewMode(file: FileChange | undefined): 'working' | 'diff' {
-  if (fileScope.value !== 'pending' || !file) return 'working'
-  if (file.status === 'modified' || file.status === 'renamed-modified') {
-    return file.reason === 'media-changed' ? 'working' : 'diff'
+
+function defaultViewMode(file: FileChange | undefined): InspectorViewMode {
+  if (!file) return 'preview'
+  if (fileScope.value === 'pending') {
+    if (file.status === 'modified' || file.status === 'renamed-modified') {
+      return file.reason === 'media-changed' ? 'working' : 'diff'
+    }
+    if (
+      file.status === 'conflict' &&
+      workingByPath.value.has(file.path) &&
+      Boolean(findAccepted(file))
+    ) {
+      return 'diff'
+    }
   }
-  if (
-    file.status === 'conflict' &&
-    scan.value?.working.some((doc) => doc.path === file.path) &&
-    scan.value?.accepted.some(
-      (doc) =>
-        (doc.id === file.identity?.id && doc.kind === file.identity.kind) || doc.path === file.path,
-    )
-  ) {
-    return 'diff'
-  }
-  return 'working'
+  if (file.status === 'conflict') return 'working'
+  const display = entryByPath.value.get(file.path)?.display
+  return display?.preview ? 'preview' : 'working'
 }
+
 function setFileScope(scope: 'all' | 'pending') {
   fileScope.value = scope
   page.value = 1
@@ -192,8 +304,10 @@ function setFileScope(scope: 'all' | 'pending') {
     viewMode.value = defaultViewMode(current.value)
   }
 }
+
 function focusPending() {
   fileScope.value = 'pending'
+  filesExpanded.value = true
   page.value = 1
   const pendingFiles = files.value.filter((file) => file.status !== 'unchanged')
   const target = pendingFiles.find((file) => file.path === selected.value) ?? pendingFiles[0]
@@ -206,14 +320,26 @@ function focusPending() {
     viewMode.value = 'working'
   }
 }
+
+function toggleFileBrowser() {
+  filesExpanded.value = !filesExpanded.value
+  if (filesExpanded.value && !selected.value && files.value.length) {
+    const first = files.value[0]!
+    selected.value = first.path
+    viewMode.value = defaultViewMode(first)
+    void checkMedia(first.path)
+  }
+}
+
 function selectFile(path: string) {
   selected.value = path
   const file = files.value.find((entry) => entry.path === path)
   viewMode.value = defaultViewMode(file)
   void checkMedia(path)
 }
+
 function reasonText(reason: string) {
-  const labels: Record<string, string> = {
+  const messages: Record<string, string> = {
     'registered-identity-removed':
       '文件里缺少 Repeaty 标记，无法与原卡片对应。请恢复第一行的标记后再接受修改。',
     'registered-identity-changed':
@@ -223,21 +349,23 @@ function reasonText(reason: string) {
     'confirm-stable-deletion': '磁盘上缺少文件，已接受的内容和学习记录仍保留。',
     'media-changed': '正文引用的附件已变化，接受后保存新的附件版本。',
   }
-  return t(labels[reason] ?? '文件格式或引用无效，请检查后重新扫描。')
+  return t(messages[reason] ?? '文件格式或引用无效，请检查后重新扫描。')
 }
+
 let alive = true
-async function run(action: () => unknown | Promise<unknown>) {
+async function run(task: () => unknown | Promise<unknown>) {
   if (locked.value) return
   busy.value = true
   error.value = ''
   try {
-    await action()
+    await task()
   } catch (issue) {
     error.value = issue as Error
   } finally {
     if (alive) busy.value = false
   }
 }
+
 async function refresh() {
   if (!alive) return
   const active = status.value?.active
@@ -275,6 +403,7 @@ async function refresh() {
   if (!alive) return
   await applyScan(value, changes, true)
 }
+
 let displaySequence = 0
 async function applyScan(value: WorkspaceScan, changes: FileChange[], resetPage = false) {
   if (!alive) return
@@ -285,18 +414,26 @@ async function applyScan(value: WorkspaceScan, changes: FileChange[], resetPage 
   if (!alive || sequence !== displaySequence) return
   files.value = changes
   workspaceAttention.value = value.attention
+  const hasPending = changes.some((file) => file.status !== 'unchanged')
+  if (hasPending) filesExpanded.value = true
   const pool =
     fileScope.value === 'pending' ? changes.filter((file) => file.status !== 'unchanged') : changes
   if (!pool.some((file) => file.path === selected.value)) {
     const next = pool[0]
     selected.value = next?.path ?? ''
     viewMode.value = defaultViewMode(next)
+  } else {
+    const currentFile = pool.find((file) => file.path === selected.value)
+    if (currentFile?.status === 'conflict' && viewMode.value === 'preview') {
+      viewMode.value = defaultViewMode(currentFile)
+    }
   }
   page.value = resetPage
     ? 1
-    : Math.min(page.value, Math.max(1, Math.ceil(filtered.value.length / 50)))
+    : Math.min(page.value, Math.max(1, Math.ceil(filteredEntries.value.length / 50)))
   if (resetPage || !workspaceMonitor.value) await checkMedia(selected.value)
 }
+
 type Action = {
   mode: 'accept' | 'remove' | 'restore'
   id: string
@@ -331,6 +468,7 @@ const sourceAction = ref<{
   scanHash: string
 }>()
 const sourceForm = reactive({ title: '', url: '', format: 'markdown' as 'plain' | 'markdown' })
+
 async function prepareSourceFile() {
   const path = selected.value
   await refresh()
@@ -344,7 +482,7 @@ async function prepareSourceFile() {
   )
     throw nativeError('invalid-data')
   const id = doc?.identity.id ?? crypto.randomUUID()
-  const source = props.workspace.library.value.sources.find((source) => source.id === id)
+  const source = props.workspace.library.value.sources.find((entry) => entry.id === id)
   sourceForm.title = String(
     doc?.properties.title ??
       source?.title ??
@@ -361,6 +499,7 @@ async function prepareSourceFile() {
     scanHash: scan.value.scanHash,
   }
 }
+
 const sourceProposal = computed(() => {
   if (!sourceAction.value) return undefined
   try {
@@ -389,9 +528,10 @@ const sourceProposal = computed(() => {
     return { error: actionError(issue) }
   }
 })
+
 async function confirmSource() {
-  const value = sourceAction.value,
-    prepared = sourceProposal.value
+  const value = sourceAction.value
+  const prepared = sourceProposal.value
   if (!value || !prepared || 'error' in prepared) return
   await props.workspace.acceptExternalSource(
     value.id,
@@ -410,12 +550,14 @@ async function confirmSource() {
   emit('changed')
   await refresh()
 }
+
 const canRemove = computed(
   () =>
     current.value?.status === 'missing' &&
     current.value.identity?.kind === 'note' &&
     props.workspace.library.value.notes.some((note) => note.id === current.value?.identity?.id),
 )
+
 function actionError(issue: unknown): DisplayMessage {
   if (issue instanceof z.ZodError) return validationMessage(issue)
   if (issue instanceof WorkspaceFormatError) {
@@ -427,14 +569,15 @@ function actionError(issue: unknown): DisplayMessage {
   }
   return issue instanceof Error ? issue : '内容无效，修改未保存。'
 }
+
 async function prepare(mode: Action['mode'], retiredId?: string) {
   const pathBefore = selected.value
   await refresh()
   if (mode !== 'restore' && selected.value !== pathBefore) throw nativeError('working-file-changed')
   if (!scan.value) return
-  const file = current.value,
-    doc = accepted.value,
-    working = observed.value
+  const file = current.value
+  const doc = accepted.value
+  const working = observed.value
   const id = retiredId ?? file?.identity?.id ?? crypto.randomUUID()
   const retired = await props.workspace.readRetiredNote(id)
   const saved = props.workspace.library.value.notes.find((note) => note.id === id) ?? retired.note
@@ -465,6 +608,7 @@ async function prepare(mode: Action['mode'], retiredId?: string) {
     scanHash: scan.value.scanHash,
   }
 }
+
 const proposal = computed(() => {
   const value = action.value
   if (!value || value.mode === 'remove') return undefined
@@ -507,10 +651,12 @@ const proposal = computed(() => {
     return { error: actionError(issue) }
   }
 })
+
 const removeCount = computed(
   () =>
     props.workspace.library.value.cards.filter((card) => card.noteId === action.value?.id).length,
 )
+
 async function confirmAction() {
   const value = action.value
   if (!value) return
@@ -541,6 +687,7 @@ async function confirmAction() {
     error.value = actionError(issue)
   }
 }
+
 watch(
   () => props.focusPendingToken,
   (next, previous) => {
@@ -548,6 +695,7 @@ watch(
   },
   { immediate: true },
 )
+
 watch(
   [() => workspaceMonitor.value?.changes.value, () => locked.value, action, sourceAction],
   async () => {
@@ -564,6 +712,7 @@ watch(
     await applyScan(monitor.snapshot.value, monitor.changes.value)
   },
 )
+
 onMounted(async () => {
   try {
     await initializeWorkspaces()
@@ -577,34 +726,39 @@ onMounted(async () => {
     if (alive) busy.value = false
   }
 })
+
 onUnmounted(() => {
   alive = false
   inspector.dispose()
 })
 </script>
+
 <template>
   <AppPage
     class="workspace-manager"
-    :title="t('工作目录')"
-    :description="t('卡片、材料、附件和学习进度保存在同一个文件夹中。')"
+    :title="t('学习库')"
+    :description="t('管理当前学习库文件夹、查看数据概览，或在需要时检查外部文件修改。')"
     :aria-busy="locked"
   >
     <template #actions>
       <UiButton
         variant="secondary"
+        type="button"
         :disabled="locked || !status"
         @click="run(() => chooseWorkspace('open'))"
       >
-        <FolderOpen :size="18" />{{ t('打开目录') }}
+        <FolderOpen :size="18" aria-hidden="true" />{{ t('打开目录') }}
       </UiButton>
       <UiButton
         :variant="status?.active ? 'secondary' : 'primary'"
+        type="button"
         :disabled="locked || !status"
         @click="run(() => chooseWorkspace('create'))"
       >
-        <FolderPlus :size="18" />{{ t('创建学习库') }}
+        <FolderPlus :size="18" aria-hidden="true" />{{ t('创建学习库') }}
       </UiButton>
     </template>
+
     <div class="workspace-content">
       <p v-if="workspaceLoading" role="status">{{ t('正在读取工作目录…') }}</p>
       <p v-if="workspaceMonitor?.error.value" class="import-warning" role="alert">
@@ -613,32 +767,150 @@ onUnmounted(() => {
       <p v-if="error" class="import-warning" role="alert">{{ t(error) }}</p>
       <div v-if="status?.error" class="workspace-card" role="alert">
         <p>{{ t(nativeError(status.error)) }}</p>
-        <UiButton variant="secondary" :disabled="locked" @click="run(restoreWorkspace)">
+        <UiButton
+          variant="secondary"
+          type="button"
+          :disabled="locked"
+          @click="run(restoreWorkspace)"
+        >
           {{ t('重试') }}
         </UiButton>
       </div>
-      <section v-if="status?.active" class="workspace-card workspace-active">
-        <div class="workspace-identity">
-          <span class="workspace-identity-icon" aria-hidden="true"><FolderOpen :size="26" /></span>
-          <div>
-            <p class="workspace-eyebrow">{{ t('当前学习库') }}</p>
-            <h2>{{ workspaceName }}</h2>
-            <p class="workspace-path">{{ displayFilesystemPath(status.active.path) }}</p>
+
+      <section v-if="status?.active" class="workspace-card workspace-overview">
+        <div class="workspace-active">
+          <div class="workspace-identity">
+            <span class="workspace-identity-icon" aria-hidden="true"
+              ><FolderOpen :size="24"
+            /></span>
+            <div>
+              <p class="workspace-eyebrow">{{ t('当前学习库') }}</p>
+              <h2>{{ workspaceName }}</h2>
+              <p class="workspace-path">{{ displayFilesystemPath(status.active.path) }}</p>
+            </div>
+          </div>
+          <div class="workspace-actions">
+            <UiButton
+              variant="secondary"
+              type="button"
+              :disabled="locked"
+              @click="run(openWorkspaceFolder)"
+            >
+              <ExternalLink :size="15" aria-hidden="true" />{{ t('在文件管理器中打开') }}
+            </UiButton>
+            <UiButton variant="ghost" type="button" :disabled="locked" @click="run(closeWorkspace)">
+              <X :size="16" aria-hidden="true" />{{ t('关闭目录') }}
+            </UiButton>
           </div>
         </div>
-        <UiButton variant="ghost" :disabled="locked" @click="run(closeWorkspace)">
-          <X :size="16" />{{ t('关闭目录') }}
-        </UiButton>
+
+        <dl class="workspace-stats" :aria-label="t('学习库概览')">
+          <div class="workspace-stat">
+            <dt><Layers :size="14" aria-hidden="true" />{{ t('卡组') }}</dt>
+            <dd>{{ libraryStats.decks }}</dd>
+          </div>
+          <div class="workspace-stat">
+            <dt><Files :size="14" aria-hidden="true" />{{ t('卡片') }}</dt>
+            <dd>{{ libraryStats.cards }}</dd>
+          </div>
+          <div class="workspace-stat">
+            <dt><BookOpen :size="14" aria-hidden="true" />{{ t('学习材料') }}</dt>
+            <dd>{{ libraryStats.sources }}</dd>
+          </div>
+          <div class="workspace-stat">
+            <dt><History :size="14" aria-hidden="true" />{{ t('复习记录') }}</dt>
+            <dd>{{ libraryStats.reviews }}</dd>
+          </div>
+        </dl>
+
+        <div v-if="app" class="workspace-shortcuts">
+          <button
+            v-if="syncSummary"
+            type="button"
+            class="workspace-shortcut"
+            :disabled="locked"
+            @click="app.openSyncSettings?.()"
+          >
+            <span class="workspace-shortcut-copy">
+              <strong>{{ t('设备同步') }}</strong>
+              <UiStatus :tone="syncSummary.tone">{{ syncSummary.label }}</UiStatus>
+            </span>
+            <ArrowRight :size="15" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="workspace-shortcut"
+            :disabled="locked"
+            @click="app.navigate('data')"
+          >
+            <span class="workspace-shortcut-copy">
+              <Database :size="15" aria-hidden="true" />
+              <strong>{{ t('备份与恢复') }}</strong>
+              <span class="workspace-shortcut-meta">{{ t('管理完整备份与空间释放') }}</span>
+            </span>
+            <ArrowRight :size="15" aria-hidden="true" />
+          </button>
+        </div>
       </section>
+
       <section v-else-if="!workspaceLoading" class="workspace-card workspace-welcome">
         <h2>{{ t('打开文件夹，开始学习') }}</h2>
         <p>{{ t('首次使用请选择空文件夹创建学习库，入门卡组会自动添加。') }}</p>
         <p>{{ t('已有学习库请选择之前用 Repeaty 创建过的学习库文件夹。') }}</p>
+        <div class="workspace-actions">
+          <UiButton
+            variant="primary"
+            type="button"
+            :disabled="locked || !status"
+            @click="run(() => chooseWorkspace('create'))"
+          >
+            <FolderPlus :size="17" aria-hidden="true" />{{ t('创建学习库') }}
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            type="button"
+            :disabled="locked || !status"
+            @click="run(() => chooseWorkspace('open'))"
+          >
+            <FolderOpen :size="17" aria-hidden="true" />{{ t('打开目录') }}
+          </UiButton>
+        </div>
       </section>
+
       <WorkspaceRecovery v-if="status && !status.active && !workspaceLoading" standalone />
+
+      <section v-if="recentEntries.length" class="workspace-card workspace-recent-card">
+        <h2 class="workspace-recent-heading">
+          <History :size="18" aria-hidden="true" />
+          <span>{{ t('最近打开') }}</span>
+          <span class="workspace-count">{{ recentEntries.length }}</span>
+        </h2>
+        <ul class="workspace-recent-list">
+          <li v-for="entry in recentEntries" :key="entry.path">
+            <UiButton
+              variant="ghost"
+              type="button"
+              class="workspace-recent-entry rounded-none"
+              :disabled="locked || entry.isCurrent"
+              @click="run(() => recentWorkspace(entry.path, entry.id))"
+            >
+              <FolderOpen :size="18" aria-hidden="true" />
+              <span class="workspace-recent-copy">
+                <span class="workspace-recent-name-row">
+                  <strong class="workspace-recent-name">{{ entry.name }}</strong>
+                  <UiStatus v-if="entry.isCurrent" tone="success">{{ t('当前') }}</UiStatus>
+                </span>
+                <span class="workspace-recent-path">{{ entry.displayPath }}</span>
+              </span>
+            </UiButton>
+          </li>
+        </ul>
+      </section>
+
       <p v-if="workspaceAttention.length" class="import-warning" role="status">
         {{ t('部分正文文件需要检查。已保存的学习进度仍保留在当前目录。') }}
       </p>
+
       <section
         v-if="status?.active"
         class="workspace-review"
@@ -647,7 +919,7 @@ onUnmounted(() => {
         <header class="workspace-review-heading">
           <div>
             <div class="workspace-review-title">
-              <h2 id="workspace-review-title">{{ t('文件检查') }}</h2>
+              <h2 id="workspace-review-title">{{ t('外部文件检查') }}</h2>
               <span
                 v-if="scan"
                 class="workspace-summary"
@@ -665,7 +937,11 @@ onUnmounted(() => {
               {{ t('自动检测暂不可用，可手动重新扫描；返回窗口时会补检。') }}
             </p>
             <p v-else class="form-note">
-              {{ t('外部修改会自动列出，确认接受后用于学习。') }}
+              {{
+                t(
+                  '使用外部编辑器直接修改目录中的 Markdown 文件时，改动会自动列在这里，确认后才会用于学习。',
+                )
+              }}
             </p>
           </div>
           <div class="workspace-scan-action">
@@ -675,222 +951,85 @@ onUnmounted(() => {
             >
               <span aria-hidden="true"></span>{{ t('自动检测中') }}
             </span>
-            <UiButton variant="secondary" :disabled="locked" :busy="busy" @click="run(refresh)">
-              <RefreshCw :size="16" />{{ t('重新扫描') }}
+            <UiButton
+              variant="secondary"
+              type="button"
+              :disabled="locked"
+              :busy="busy"
+              @click="run(refresh)"
+            >
+              <RefreshCw :size="16" aria-hidden="true" />{{ t('重新扫描') }}
+            </UiButton>
+            <UiButton
+              v-if="scan && files.length && pendingCount === 0"
+              variant="ghost"
+              type="button"
+              :aria-expanded="showInspector"
+              @click="toggleFileBrowser"
+            >
+              {{
+                showInspector
+                  ? t('收起文件列表')
+                  : t('浏览全部文件 ({count})', { count: files.length })
+              }}
             </UiButton>
           </div>
         </header>
-        <div v-if="scan && files.length" class="workspace-inspector">
-          <div class="workspace-files">
-            <div class="workspace-file-search">
-              <label for="workspace-file-search">{{ t('查找文件') }}</label>
-              <span class="form-note">{{ t('文件数：{count}', { count: filtered.length }) }}</span>
-            </div>
-            <div class="workspace-file-scope" :aria-label="t('文件检查')">
-              <UiButton
-                variant="ghost"
-                type="button"
-                :class="{ selected: fileScope === 'all' }"
-                :aria-pressed="fileScope === 'all'"
-                @click="setFileScope('all')"
-              >
-                {{ t('全部') }} <span class="workspace-scope-count">{{ files.length }}</span>
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                type="button"
-                :class="{ selected: fileScope === 'pending' }"
-                :aria-pressed="fileScope === 'pending'"
-                @click="setFileScope('pending')"
-              >
-                {{ t('待处理') }} <span class="workspace-scope-count">{{ pendingCount }}</span>
-              </UiButton>
-            </div>
-            <UiInput
-              id="workspace-file-search"
-              v-model="query"
-              :placeholder="t('文件路径')"
-              @input="page = 1"
-            />
-            <div class="workspace-file-list" :aria-label="t('文件检查')">
-              <UiButton
-                variant="ghost"
-                v-for="file in visible"
-                :key="file.path"
-                class="workspace-file"
-                :class="{ selected: selected === file.path }"
-                :aria-pressed="selected === file.path"
-                @click="selectFile(file.path)"
-              >
-                <FileText :size="18" aria-hidden="true" />
-                <span class="workspace-file-info">
-                  <strong>{{ file.path }}</strong>
-                  <span class="workspace-file-status" :data-state="file.status">{{
-                    t(labels[file.status])
-                  }}</span>
-                </span>
-              </UiButton>
-              <p v-if="!visible.length" class="workspace-no-match form-note">
-                {{
-                  t(
-                    fileScope === 'pending' && !query && !pendingCount
-                      ? '暂无待处理的文件'
-                      : '没有匹配的文件',
-                  )
-                }}
-              </p>
-            </div>
-            <div v-if="pages > 1" class="workspace-actions">
-              <UiButton variant="secondary" :disabled="page === 1" @click="page--">
-                {{ t('上一页') }}</UiButton
-              ><span>{{ page }} / {{ pages }}</span
-              ><UiButton variant="secondary" :disabled="page === pages" @click="page++">
-                {{ t('下一页') }}
-              </UiButton>
-            </div>
-          </div>
-          <div class="workspace-document">
-            <header class="workspace-document-heading">
-              <div>
-                <h3>{{ current ? fileName(current.path) : t('选择文件') }}</h3>
-                <p v-if="current" class="workspace-document-path">{{ current.path }}</p>
-              </div>
-              <span v-if="current" class="workspace-document-status" :data-state="current.status">{{
-                t(labels[current.status])
-              }}</span>
-            </header>
-            <div v-if="current" class="workspace-document-toolbar">
-              <div class="workspace-versions" :aria-label="t('选择文件')">
-                <UiButton
-                  variant="ghost"
-                  type="button"
-                  :class="{ selected: viewMode === 'working' }"
-                  :aria-pressed="viewMode === 'working'"
-                  @click="viewMode = 'working'"
-                >
-                  {{ t('磁盘上的新版本') }}</UiButton
-                ><UiButton
-                  variant="ghost"
-                  type="button"
-                  :class="{ selected: viewMode === 'diff' }"
-                  :aria-pressed="viewMode === 'diff'"
-                  @click="viewMode = 'diff'"
-                >
-                  {{ t('差异对比')
-                  }}<span v-if="diff.hasChanges" class="workspace-diff-counts"
-                    ><span v-if="diff.added" class="diff-add-count">+{{ diff.added }}</span
-                    ><span v-if="diff.removed" class="diff-remove-count"
-                      >-{{ diff.removed }}</span
-                    ></span
-                  ></UiButton
-                ><UiButton
-                  variant="ghost"
-                  type="button"
-                  :class="{ selected: viewMode === 'accepted' }"
-                  :aria-pressed="viewMode === 'accepted'"
-                  @click="viewMode = 'accepted'"
-                >
-                  {{ t('当前学习用的版本') }}</UiButton
-                >
-              </div>
-              <div class="workspace-actions">
-                <UiButton
-                  variant="primary"
-                  v-if="canAccept"
-                  :disabled="locked"
-                  @click="
-                    run(() =>
-                      current?.path.startsWith('sources/')
-                        ? prepareSourceFile()
-                        : prepare('accept'),
-                    )
-                  "
-                >
-                  <Check :size="18" />{{ t('接受修改') }}
-                </UiButton>
-                <UiButton
-                  variant="danger"
-                  v-if="canRemove"
-                  :disabled="locked"
-                  @click="run(() => prepare('remove'))"
-                >
-                  {{ t('移除这条笔记') }}
-                </UiButton>
-              </div>
-            </div>
-            <div v-if="current" class="workspace-document-body">
-              <p v-if="current?.reason" class="workspace-reason" role="status">
-                {{ reasonText(current.reason) }}
-              </p>
-              <p
-                v-else-if="current?.status === 'unregistered'"
-                class="workspace-reason"
-                role="status"
-              >
-                {{ t('文件里缺少 Repeaty 标记，无法与原卡片对应。接受后会为它分配新标记。') }}
-              </p>
-              <p
-                v-if="current?.identity?.kind === 'source' && current.status !== 'unchanged'"
-                class="form-note"
-              >
-                {{ t('接受新版本后，已有摘录继续引用原版。阅读安排保持不变。') }}
-              </p>
-              <div
-                v-if="viewMode === 'diff'"
-                class="workspace-diff"
-                tabindex="0"
-                :aria-label="t('差异对比')"
-              >
-                <p v-if="!diff.hasChanges" class="workspace-diff-empty">
-                  {{ t('暂无内容差异。') }}
-                </p>
-                <div v-else class="workspace-diff-lines">
-                  <div
-                    v-for="(line, index) in diff.lines"
-                    :key="index"
-                    class="workspace-diff-line"
-                    :class="`is-${line.kind}`"
-                  >
-                    <span class="workspace-diff-num" aria-hidden="true">{{
-                      line.oldLine ?? ''
-                    }}</span>
-                    <span class="workspace-diff-num" aria-hidden="true">{{
-                      line.newLine ?? ''
-                    }}</span>
-                    <span class="workspace-diff-sign" aria-hidden="true">{{
-                      line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '
-                    }}</span>
-                    <span class="workspace-diff-text">{{ line.text }}</span>
-                  </div>
-                </div>
-              </div>
-              <pre
-                v-else
-                class="workspace-raw"
-                tabindex="0"
-                :aria-label="t(viewMode === 'accepted' ? '当前学习用的版本' : '磁盘上的新版本')"
-                >{{ raw }}</pre>
-            </div>
-            <div v-else class="workspace-empty">
-              <FileText :size="28" aria-hidden="true" />
-              <p>{{ t('选择左侧文件，对比磁盘上的新版本与当前学习用的版本。') }}</p>
-            </div>
-          </div>
-        </div>
-        <div v-else class="workspace-empty" :class="{ 'is-waiting': !scan }">
+
+        <WorkspaceFileInspector
+          v-if="showInspector"
+          :files="files"
+          :visible-entries="visibleEntries"
+          :filtered-count="filteredEntries.length"
+          :pending-count="pendingCount"
+          :file-scope="fileScope"
+          :query="query"
+          :page="page"
+          :pages="pages"
+          :selected="selected"
+          :current="current"
+          :current-display="currentDisplay"
+          :view-mode="viewMode"
+          :raw="raw"
+          :diff="diff"
+          :can-accept="canAccept"
+          :can-remove="canRemove"
+          :locked="locked"
+          :labels="labels"
+          :reason-text="reasonText"
+          :library="workspace.library.value"
+          :get-media="workspace.getMedia"
+          @update:query="query = $event"
+          @update:page="page = $event"
+          @update:view-mode="viewMode = $event"
+          @set-scope="setFileScope"
+          @select-file="selectFile"
+          @accept="
+            run(() =>
+              current?.path.startsWith('sources/') ? prepareSourceFile() : prepare('accept'),
+            )
+          "
+          @remove="run(() => prepare('remove'))"
+        />
+        <div
+          v-else-if="!scan || !files.length"
+          class="workspace-empty"
+          :class="{ 'is-waiting': !scan }"
+        >
           <CheckCircle2 v-if="scan" :size="28" aria-hidden="true" />
           <Clock v-else :size="28" aria-hidden="true" />
           <p>{{ t(scan ? '目录中暂无可检查的文件' : '等待检查') }}</p>
         </div>
       </section>
+
       <UiCollapsible
         v-if="scan?.retiredCount"
         class="workspace-card workspace-retired workspace-management"
-        :default-open="true"
+        :default-open="false"
         :unmount-on-hide="false"
       >
         <template #default="{ open }">
-          <UiButton variant="ghost" class="workspace-management-toggle">
+          <UiButton variant="ghost" type="button" class="workspace-management-toggle">
             <ArchiveRestore :size="20" aria-hidden="true" />
             <span>{{ t('已移除的笔记') }}</span>
             <span class="workspace-count">{{ scan.retiredCount }}</span>
@@ -927,6 +1066,7 @@ onUnmounted(() => {
                 </div>
                 <UiButton
                   variant="secondary"
+                  type="button"
                   :disabled="locked"
                   @click="run(() => prepare('restore', entry.id))"
                 >
@@ -937,6 +1077,7 @@ onUnmounted(() => {
             <div v-if="archived.total > 50" class="workspace-actions">
               <UiButton
                 variant="secondary"
+                type="button"
                 :disabled="locked || archivePage === 1"
                 @click="run(() => loadArchive(archivePage - 1))"
               >
@@ -944,6 +1085,7 @@ onUnmounted(() => {
               ><span>{{ archivePage }} / {{ Math.ceil(archived.total / 50) }}</span
               ><UiButton
                 variant="secondary"
+                type="button"
                 :disabled="locked || archivePage * 50 >= archived.total"
                 @click="run(() => loadArchive(archivePage + 1))"
               >
@@ -953,6 +1095,7 @@ onUnmounted(() => {
           </div>
         </template>
       </UiCollapsible>
+
       <AppModal
         v-if="sourceAction"
         :title="t('接受材料修改')"
@@ -990,10 +1133,16 @@ onUnmounted(() => {
           }}
         </p>
         <div class="workspace-actions workspace-confirm">
-          <UiButton variant="secondary" :disabled="locked" @click="sourceAction = undefined">
+          <UiButton
+            variant="secondary"
+            type="button"
+            :disabled="locked"
+            @click="sourceAction = undefined"
+          >
             {{ t('取消') }}</UiButton
           ><UiButton
             variant="primary"
+            type="button"
             :disabled="locked || !sourceProposal || 'error' in sourceProposal"
             @click="run(confirmSource)"
           >
@@ -1001,6 +1150,7 @@ onUnmounted(() => {
           </UiButton>
         </div>
       </AppModal>
+
       <AppModal
         v-if="action"
         :title="
@@ -1089,10 +1239,16 @@ onUnmounted(() => {
           </p>
         </template>
         <div class="workspace-actions workspace-confirm">
-          <UiButton variant="secondary" :disabled="locked" @click="action = undefined">
+          <UiButton
+            variant="secondary"
+            type="button"
+            :disabled="locked"
+            @click="action = undefined"
+          >
             {{ t('取消') }}</UiButton
           ><UiButton
             :variant="action.mode === 'remove' ? 'danger' : 'primary'"
+            type="button"
             :disabled="locked || (action.mode !== 'remove' && (!proposal || 'error' in proposal))"
             @click="run(confirmAction)"
           >
@@ -1108,28 +1264,10 @@ onUnmounted(() => {
           </UiButton>
         </div>
       </AppModal>
-      <section v-if="status?.recent.length" class="workspace-recent">
-        <h2 class="workspace-recent-heading">
-          <History :size="20" aria-hidden="true" />
-          <span>{{ t('最近打开') }}</span>
-          <span class="workspace-count">{{ status.recent.length }}</span>
-        </h2>
-        <ul class="workspace-recent-list">
-          <li v-for="entry in status.recent" :key="entry.path">
-            <UiButton
-              variant="ghost"
-              class="workspace-recent-entry rounded-none"
-              :disabled="locked"
-              @click="run(() => recentWorkspace(entry.path, entry.id))"
-            >
-              <FolderOpen :size="18" /><span>{{ displayFilesystemPath(entry.path) }}</span>
-            </UiButton>
-          </li>
-        </ul>
-      </section>
     </div>
   </AppPage>
 </template>
+
 <style scoped src="../styles/workspace.css"></style>
 <style scoped>
 .workspace-empty.is-waiting > svg {

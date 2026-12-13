@@ -32,12 +32,7 @@ import {
   type ScheduleSummary,
   type TagDiffEntry,
 } from './conflict-display'
-import type {
-  SyncAction,
-  SyncConflictItem,
-  SyncConflictRecordPreview,
-  SyncUiState,
-} from './ui'
+import type { SyncAction, SyncConflictItem, SyncConflictRecordPreview, SyncUiState } from './ui'
 
 interface Props {
   open: boolean
@@ -180,13 +175,15 @@ const activeGroupPreview = computed<{
   const hasDeleteEdit = group.items.some((item) => isDeleteEditConflict(item))
   const hasTextConflict = group.items.some((item) => isTextFieldConflict(item))
   const compareSides = Boolean(
-    local &&
-      remote &&
-      (hasTextConflict ||
-        JSON.stringify(local) !== JSON.stringify(remote)),
+    local && remote && (hasTextConflict || JSON.stringify(local) !== JSON.stringify(remote)),
   )
   // Avoid redundant top preview when every item in the group is already a delete-edit whole-record preview.
-  if (hasDeleteEdit && group.items.every((item) => isDeleteEditConflict(item) && (item.localPreview || item.remotePreview))) {
+  if (
+    hasDeleteEdit &&
+    group.items.every(
+      (item) => isDeleteEditConflict(item) && (item.localPreview || item.remotePreview),
+    )
+  ) {
     return null
   }
   const kind = (shared ?? local ?? remote)!.kind
@@ -618,7 +615,11 @@ async function applyUpdates() {
             </template>
             <template #content>
               <div
-                v-if="activeGroupPreview.compareSides && activeGroupPreview.local && activeGroupPreview.remote"
+                v-if="
+                  activeGroupPreview.compareSides &&
+                  activeGroupPreview.local &&
+                  activeGroupPreview.remote
+                "
                 class="sync-preview-compare"
               >
                 <div class="sync-preview-compare-col">
@@ -823,7 +824,11 @@ async function applyUpdates() {
                         <dt class="sync-record-label">{{ row.label }}</dt>
                         <dd class="sync-record-val">
                           <div v-if="row.markdown" class="sync-conflict-markdown">
-                            <CardContent :text="row.value" format="markdown" :get-media="getMedia" />
+                            <CardContent
+                              :text="row.value"
+                              format="markdown"
+                              :get-media="getMedia"
+                            />
                           </div>
                           <template v-else>{{ row.value }}</template>
                         </dd>

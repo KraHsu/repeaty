@@ -750,20 +750,27 @@ export function createSyncController(
       const cardObj =
         override !== undefined
           ? asRecordObject(override)
-          : (lookup(store, recordId) ?? lookup('cards', recordId) ?? lookup('retired:cards', recordId))
+          : (lookup(store, recordId) ??
+            lookup('cards', recordId) ??
+            lookup('retired:cards', recordId))
       const noteId = typeof cardObj?.noteId === 'string' ? cardObj.noteId : ''
-      const noteObj = noteId ? (lookup('notes', noteId) ?? lookup('retired:notes', noteId)) : undefined
+      const noteObj = noteId
+        ? (lookup('notes', noteId) ?? lookup('retired:notes', noteId))
+        : undefined
       return toNotePreview(noteObj, 'card', cardObj)
     }
     if (store === 'notes' || store === 'retired:notes') {
       const noteObj =
         override !== undefined
           ? asRecordObject(override)
-          : (lookup(store, recordId) ?? lookup('notes', recordId) ?? lookup('retired:notes', recordId))
+          : (lookup(store, recordId) ??
+            lookup('notes', recordId) ??
+            lookup('retired:notes', recordId))
       return toNotePreview(noteObj, 'note')
     }
     if (store === 'sources') {
-      const sourceObj = override !== undefined ? asRecordObject(override) : lookup('sources', recordId)
+      const sourceObj =
+        override !== undefined ? asRecordObject(override) : lookup('sources', recordId)
       if (!sourceObj) return undefined
       const title = typeof sourceObj.title === 'string' ? sourceObj.title : ''
       const content = typeof sourceObj.content === 'string' ? sourceObj.content : ''
@@ -797,12 +804,17 @@ export function createSyncController(
     if (isWholeRecord) {
       localOverride = localValue
       remoteOverride = remoteValue
-    } else if (entry.store === 'notes' || entry.store === 'retired:notes' || entry.store === 'sources') {
+    } else if (
+      entry.store === 'notes' ||
+      entry.store === 'retired:notes' ||
+      entry.store === 'sources'
+    ) {
       const localBase = asRecordObject(
         localSnap ? syncRow(localSnap, entry.store, entry.recordId)?.value : undefined,
       )
       const remoteBase =
-        asRecordObject(causeAfter) ?? asRecordObject(syncRow(proposedSnap, entry.store, entry.recordId)?.value)
+        asRecordObject(causeAfter) ??
+        asRecordObject(syncRow(proposedSnap, entry.store, entry.recordId)?.value)
       if (localBase) localOverride = { ...localBase, [entry.path]: localValue }
       if (remoteBase) remoteOverride = { ...remoteBase, [entry.path]: remoteValue }
     }

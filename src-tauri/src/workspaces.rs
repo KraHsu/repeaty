@@ -307,3 +307,16 @@ pub async fn workspace_write(
     main_window(&window)?;
     run(&state, move |s| s.write(&token, request)).await
 }
+#[tauri::command]
+pub async fn workspace_open_folder(
+    window: tauri::WebviewWindow,
+    state: State<'_, Workspaces>,
+    token: String,
+) -> Result<(), String> {
+    main_window(&window)?;
+    let path = run(&state, move |s| s.active_path(&token)).await?;
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(&path))
+        .await
+        .map_err(|_| "storage-error".to_owned())?
+        .map_err(|_| "storage-error".to_owned())
+}

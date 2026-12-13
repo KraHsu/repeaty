@@ -26,6 +26,7 @@ async function mount(
     focusPendingToken?: number
     extraUnchanged?: boolean
     activeWorkspace?: boolean
+    unchangedOnly?: boolean
   } = {},
 ) {
   setLocale('zh-CN')
@@ -112,8 +113,12 @@ async function mount(
                   : []),
                 {
                   path: 'notes/card.md',
-                  hash: 'b'.repeat(64),
-                  raw: changed === 'managed' ? raw.replace('Question', '外部编辑') : changed,
+                  hash: options.unchangedOnly ? 'a'.repeat(64) : 'b'.repeat(64),
+                  raw: options.unchangedOnly
+                    ? raw
+                    : changed === 'managed'
+                      ? raw.replace('Question', '外部编辑')
+                      : changed,
                 },
               ],
               attention: [],
@@ -167,9 +172,18 @@ async function mount(
   app.mount(host)
   dispose = () => app.unmount()
   if (isActive) {
-    await vi.waitFor(() =>
-      expect(host.querySelector('.workspace-raw, .workspace-diff')).not.toBeNull(),
-    )
+    if (options.unchangedOnly) {
+      await vi.waitFor(() => expect(host.querySelector('.workspace-stats')).not.toBeNull())
+      await vi.waitFor(() =>
+        expect(host.querySelector('.workspace-manager')?.getAttribute('aria-busy')).toBe('false'),
+      )
+    } else {
+      await vi.waitFor(() =>
+        expect(
+          host.querySelector('.workspace-rendered-preview, .workspace-raw, .workspace-diff'),
+        ).not.toBeNull(),
+      )
+    }
   } else {
     await vi.waitFor(() => expect(host.querySelector('.workspace-welcome')).not.toBeNull())
   }
@@ -252,6 +266,8 @@ it('disposes startup before a late status response can launch a scan', async () 
 
 it('restores the archived type while a different note is selected in the inspector', async () => {
   const { host } = await mount('managed', true)
+  host.querySelector<HTMLButtonElement>('.workspace-management-toggle')?.click()
+  await nextTick()
   const restore = [...host.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === '恢复笔记',
   )!
@@ -306,7 +322,7 @@ it('switches to pending scope and diff view when focusPendingToken increments af
     focusPendingToken: 0,
     extraUnchanged: true,
   })
-  expect(host.querySelector('.workspace-raw')).not.toBeNull()
+  expect(host.querySelector('.workspace-rendered-preview')).not.toBeNull()
   expect(host.querySelector('.workspace-document-path')?.textContent).toBe('notes/a-unchanged.md')
 
   focusPendingToken.value = 1
@@ -390,4 +406,31 @@ it('replaces workspace.json with plain language and uses neutral icon when waiti
     retired: [],
     retiredCount: 0,
   })
+})
+
+it('stays calm with stats and collapsed file list when zero pending changes exist, and reveals readable titles & rendered preview on demand', async () => {
+  const { host } = await mount('managed', false, { unchangedOnly: true })
+  expect(host.querySelector('h1')?.textContent).toBe('学习库')
+  expect(host.querySelector('.workspace-stats')?.textContent).toContain('卡组')
+  expect(host.querySelector('.workspace-stats')?.textContent).toContain('卡片')
+  expect(host.querySelector('.workspace-inspector')).toBeNull()
+
+  const openFolderBtn = [...host.querySelectorAll('button')].find((btn) =>
+    btn.textContent?.includes('在文件管理器中打开'),
+  )!
+  expect(openFolderBtn).toBeDefined()
+  openFolderBtn.click()
+  await vi.waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith('workspace_open_folder', { token: active.token }),
+  )
+
+  const browseBtn = [...host.querySelectorAll('button')].find((btn) =>
+    btn.textContent?.includes('浏览全部文件 (1)'),
+  )!
+  expect(browseBtn).toBeDefined()
+  browseBtn.click()
+  await vi.waitFor(() => expect(host.querySelector('.workspace-inspector')).not.toBeNull())
+  expect(host.querySelector('.workspace-file-title')?.textContent).toContain('Question')
+  expect(host.querySelector('.workspace-rendered-preview')?.textContent).toContain('Question')
+  expect(host.querySelector('.workspace-rendered-preview')?.textContent).toContain('Answer')
 })

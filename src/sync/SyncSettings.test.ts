@@ -1048,9 +1048,9 @@ describe('SyncConflictReview (record-grouped, editable, safe rendering, structur
     expect(dialog.querySelector('.sync-card-preview .katex')).not.toBeNull()
 
     // Switch to text conflict record and toggle between diff and rendered Markdown preview
-    const noteNav = Array.from(dialog.querySelectorAll<HTMLButtonElement>('.sync-conflict-nav-item')).find(
-      (btn) => btn.textContent?.includes('重点概念'),
-    )!
+    const noteNav = Array.from(
+      dialog.querySelectorAll<HTMLButtonElement>('.sync-conflict-nav-item'),
+    ).find((btn) => btn.textContent?.includes('重点概念'))!
     noteNav.click()
     await flush()
 

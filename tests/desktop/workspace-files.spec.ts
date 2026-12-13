@@ -107,6 +107,7 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
   await remove.getByRole('button', { name: '确认移除', exact: true }).click()
   await expect(remove).toHaveCount(0)
   expect((await storedLibrary(page)).notes).toHaveLength(0)
+  await page.locator('.workspace-retired .workspace-management-toggle').click()
   await expect(page.locator('.workspace-retired')).toContainText('恢复笔记')
   // Undo must recreate the original path, including its comments and line endings.
   await page
@@ -251,6 +252,7 @@ test('removed-note search stays paginated when the last page is restored', async
   await page.reload()
   await files(page)
   const archive = page.locator('.workspace-retired')
+  await archive.locator('.workspace-management-toggle').click()
   await archive.getByLabel('查找已移除的笔记').fill('Paging note ')
   await archive.getByRole('button', { name: '查找', exact: true }).click()
   await expect(archive).toContainText('共 55 条')
