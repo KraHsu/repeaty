@@ -12,7 +12,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io,
     path::{Component, Path, PathBuf},
     sync::Arc,
@@ -63,6 +63,11 @@ pub struct Save {
     #[serde(default)]
     pub asset_observations: Vec<working_media::Observation>,
 }
+enum RecoverOutcome {
+    Done,
+    Conflict,
+    KeepPending,
+}
 struct Lock(File);
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -86,12 +91,14 @@ fn io_error(error: io::Error) -> Error {
     match error.kind() {
         io::ErrorKind::NotFound => fail("workspace-missing"),
         io::ErrorKind::PermissionDenied => fail("permission-denied"),
+        io::ErrorKind::StorageFull => Error::disk_full(),
+        _ if cfg!(windows) && matches!(error.raw_os_error(), Some(39 | 112)) => Error::disk_full(),
         _ => fail("storage-error"),
     }
 }
 fn plain(path: &Path, directory: bool) -> Result<()> {
     let meta = fs::symlink_metadata(path).map_err(io_error)?;
-    if meta.file_type().is_symlink()
+    if files::is_reparse_or_symlink(&meta)
         || (directory && !meta.is_dir())
         || (!directory && !meta.is_file())
     {
@@ -119,16 +126,21 @@ impl Library {
         // Publish the marker only after the database has been initialized.
         let root = fs::canonicalize(root)?;
         let anchor = Arc::new(Dir::open_ambient_dir(&root, cap_std::ambient_authority())?);
-        let db = Database::open(
+        let db = Database::open_with_dirs(
             &root.join(".repeaty/state.sqlite3"),
             Arc::new(anchor.open_dir(".repeaty/media")?),
+            root.join(".repeaty/media"),
+            root.join(".repeaty/staging"),
         )?;
         Self::schema(&db, &marker.id)?;
         drop(db);
-        let staged = root.join(".repeaty/staging/marker");
-        files::write_new(&staged, &serde_json::to_vec_pretty(&marker)?)?;
-        atomic::publish_new(&staged, &root.join("workspace.json"))?;
-        files::sync_directory(&root)?;
+        files::write_atomic_new(
+            &root.join(".repeaty/staging"),
+            &root.join("workspace.json"),
+            "marker",
+            &serde_json::to_vec_pretty(&marker)?,
+            None,
+        )?;
         Self::open(&root)
     }
     fn schema(db: &Database, id: &str) -> Result<()> {
@@ -175,17 +187,13 @@ impl Library {
             plain(&root.join(path), true)?;
         }
         let lock_path = root.join(".repeaty/workspace.lock");
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-        }
-        if lock_path.exists() {
-            let _ = files::regular_file(&lock_path)?;
-        }
-        let lock = options.open(&lock_path).map_err(io_error)?;
+        let lock = files::open_lock_file(&lock_path).map_err(|error| {
+            if files::is_unsafe_open_error(&error) {
+                fail("unsafe-file")
+            } else {
+                io_error(error)
+            }
+        })?;
         lock.try_lock()
             .map_err(|_| fail("workspace-already-open"))?;
         let lock = Lock(lock);
@@ -210,9 +218,13 @@ impl Library {
         drop(check);
         let anchor = Arc::new(Dir::open_ambient_dir(&root, cap_std::ambient_authority())?);
         let identity = same_file::Handle::from_file(anchor.try_clone()?.into_std_file())?;
-        let db = Database::open(&db_path, Arc::new(anchor.open_dir(".repeaty/media")?))?;
-        crate::sync::schema(&db.connection)?;
-        let members = [
+        let db = Database::open_with_dirs(
+            &db_path,
+            Arc::new(anchor.open_dir(".repeaty/media")?),
+            root.join(".repeaty/media"),
+            root.join(".repeaty/staging"),
+        )?;
+        let mut members = [
             ".repeaty",
             ".repeaty/state.sqlite3",
             "workspace.json",
@@ -232,6 +244,10 @@ impl Library {
             ))
         })
         .collect::<Result<Vec<_>>>()?;
+        members.push((
+            ".repeaty/workspace.lock".to_owned(),
+            same_file::Handle::from_file(lock.0.try_clone()?)?,
+        ));
         let mut library = Self {
             root,
             anchor,
@@ -302,33 +318,22 @@ impl Library {
     }
     pub(crate) fn read_working(&self, path: &str) -> Result<Option<Vec<u8>>> {
         self.target(path)?;
-        let mut options = cap_std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        #[cfg(windows)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.custom_flags(0x00200000);
-        }
-        match self.anchor.open_with(path, &options) {
-            Ok(file) => Ok(Some(files::read_stable_file(
-                file.into_std(),
-                files::MAX_TEXT_BYTES,
-            )?)),
+        match files::open_cap_regular(&self.anchor, path) {
+            Ok(file) => match files::read_stable_file(file, files::MAX_TEXT_BYTES) {
+                Ok(bytes) => Ok(Some(bytes)),
+                Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+                    Err(fail("file-too-large"))
+                }
+                Err(error) if files::is_unsafe_open_error(&error) => Err(fail("unsafe-file")),
+                Err(error) => Err(io_error(error)),
+            },
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) if files::is_unsafe_open_error(&error) => Err(fail("unsafe-file")),
             Err(error) => Err(io_error(error)),
         }
     }
     fn object(&self, hash: &str) -> Result<PathBuf> {
-        if hash.len() != 64
-            || !hash
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-        {
+        if !files::is_sha256_hex(hash) {
             return Err(Error::invalid());
         }
         Ok(self.root.join(".repeaty/objects").join(hash))
@@ -339,12 +344,29 @@ impl Library {
         }
         let hash = files::digest(raw.as_bytes());
         let path = self.object(&hash)?;
-        if path.exists() {
-            if files::read_stable(&path)? != raw.as_bytes() {
-                return Err(fail("corrupt-content-object"));
+        match files::read_stable(&path) {
+            Ok(existing) => {
+                if existing != raw.as_bytes() {
+                    return Err(fail("corrupt-content-object"));
+                }
             }
-        } else {
-            files::write_new(&path, raw.as_bytes())?;
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                files::write_atomic_new(
+                    &self.root.join(".repeaty/staging"),
+                    &path,
+                    "object",
+                    raw.as_bytes(),
+                    Some(files::MAX_TEXT_BYTES),
+                )
+                .map_err(|error| {
+                    if error.kind() == io::ErrorKind::InvalidData {
+                        fail("corrupt-content-object")
+                    } else {
+                        error.into()
+                    }
+                })?;
+            }
+            Err(error) => return Err(error.into()),
         }
         Ok(hash)
     }
@@ -409,30 +431,57 @@ impl Library {
         out: &mut Vec<Value>,
         bytes: &mut usize,
     ) -> Result<()> {
-        if depth > 12 || out.len() > 4096 {
+        if depth > 12 || out.len() >= 4096 {
             return Err(fail("workspace-limit"));
         }
-        for entry in self.anchor.read_dir(path)? {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
+        let dir = match files::open_cap_dir_path(&self.anchor, path) {
+            Ok(dir) => dir,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if files::is_unsafe_open_error(&error) => return Err(fail("unsafe-file")),
+            Err(error) => return Err(io_error(error)),
+        };
+        let entries = match dir.entries() {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(io_error(error)),
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(io_error(error)),
+            };
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| fail("invalid-utf8"))?;
             if name.starts_with('.') {
                 continue;
             }
-            let path = format!("{path}/{name}");
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                plain(&self.root.join(&path), true)?;
-                self.walk(&path, depth + 1, out, bytes)?;
-            } else if kind.is_file() && path.ends_with(".md") {
-                let raw = self.read_working(&path)?.ok_or_else(Error::missing)?;
+            let child_path = format!("{path}/{name}");
+            let meta = match dir.symlink_metadata(&name) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(io_error(error)),
+            };
+            if files::is_cap_reparse_or_symlink(&meta) {
+                return Err(fail("unsafe-file"));
+            }
+            if meta.is_dir() {
+                self.walk(&child_path, depth + 1, out, bytes)?;
+            } else if meta.is_file() && child_path.ends_with(".md") {
+                if out.len() >= 4096 {
+                    return Err(fail("workspace-limit"));
+                }
+                let Some(raw) = self.read_working(&child_path)? else {
+                    continue;
+                };
                 *bytes += raw.len();
                 if *bytes > 32 * 1024 * 1024 {
                     return Err(fail("workspace-limit"));
                 }
                 let raw = String::from_utf8(raw).map_err(|_| fail("invalid-utf8"))?;
-                out.push(json!({"path":path,"raw":raw,"hash":files::digest(raw.as_bytes())}));
-            } else if kind.is_symlink() {
-                return Err(fail("unsafe-file"));
+                out.push(json!({"path":child_path,"raw":raw,"hash":files::digest(raw.as_bytes())}));
             }
         }
         Ok(())
@@ -637,6 +686,279 @@ impl Library {
         if self.recover().is_err() { /* Pending intents remain durable and retry on open. */ }
         Ok(json!({"revision":revision,"attention":self.attention()?}))
     }
+    fn read_working_io(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        match files::open_cap_regular(&self.anchor, path) {
+            Ok(file) => Ok(Some(files::read_stable_file(file, files::MAX_TEXT_BYTES)?)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn recover_publication(
+        &self,
+        path: &str,
+        hash: Option<&str>,
+        expected: Option<&str>,
+        slot: &str,
+        staging_dir: &Path,
+        candidate: &Path,
+        retained: &Path,
+    ) -> Result<RecoverOutcome> {
+        let target = match self.target(path) {
+            Ok(target) => target,
+            Err(Error("workspace-missing" | "unsafe-file" | "permission-denied")) => {
+                return Ok(RecoverOutcome::Conflict);
+            }
+            Err(error) => return Err(error),
+        };
+        let disk = match self.read_working_io(path) {
+            Ok(Some(data)) => Some(files::digest(&data)),
+            Ok(None) => None,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                return Ok(RecoverOutcome::KeepPending);
+            }
+            Err(error)
+                if error.kind() == io::ErrorKind::FileTooLarge
+                    || error.kind() == io::ErrorKind::PermissionDenied
+                    || files::is_unsafe_open_error(&error) =>
+            {
+                return Ok(RecoverOutcome::Conflict);
+            }
+            Err(error) => return Err(io_error(error)),
+        };
+        let retained_hash = match files::read_stable(retained) {
+            Ok(data) => Some(files::digest(&data)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                return Ok(RecoverOutcome::KeepPending);
+            }
+            Err(error)
+                if error.kind() == io::ErrorKind::FileTooLarge
+                    || files::is_unsafe_open_error(&error) =>
+            {
+                return Ok(RecoverOutcome::Conflict);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let mut candidate_hash = match files::read_stable(candidate) {
+            Ok(data) => Some(files::digest(&data)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                return Ok(RecoverOutcome::KeepPending);
+            }
+            Err(error)
+                if error.kind() == io::ErrorKind::FileTooLarge
+                    || files::is_unsafe_open_error(&error) =>
+            {
+                return Ok(RecoverOutcome::Conflict);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if retained_hash.is_some() {
+            return Ok(
+                if disk.as_deref() == hash && retained_hash.as_deref() == expected {
+                    RecoverOutcome::Done
+                } else {
+                    RecoverOutcome::Conflict
+                },
+            );
+        }
+        if candidate_hash.is_some() && candidate_hash.as_deref() != hash {
+            // Only treat a mismatched candidate as an exchange residue when the
+            // visible target already matches the published hash or the candidate
+            // holds the expected displaced bytes; otherwise it is a corrupt/partial
+            // staging file from an interrupted write and should be recreated cleanly.
+            let is_exchange_residue = disk.as_deref() == hash
+                || (expected.is_some() && candidate_hash.as_deref() == expected);
+            if is_exchange_residue {
+                atomic::publish_new(candidate, retained)?;
+                return Ok(
+                    if disk.as_deref() == hash && candidate_hash.as_deref() == expected {
+                        RecoverOutcome::Done
+                    } else {
+                        RecoverOutcome::Conflict
+                    },
+                );
+            }
+            match fs::remove_file(candidate) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            candidate_hash = None;
+        }
+        if disk.as_deref() == hash {
+            // Publication completed before its SQL acknowledgement.
+            if candidate_hash.is_some() {
+                let _ = fs::remove_file(candidate);
+            }
+            return Ok(RecoverOutcome::Done);
+        }
+        if disk.as_deref() != expected {
+            if candidate_hash.is_some() {
+                let _ = fs::remove_file(candidate);
+            }
+            return Ok(RecoverOutcome::Conflict);
+        }
+        if let Some(target_hash) = hash {
+            if candidate_hash.is_none() {
+                let raw = files::read_stable(&self.object(target_hash)?)?;
+                if files::digest(&raw) != target_hash {
+                    return Err(fail("corrupt-content-object"));
+                }
+                files::write_atomic_new(
+                    staging_dir,
+                    candidate,
+                    slot,
+                    &raw,
+                    Some(files::MAX_TEXT_BYTES),
+                )?;
+            }
+            if disk.is_some() {
+                if let Err(error) = atomic::replace_preserving(&target, candidate, retained) {
+                    if error.kind() == io::ErrorKind::WouldBlock {
+                        return Ok(RecoverOutcome::KeepPending);
+                    }
+                    if error.kind() == io::ErrorKind::NotFound
+                        || error.kind() == io::ErrorKind::PermissionDenied
+                        || files::is_unsafe_open_error(&error)
+                    {
+                        let _ = fs::remove_file(candidate);
+                        return Ok(RecoverOutcome::Conflict);
+                    }
+                    return Err(error.into());
+                }
+                if candidate.exists() {
+                    atomic::publish_new(candidate, retained)?;
+                }
+            } else if let Err(error) = atomic::publish_new(candidate, &target) {
+                if error.kind() == io::ErrorKind::WouldBlock {
+                    return Ok(RecoverOutcome::KeepPending);
+                }
+                let already_exists = error.kind() == io::ErrorKind::AlreadyExists
+                    || (cfg!(windows) && matches!(error.raw_os_error(), Some(80 | 183)));
+                if already_exists
+                    || error.kind() == io::ErrorKind::NotFound
+                    || error.kind() == io::ErrorKind::PermissionDenied
+                    || files::is_unsafe_open_error(&error)
+                {
+                    let _ = fs::remove_file(candidate);
+                    return Ok(RecoverOutcome::Conflict);
+                }
+                return Err(error.into());
+            }
+        } else if disk.is_some()
+            && let Err(error) = atomic::publish_new(&target, retained)
+        {
+            if error.kind() == io::ErrorKind::WouldBlock {
+                return Ok(RecoverOutcome::KeepPending);
+            }
+            if error.kind() == io::ErrorKind::NotFound
+                || error.kind() == io::ErrorKind::PermissionDenied
+                || files::is_unsafe_open_error(&error)
+            {
+                return Ok(RecoverOutcome::Conflict);
+            }
+            return Err(error.into());
+        }
+        // A writer racing the last hash check is retained in full. Never
+        // exchange back: another edit may already exist at the target.
+        let displaced = match files::read_stable(retained) {
+            Ok(data) => Some(files::digest(&data)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock
+                    || error.kind() == io::ErrorKind::FileTooLarge
+                    || files::is_unsafe_open_error(&error) =>
+            {
+                return Ok(RecoverOutcome::Conflict);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if displaced.as_deref() != expected {
+            Ok(RecoverOutcome::Conflict)
+        } else {
+            Ok(RecoverOutcome::Done)
+        }
+    }
+    fn prune_done_retained(&self) {
+        let Ok(retained_dir) = files::open_cap_dir_path(&self.anchor, ".repeaty/retained") else {
+            return;
+        };
+        let Ok(entries) = retained_dir.entries() else {
+            return;
+        };
+        let mut pruned_retained = false;
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Some(stem) = name.strip_suffix(".md") else {
+                continue;
+            };
+            if stem.len() != 101 || stem.as_bytes()[36] != b'-' {
+                continue;
+            }
+            let op = &stem[..36];
+            let path_hash = &stem[37..];
+            if Uuid::parse_str(op).is_err() || !files::is_sha256_hex(path_hash) {
+                continue;
+            }
+            let Ok(mut stmt) = self
+                .db
+                .connection
+                .prepare("SELECT path,expected,status FROM publications WHERE operation=?1")
+            else {
+                continue;
+            };
+            let Ok(rows) = stmt.query_map([op], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            }) else {
+                continue;
+            };
+            let matched = rows
+                .flatten()
+                .find(|(p, _, _)| files::digest(p.as_bytes()) == path_hash);
+            if let Some((_, Some(expected), status)) = matched
+                && status == "done"
+                && let Ok(file) = files::open_cap_file(&retained_dir, Path::new(&name))
+                && let Ok((disk_hash, _)) = files::hash_stable_file(file, files::MAX_TEXT_BYTES)
+                && disk_hash == expected
+                && retained_dir.remove_file(&name).is_ok()
+            {
+                pruned_retained = true;
+            }
+        }
+        if pruned_retained {
+            let _ = files::sync_directory(&self.root.join(".repeaty/retained"));
+        }
+        if let Ok(staging_dir) = files::open_cap_dir_path(&self.anchor, ".repeaty/staging")
+            && let Ok(entries) = staging_dir.entries()
+        {
+            let mut pruned_staging = false;
+            for entry in entries.flatten() {
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if name.starts_with('.')
+                    && name.ends_with(".tmp")
+                    && let Ok(meta) = staging_dir.symlink_metadata(&name)
+                    && meta.is_file()
+                    && !files::is_cap_reparse_or_symlink(&meta)
+                    && staging_dir.remove_file(&name).is_ok()
+                {
+                    pruned_staging = true;
+                }
+            }
+            if pruned_staging {
+                let _ = files::sync_directory(&self.root.join(".repeaty/staging"));
+            }
+        }
+    }
     pub fn recover(&mut self) -> Result<()> {
         let rows = {
             let mut stmt = self.db.connection.prepare(
@@ -652,92 +974,64 @@ impl Library {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?
         };
+        let staging_dir = self.root.join(".repeaty/staging");
+        let retained_dir = self.root.join(".repeaty/retained");
         for (operation, path, hash, expected) in rows {
             if Uuid::parse_str(&operation).is_err() {
                 return Err(Error::invalid());
             }
-            let target = self.target(&path)?;
             // Stable intent-derived slots let recovery distinguish an unused candidate
             // from the actual displaced inode, even after a crash inside exchange.
             let slot = format!("{operation}-{}", files::digest(path.as_bytes()));
-            let retained = self
-                .root
-                .join(".repeaty/retained")
-                .join(format!("{slot}.md"));
-            let candidate = self.root.join(".repeaty/staging").join(&slot);
-            let disk = self.read_working(&path)?.map(|data| files::digest(&data));
-            let retained_hash = if retained.exists() {
-                Some(files::digest(&files::read_stable(&retained)?))
-            } else {
-                None
+            let retained = retained_dir.join(format!("{slot}.md"));
+            let candidate = staging_dir.join(&slot);
+            let outcome = self.recover_publication(
+                &path,
+                hash.as_deref(),
+                expected.as_deref(),
+                &slot,
+                &staging_dir,
+                &candidate,
+                &retained,
+            )?;
+            let status = match outcome {
+                RecoverOutcome::Done => "done",
+                RecoverOutcome::Conflict => "conflict",
+                RecoverOutcome::KeepPending => continue,
             };
-            let candidate_hash = if candidate.exists() {
-                Some(files::digest(&files::read_stable(&candidate)?))
-            } else {
-                None
-            };
-            let status = if retained_hash.is_some() {
-                if disk == hash && retained_hash == expected {
-                    "done"
+            if let Ok(target) = self.target(&path)
+                && let Some(parent) = target.parent()
+            {
+                if status == "done" {
+                    files::sync_directory(parent)?;
                 } else {
-                    "conflict"
+                    let _ = files::sync_directory(parent);
                 }
-            } else if candidate_hash.is_some() && candidate_hash != hash {
-                atomic::publish_new(&candidate, &retained)?;
-                if disk == hash && candidate_hash == expected {
-                    "done"
-                } else {
-                    "conflict"
-                }
-            } else if disk == hash {
-                // Publication completed before its SQL acknowledgement.
-                if candidate.exists() {
-                    atomic::publish_new(&candidate, &retained)?;
-                }
-                "done"
-            } else if disk != expected {
-                "conflict"
-            } else {
-                if let Some(hash) = &hash {
-                    if !candidate.exists() {
-                        let raw = files::read_stable(&self.object(hash)?)?;
-                        if files::digest(&raw) != *hash {
-                            return Err(fail("corrupt-content-object"));
-                        }
-                        files::write_new(&candidate, &raw)?;
-                    }
-                    if disk.is_some() {
-                        atomic::replace_preserving(&target, &candidate, &retained)?;
-                        if candidate.exists() {
-                            atomic::publish_new(&candidate, &retained)?;
-                        }
-                    } else {
-                        atomic::publish_new(&candidate, &target)?;
-                    }
-                } else if disk.is_some() {
-                    atomic::publish_new(&target, &retained)?;
-                }
-                // A writer racing the last hash check is retained in full. Never
-                // exchange back: another edit may already exist at the target.
-                let displaced = if retained.exists() {
-                    Some(files::digest(&files::read_stable(&retained)?))
-                } else {
-                    None
-                };
-                if displaced != expected {
-                    "conflict"
-                } else {
-                    "done"
-                }
-            };
-            files::sync_directory(target.parent().ok_or_else(Error::invalid)?)?;
-            files::sync_directory(&self.root.join(".repeaty/staging"))?;
-            files::sync_directory(&self.root.join(".repeaty/retained"))?;
+            }
+            files::sync_directory(&staging_dir)?;
+            files::sync_directory(&retained_dir)?;
             self.db.connection.execute(
                 "UPDATE publications SET status=?1 WHERE operation=?2 AND path=?3",
                 params![status, operation, path],
             )?;
+            if status == "done" && retained.exists() {
+                match files::read_stable(&retained) {
+                    Ok(data) if Some(files::digest(&data)) == expected => {
+                        let _ = fs::remove_file(&retained);
+                        let _ = files::sync_directory(&retained_dir);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    _ => {
+                        // A racing old editor handle wrote to the displaced inode; keep retained.
+                        self.db.connection.execute(
+                            "UPDATE publications SET status='conflict' WHERE operation=?1 AND path=?2",
+                            params![operation, path],
+                        )?;
+                    }
+                }
+            }
         }
+        self.prune_done_retained();
         Ok(())
     }
     pub fn attention(&self) -> Result<Value> {
@@ -1040,12 +1334,20 @@ impl Library {
                             return Err(Error("working-file-changed"));
                         }
                     } else {
-                        let mut options = cap_std::fs::OpenOptions::new();
-                        options.write(true).create_new(true);
-                        let mut file = self.anchor.open_with(&path, &options)?;
-                        use std::io::Write;
-                        file.write_all(&bytes)?;
-                        file.sync_all()?;
+                        files::write_atomic_new(
+                            &self.root.join(".repeaty/staging"),
+                            &self.root.join(&path),
+                            "asset",
+                            &bytes,
+                            Some(files::media_size_limit_for_path(&path)),
+                        )
+                        .map_err(|error| {
+                            if error.kind() == io::ErrorKind::InvalidData {
+                                Error("working-file-changed")
+                            } else {
+                                error.into()
+                            }
+                        })?;
                     }
                 }
                 Ok(Value::Null)
@@ -1280,7 +1582,8 @@ mod tests {
         (root, library, target, candidate, retained)
     }
     #[test]
-    fn restart_after_exchange_retains_the_displaced_inode() {
+    fn restart_after_exchange_prunes_non_conflict_and_retains_conflict_displaced_inode() {
+        // Non-conflict exchange completes cleanly and prunes done retained residue.
         let (root, library, target, candidate, retained) =
             fixture("editor original", Some("accepted next"));
         files::write_new(&candidate, b"accepted next").unwrap();
@@ -1289,8 +1592,21 @@ mod tests {
         let mut reopened = Library::open(root.path()).unwrap();
         reopened.recover().unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"accepted next");
-        assert_eq!(fs::read(&retained).unwrap(), b"editor original");
+        assert!(!candidate.exists());
+        assert!(!retained.exists());
         assert_eq!(reopened.attention().unwrap(), json!([]));
+
+        // Conflict exchange (editor edited target just before exchange) preserves displaced inode.
+        let (root, library, target, candidate, retained) =
+            fixture("editor original", Some("accepted next"));
+        fs::write(&target, b"last moment editor edit").unwrap();
+        files::write_new(&candidate, b"accepted next").unwrap();
+        atomic::replace_preserving(&target, &candidate, &retained).unwrap();
+        drop(library);
+        let reopened = Library::open(root.path()).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"accepted next");
+        assert_eq!(fs::read(&retained).unwrap(), b"last moment editor edit");
+        assert_eq!(reopened.attention().unwrap()[0]["status"], "conflict");
     }
     #[test]
     fn recovery_does_not_replace_a_later_external_edit() {
@@ -1312,14 +1628,127 @@ mod tests {
         let mut reopened = Library::open(root.path()).unwrap();
         reopened.recover().unwrap();
         assert_eq!(fs::read(target).unwrap(), b"next");
-        assert_eq!(fs::read(retained).unwrap(), b"original");
+        assert!(!retained.exists());
+        assert!(!candidate.exists());
         let (root, library, target, _, retained) = fixture("delete original", None);
         atomic::publish_new(&target, &retained).unwrap();
         drop(library);
         let reopened = Library::open(root.path()).unwrap();
         assert!(!target.exists());
-        assert_eq!(fs::read(retained).unwrap(), b"delete original");
+        assert!(!retained.exists());
         assert_eq!(reopened.attention().unwrap(), json!([]));
+    }
+    #[test]
+    fn corrupt_partial_staging_candidate_is_recreated_and_published() {
+        let (root, library, target, candidate, retained) = fixture("original", Some("next"));
+        // Simulate a partial/corrupt staging file from a crash before atomic staging.
+        files::write_new(&candidate, b"trunc").unwrap();
+        drop(library);
+        let reopened = Library::open(root.path()).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"next");
+        assert!(!candidate.exists());
+        assert!(!retained.exists());
+        assert_eq!(reopened.attention().unwrap(), json!([]));
+    }
+    #[test]
+    fn open_recovery_isolates_per_row_fs_errors_instead_of_bricking_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::create(root.path()).unwrap();
+        let ok_hash = library.store_object("healthy body").unwrap();
+        let bad_hash = library.store_object("bad body").unwrap();
+        // Row 1: missing nested parent directory.
+        library
+            .db
+            .connection
+            .execute(
+                "INSERT INTO publications(operation,path,hash,expected) VALUES(?1,?2,?3,?4)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    "notes/missing-dir/doc.md",
+                    bad_hash,
+                    Option::<String>::None
+                ],
+            )
+            .unwrap();
+        // Row 2: oversized working file (> MAX_TEXT_BYTES).
+        let huge_path = root.path().join("notes/huge.md");
+        let huge = fs::File::create(&huge_path).unwrap();
+        huge.set_len(files::MAX_TEXT_BYTES + 10).unwrap();
+        library
+            .db
+            .connection
+            .execute(
+                "INSERT INTO publications(operation,path,hash,expected) VALUES(?1,?2,?3,?4)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    "notes/huge.md",
+                    bad_hash,
+                    Option::<String>::None
+                ],
+            )
+            .unwrap();
+        // Row 3: symlink target (Unix).
+        #[cfg(unix)]
+        let _outside = {
+            let outside = tempfile::tempdir().unwrap();
+            let secret = outside.path().join("outside.md");
+            fs::write(&secret, b"outside").unwrap();
+            std::os::unix::fs::symlink(&secret, root.path().join("notes/symlink.md")).unwrap();
+            library
+                .db
+                .connection
+                .execute(
+                    "INSERT INTO publications(operation,path,hash,expected) VALUES(?1,?2,?3,?4)",
+                    params![
+                        Uuid::new_v4().to_string(),
+                        "notes/symlink.md",
+                        bad_hash,
+                        Option::<String>::None
+                    ],
+                )
+                .unwrap();
+            outside
+        };
+        // Row 4: healthy new publication should still succeed!
+        library
+            .db
+            .connection
+            .execute(
+                "INSERT INTO publications(operation,path,hash,expected) VALUES(?1,?2,?3,?4)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    "notes/healthy.md",
+                    ok_hash,
+                    Option::<String>::None
+                ],
+            )
+            .unwrap();
+        drop(library);
+
+        let reopened = Library::open(root.path()).unwrap();
+        assert_eq!(
+            fs::read(root.path().join("notes/healthy.md")).unwrap(),
+            b"healthy body"
+        );
+        let attention = reopened.attention().unwrap();
+        let entries = attention.as_array().unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|e| e["path"] == "notes/missing-dir/doc.md" && e["status"] == "conflict")
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|e| e["path"] == "notes/huge.md" && e["status"] == "conflict")
+        );
+        #[cfg(unix)]
+        assert!(
+            entries
+                .iter()
+                .any(|e| e["path"] == "notes/symlink.md" && e["status"] == "conflict")
+        );
+        assert!(!entries.iter().any(|e| e["path"] == "notes/healthy.md"));
     }
     #[test]
     fn guard_rejects_replaced_managed_members() {
@@ -1351,5 +1780,38 @@ mod tests {
                 "workspace-identity-changed"
             );
         }
+    }
+
+    #[test]
+    fn guard_detects_unlinked_or_replaced_workspace_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::create(root.path()).unwrap();
+        let lock = root.path().join(".repeaty/workspace.lock");
+        if fs::remove_file(&lock).is_ok() {
+            assert_eq!(
+                library.guard(&library.token).unwrap_err().0,
+                "workspace-missing"
+            );
+            fs::write(&lock, b"").unwrap();
+            assert_eq!(
+                library.guard(&library.token).unwrap_err().0,
+                "workspace-identity-changed"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_rejects_symlinked_workspace_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::create(root.path()).unwrap();
+        drop(library);
+        let lock = root.path().join(".repeaty/workspace.lock");
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("target.lock");
+        fs::write(&target, b"").unwrap();
+        fs::remove_file(&lock).unwrap();
+        std::os::unix::fs::symlink(&target, &lock).unwrap();
+        assert_eq!(Library::open(root.path()).err().unwrap().0, "unsafe-file");
     }
 }
