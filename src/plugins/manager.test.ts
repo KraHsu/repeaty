@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, h, onUnmounted } from 'vue'
+import { createApp, h, onUnmounted, watch } from 'vue'
 import { createPinia, disposePinia } from 'pinia'
 import {
   createPluginManager,
@@ -1017,4 +1017,131 @@ it('unmount cancels a late package scan and never initializes the closed learnin
   expect(workspace.init).not.toHaveBeenCalled()
   expect(manager.pluginPackages).toHaveLength(0)
   root.remove()
+})
+it('populates materialApis before reactive views observe a newly published installation', async () => {
+  const observed: { available: boolean; hasApi: boolean; label: string }[] = []
+  const env = environment([{ id: 'sample', bundle: bundle('initial'), trusted: true }])
+  env.manager.setMaterialHost(
+    () =>
+      ({
+        capabilities: () => ({ available: true }),
+      }) as unknown as MaterialHostApi,
+  )
+  const stop = watch(
+    () => env.manager.pluginRuntime.installations.map((entry) => entry.instanceId),
+    () => {
+      const current = env.manager.pluginRuntime.installations[0]
+      if (!current) return
+      const api = env.manager.materialApiFor('sample')
+      observed.push({
+        hasApi: Boolean(api),
+        available: Boolean(api?.capabilities().available),
+        label: current.plugin.label,
+      })
+    },
+    { flush: 'sync' },
+  )
+  await env.manager.initializePlugins()
+  await env.manager.installPlugin(bundle('updated'))
+  stop()
+  expect(observed).toEqual([
+    { hasApi: true, available: true, label: 'initial' },
+    { hasApi: true, available: true, label: 'updated' },
+  ])
+})
+it('disables and removes a plugin cleanly even when its dispose throws or rejects', async () => {
+  let mode: 'sync' | 'async' = 'sync'
+  const settings = new Map<string, string>()
+  const records = new Map<string, PluginBundle>([['sample', bundle()]])
+  const manager = createPluginManager({
+    storage: {
+      scope: async () => 'local:broken-dispose',
+      list: async () =>
+        [...records.values()].map((value) => ({
+          id: value.manifest.id,
+          bundle: value,
+          trusted: true,
+        })),
+      save: async (value) => {
+        records.set(value.manifest.id, value)
+      },
+      remove: async (id) => {
+        records.delete(id)
+      },
+    },
+    seedOfficial: false,
+    readSetting: (key) => settings.get(key) ?? null,
+    writeSetting: (key, value) => {
+      settings.set(key, value)
+    },
+    persistSetting: async (key, value) => {
+      settings.set(key, value)
+    },
+    evaluate: async (code) => ({
+      default: {
+        id: 'sample',
+        kind: 'frontend',
+        label: code,
+        version: 1,
+        reviewPanel: { render: () => null },
+        dispose:
+          mode === 'sync'
+            ? () => {
+                throw new Error('sync-dispose-failure')
+              }
+            : async () => {
+                throw new Error('async-dispose-failure')
+              },
+      },
+    }),
+  })
+  managers.push(manager)
+  await manager.initializePlugins()
+  expect(manager.materialApiFor('sample')).toBeDefined()
+  await manager.enablePlugin('sample', false)
+  expect(manager.materialApiFor('sample')).toBeUndefined()
+  expect(manager.pluginPreferences.value.sample).toBe(false)
+
+  mode = 'async'
+  await manager.enablePlugin('sample', true)
+  expect(manager.materialApiFor('sample')).toBeDefined()
+  await manager.removePlugin('sample')
+  expect(manager.materialApiFor('sample')).toBeUndefined()
+  expect(manager.pluginPackages).toHaveLength(0)
+  expect(manager.pluginPreferences.value.sample).toBe(false)
+})
+it('clears failed boot promise in initializePlugins so a retry succeeds', async () => {
+  let failedOnce = false
+  const pkg = bundle('recovered')
+  const manager = createPluginManager({
+    storage: {
+      scope: async () => 'local:retry-boot',
+      list: async () => {
+        if (!failedOnce) {
+          failedOnce = true
+          throw new Error('transient-list-failure')
+        }
+        return [{ id: 'sample', bundle: pkg, trusted: true }]
+      },
+      save: async () => {},
+      remove: async () => {},
+    },
+    seedOfficial: false,
+    readSetting: () => null,
+    writeSetting: () => {},
+    evaluate: async (code) => ({
+      default: {
+        id: 'sample',
+        kind: 'frontend',
+        label: code,
+        version: 1,
+        reviewPanel: { render: () => null },
+      },
+    }),
+  })
+  managers.push(manager)
+  await expect(manager.initializePlugins()).rejects.toThrow('transient-list-failure')
+  await manager.initializePlugins()
+  expect(manager.pluginPackages).toHaveLength(1)
+  expect(manager.pluginRuntime.installations[0]!.plugin.label).toBe('recovered')
 })

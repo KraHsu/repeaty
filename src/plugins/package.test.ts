@@ -73,13 +73,14 @@ it('keeps installed legacy packages readable but requires an author on new insta
   await expect(
     readPluginFile(new File([JSON.stringify(legacy)], 'legacy.repeaty-plugin')),
   ).rejects.toThrow('作者（author）')
-  expect(
-    installBundleSchema.parse({
-      ...legacy,
-      manifest: { ...legacy.manifest, author: '  Example author  ' },
-    }).manifest.author,
-  ).toBe('Example author')
-  for (const author of ['', '   ', 123, 'x'.repeat(101)]) {
+  const paddedAuthor = {
+    ...legacy,
+    manifest: { ...legacy.manifest, author: '  Example author  ' },
+  }
+  expect(bundleSchema.parse(paddedAuthor).manifest.author).toBe('  Example author  ')
+  expect(installBundleSchema.parse(paddedAuthor).manifest.author).toBe('  Example author  ')
+  expect(await packageHash(bundleSchema.parse(paddedAuthor))).toBe(await packageHash(paddedAuthor))
+  for (const author of ['', '   ', 123, 'x'.repeat(101), '  ' + 'x'.repeat(99)]) {
     const result = installBundleSchema.safeParse({
       ...legacy,
       manifest: { ...legacy.manifest, author },

@@ -57,6 +57,9 @@ export class PluginRuntime {
       registerWidget: RegisterPluginWidget,
       materials: MaterialRegistrations,
     ) => Promise<PluginModule>,
+    options?: {
+      onPublish?: (installation: PluginInstallation) => void
+    },
   ) {
     const bundle = bundleSchema.parse(raw)
     assertPluginSupported(bundle.manifest.id)
@@ -121,7 +124,11 @@ export class PluginRuntime {
           /* cleanup continues */
         }
       }
-      await definition?.dispose?.()
+      try {
+        await definition?.dispose?.()
+      } catch {
+        /* cleanup continues */
+      }
     }
     function registerView<T extends { id: string }>(
       entries: T[],
@@ -251,13 +258,14 @@ export class PluginRuntime {
         enabledByDefault: true,
       }
       const previous = this.active.get(definition.id)
-      const index = this.installations.findIndex(({ plugin }) => plugin.id === definition!.id)
-      if (index === -1) this.installations.push(installation)
-      else this.installations.splice(index, 1, installation)
+      options?.onPublish?.(installation)
       this.active.set(definition.id, { bundle, installation, dispose })
       published = true
       if (this.loading.get(bundle.manifest.id) === activation)
         this.loading.delete(bundle.manifest.id)
+      const index = this.installations.findIndex(({ plugin }) => plugin.id === definition!.id)
+      if (index === -1) this.installations.push(installation)
+      else this.installations.splice(index, 1, installation)
       if (previous) await previous.dispose().catch(() => {})
       return installation
     } catch (error) {

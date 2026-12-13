@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { PluginRuntime } from './runtime'
 import type { PluginBundle } from './package'
 import type { RegisterPluginSettings, PluginSettingsContribution } from './settings'
@@ -670,4 +670,74 @@ it('continues a valid update even if the old plugin cleanup rejects', async () =
   expect(value.installations).toHaveLength(1)
   expect(value.installations[0]!.plugin.label).toBe('new version')
   expect(styles()).toHaveLength(1)
+})
+
+it('invokes onPublish synchronously before mutating installations and rolls back if onPublish throws', async () => {
+  const value = runtime()
+  const events: string[] = []
+  let publishedId = ''
+  const stop = watch(
+    () => value.installations.map((entry) => entry.instanceId),
+    (ids) => {
+      events.push(`watch:${ids.join(',')}:${publishedId}`)
+    },
+    { flush: 'sync' },
+  )
+  const first = await value.load(bundle(), async () => ({ default: definition() }), {
+    onPublish(installation) {
+      expect(value.installations).toHaveLength(0)
+      publishedId = installation.instanceId
+      events.push(`publish:${installation.instanceId}`)
+    },
+  })
+  expect(events).toEqual([
+    `publish:${first.instanceId}`,
+    `watch:${first.instanceId}:${first.instanceId}`,
+  ])
+
+  const failedDispose = vi.fn()
+  await expect(
+    value.load(
+      bundle(),
+      async (_code, disposers) => {
+        disposers.push(failedDispose)
+        return { default: { ...definition(), label: 'rejected-publish' } }
+      },
+      {
+        onPublish() {
+          throw new Error('stale-publish')
+        },
+      },
+    ),
+  ).rejects.toThrow('stale-publish')
+  expect(value.installations).toEqual([first])
+  expect(failedDispose).toHaveBeenCalledTimes(1)
+  stop()
+})
+
+it('completes unload when plugin definition dispose throws synchronously or rejects', async () => {
+  const value = runtime()
+  for (const mode of ['sync', 'async'] as const) {
+    const cleanup = vi.fn()
+    await value.load(bundle(), async (_code, disposers) => {
+      disposers.push(cleanup)
+      return {
+        default: {
+          ...definition(),
+          dispose:
+            mode === 'sync'
+              ? () => {
+                  throw new Error('sync-dispose-error')
+                }
+              : async () => {
+                  throw new Error('async-dispose-error')
+                },
+        },
+      }
+    })
+    await expect(value.unload('example')).resolves.toBeUndefined()
+    expect(value.installations).toHaveLength(0)
+    expect(cleanup).toHaveBeenCalledTimes(1)
+    expect(styles()).toHaveLength(0)
+  }
 })
