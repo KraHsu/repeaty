@@ -37,6 +37,7 @@ fn main() {
             "workspace_restore",
             "workspace_read",
             "workspace_write",
+            "workspace_open_folder",
             "workspace_watch",
             "workspace_unwatch",
             "workspace_backups",

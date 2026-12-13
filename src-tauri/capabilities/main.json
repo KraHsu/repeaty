@@ -47,6 +47,7 @@
     "allow-export-cancel",
     "allow-workspace-read",
     "allow-workspace-write",
+    "allow-workspace-open-folder",
     "allow-workspace-watch",
     "allow-workspace-unwatch",
     "allow-workspace-backups",
