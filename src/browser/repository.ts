@@ -16,8 +16,40 @@ import {
   type Attempt,
   type AttemptRecord,
 } from '../core/practice-data'
-import type { Snapshot, AutoBackup, BackupSummary, CardPage } from '../core/storage'
-import { MAX_AUTO_BACKUPS } from '../core/storage'
+import type {
+  Snapshot,
+  AutoBackup,
+  BackupSummary,
+  CardPage,
+  CheckpointCreateInput,
+  CheckpointCreateResult,
+  CheckpointDeleteResult,
+  CheckpointDiffResult,
+  CheckpointExportPayload,
+  CheckpointKind,
+  CheckpointListResult,
+  CheckpointPolicy,
+  CheckpointPruneResult,
+  CheckpointPruneRules,
+  CheckpointUpdateInput,
+  RetiredPurgeResult,
+  StorageBreakdown,
+} from '../core/storage'
+import {
+  DEFAULT_CHECKPOINT_POLICY,
+  REASON_MANUAL,
+  REASON_SCHEDULED,
+  checkpointPolicySchema,
+  checkpointPruneRulesSchema,
+  checkpointRowBytes,
+  classifyCheckpointReason,
+  computeCheckpointDiff,
+  normalizeCheckpointText,
+  selectPruneCheckpointIds,
+  selectRetainedCheckpointIds,
+  utf8ByteLength,
+  type CheckpointMetaRow,
+} from '../core/checkpoints'
 import { retiredNoteSchema, type RetiredNote } from '../core/retirement'
 import {
   captureRetiredNote,
@@ -75,7 +107,15 @@ export function createBrowserRepository(
       sourceDraftSchema.parse({ ...draft, scope }),
     ]),
   )
-  const backups: AutoBackup[] = []
+  interface TrialBackup extends AutoBackup {
+    kind: CheckpointKind
+    label: string | null
+    note: string | null
+    pinned: boolean
+    operationHistory?: OperationHistory
+  }
+  const backups: TrialBackup[] = []
+  let policy: CheckpointPolicy = { ...DEFAULT_CHECKPOINT_POLICY }
   const retiredBaseline = new Map<string, RetiredNote>()
   const retiredLoaded = new Set<string>()
   let allRetiredLoaded = false
@@ -168,21 +208,82 @@ export function createBrowserRepository(
         for (const meta of entry?.media ?? []) used.add(meta.id)
     for (const id of blobs.keys()) if (!used.has(id)) blobs.delete(id)
   }
+  function toMetaRow(entry: TrialBackup): CheckpointMetaRow {
+    return {
+      id: entry.id,
+      createdAt: entry.createdAt,
+      revision: entry.revision,
+      reason: entry.reason,
+      kind: entry.kind,
+      label: entry.label,
+      note: entry.note,
+      pinned: entry.pinned,
+      cards: entry.library.cards.length,
+      notes: entry.library.notes.length,
+      sources: entry.library.sources.length,
+    }
+  }
+  function backupEntryBytes(entry: TrialBackup): number {
+    const retiredSnapshot = backupRetired.get(entry.id)
+    const retiredSize = retiredSnapshot
+      ? utf8ByteLength([...retiredSnapshot.values()].filter(Boolean))
+      : 0
+    return checkpointRowBytes(toMetaRow(entry)) + utf8ByteLength(entry.library) + retiredSize
+  }
+  function toSummary(entry: TrialBackup): BackupSummary {
+    const meta = toMetaRow(entry)
+    return {
+      id: meta.id,
+      createdAt: meta.createdAt,
+      revision: meta.revision,
+      reason: meta.reason,
+      cards: meta.cards,
+      notes: meta.notes,
+      sources: meta.sources,
+      kind: meta.kind,
+      label: meta.label,
+      note: meta.note,
+      pinned: meta.pinned,
+      estimatedPinnedBytes: meta.pinned ? backupEntryBytes(entry) : 0,
+    }
+  }
+  function applyRetention(now = new Date()) {
+    const keep = selectRetainedCheckpointIds(backups.map(toMetaRow), policy, now)
+    let removed = 0
+    for (let i = backups.length - 1; i >= 0; i--) {
+      if (!keep.has(backups[i]!.id)) {
+        const [expired] = backups.splice(i, 1)
+        if (expired) backupRetired.delete(expired.id)
+        removed += 1
+      }
+    }
+    return removed > 0
+  }
   function backup(reason: string, force: boolean, now = new Date()) {
     check()
+    if (!force && policy.scheduledIntervalMinutes === 0) return false
     if (
       backups.some((entry) => entry.revision === current.revision) ||
       (!force &&
         backups[0] &&
-        now.getTime() - new Date(backups[0].createdAt).getTime() < 30 * 60_000)
+        now.getTime() - new Date(backups[0].createdAt).getTime() <
+          policy.scheduledIntervalMinutes * 60_000)
     )
       return false
     const id = crypto.randomUUID()
-    backups.unshift({ ...current, id, createdAt: now.toISOString(), reason })
+    const normalizedReason = reason === '自动备份' ? REASON_SCHEDULED : reason
+    backups.unshift({
+      ...current,
+      id,
+      createdAt: now.toISOString(),
+      reason: normalizedReason,
+      kind: classifyCheckpointReason(normalizedReason, force),
+      label: null,
+      note: null,
+      pinned: false,
+    })
     backupRetired.set(id, new Map(retired))
-    const expired = backups.splice(MAX_AUTO_BACKUPS)
-    for (const removed of expired) backupRetired.delete(removed.id)
-    return expired.length > 0
+    return applyRetention(now)
   }
   return {
     scope: () => scope,
@@ -233,6 +334,7 @@ export function createBrowserRepository(
         consumeSourceDraft?: string
         operationHistory?: OperationHistory
         retired?: RetiredNote[]
+        skipCheckpoint?: boolean
       } = {},
     ): Promise<Snapshot> {
       check(expectedRevision)
@@ -451,7 +553,9 @@ export function createBrowserRepository(
         }
       }
       check(expectedRevision)
-      const expired = backup(options.reason ?? '自动备份', Boolean(options.reason))
+      const expired = options.skipCheckpoint
+        ? false
+        : backup(options.reason ?? REASON_SCHEDULED, Boolean(options.reason))
       for (const [id, blob] of uploads) blobs.set(id, blob)
       for (const [id, value] of retiredUpdates) retired.set(id, value)
       current = { revision: expectedRevision + 1, library: next, operationHistory }
@@ -490,15 +594,180 @@ export function createBrowserRepository(
       return librarySchema.parse({ ...snapshot.library, attempts })
     },
     async backupNow(force = false, now = new Date()) {
-      if (backup(force ? '手动快照' : '自动备份', force, now)) pruneBlobs()
+      if (backup(force ? REASON_MANUAL : REASON_SCHEDULED, force, now)) pruneBlobs()
+    },
+    async createCheckpoint(
+      input: CheckpointCreateInput = {},
+      now = new Date(),
+    ): Promise<CheckpointCreateResult> {
+      check()
+      const label = normalizeCheckpointText(input.label, 120)
+      const note = normalizeCheckpointText(input.note, 1000)
+      const pinned = Boolean(input.pinned)
+      const existing = backups.find((entry) => entry.revision === current.revision)
+      if (existing) return { created: false, checkpoint: toSummary(existing) }
+      const id = crypto.randomUUID()
+      const entry: TrialBackup = {
+        ...current,
+        id,
+        createdAt: now.toISOString(),
+        reason: REASON_MANUAL,
+        kind: 'manual',
+        label,
+        note,
+        pinned,
+      }
+      backups.unshift(entry)
+      backupRetired.set(id, new Map(retired))
+      if (applyRetention(now)) pruneBlobs()
+      return { created: true, checkpoint: toSummary(entry) }
     },
     async listBackups(): Promise<BackupSummary[]> {
       check()
-      return backups.map(({ library, ...entry }) => ({
-        ...entry,
-        cards: library.cards.length,
-        notes: library.notes.length,
-      }))
+      return backups.map(toSummary)
+    },
+    async listCheckpoints(): Promise<CheckpointListResult> {
+      check()
+      const totalHistoryBytes = backups.reduce((sum, entry) => sum + backupEntryBytes(entry), 0)
+      return {
+        checkpoints: backups.map(toSummary),
+        totalHistoryBytes,
+        policy: { ...policy },
+      }
+    },
+    async updateCheckpoint(input: CheckpointUpdateInput): Promise<BackupSummary> {
+      check()
+      if (
+        !input.id ||
+        (input.label === undefined && input.note === undefined && input.pinned === undefined)
+      )
+        throw new Error('invalid-data')
+      const entry = backups.find((item) => item.id === input.id)
+      if (!entry) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+      if (input.label !== undefined) entry.label = normalizeCheckpointText(input.label, 120)
+      if (input.note !== undefined) entry.note = normalizeCheckpointText(input.note, 1000)
+      if (input.pinned !== undefined) entry.pinned = Boolean(input.pinned)
+      return toSummary(entry)
+    },
+    async deleteCheckpoints(ids: string[]): Promise<CheckpointDeleteResult> {
+      check()
+      if (!ids.length || ids.length > 500 || new Set(ids).size !== ids.length)
+        throw new Error('invalid-data')
+      const targetSet = new Set(ids)
+      let deleted = 0
+      let freedBytes = 0
+      for (let i = backups.length - 1; i >= 0; i--) {
+        const entry = backups[i]!
+        if (targetSet.has(entry.id)) {
+          freedBytes += backupEntryBytes(entry)
+          backups.splice(i, 1)
+          backupRetired.delete(entry.id)
+          deleted += 1
+        }
+      }
+      if (deleted > 0) pruneBlobs()
+      return { deleted, freedBytes }
+    },
+    async pruneCheckpoints(
+      rules: CheckpointPruneRules,
+      dryRun = false,
+      now = new Date(),
+    ): Promise<CheckpointPruneResult> {
+      check()
+      const parsed = checkpointPruneRulesSchema.parse(rules)
+      const matchedIds = selectPruneCheckpointIds(backups.map(toMetaRow), parsed, now)
+      const targetSet = new Set(matchedIds)
+      let freedBytes = 0
+      for (const entry of backups) {
+        if (targetSet.has(entry.id)) freedBytes += backupEntryBytes(entry)
+      }
+      if (!dryRun && matchedIds.length > 0) {
+        for (let i = backups.length - 1; i >= 0; i--) {
+          const entry = backups[i]!
+          if (targetSet.has(entry.id)) {
+            backups.splice(i, 1)
+            backupRetired.delete(entry.id)
+          }
+        }
+        pruneBlobs()
+      }
+      return { ids: matchedIds, deleted: matchedIds.length, freedBytes, dryRun }
+    },
+    async diffCheckpoint(id: string, offset = 0, limit = 50): Promise<CheckpointDiffResult> {
+      check()
+      const entry = backups.find((item) => item.id === id)
+      if (!entry) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+      return computeCheckpointDiff(entry.library, current.library, offset, limit)
+    },
+    async exportCheckpoint(id: string): Promise<CheckpointExportPayload> {
+      check()
+      const entry = backups.find((item) => item.id === id)
+      if (!entry) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+      const [library, retiredEntries] = await Promise.all([
+        this.getBackup(id),
+        this.retiredNotes(id).catch(() => [] as RetiredNote[]),
+      ])
+      return { checkpoint: toSummary(entry), library, retired: retiredEntries }
+    },
+    async getCheckpointPolicy(): Promise<CheckpointPolicy> {
+      check()
+      return { ...policy }
+    },
+    async setCheckpointPolicy(next: CheckpointPolicy): Promise<CheckpointPolicy> {
+      check()
+      policy = { ...checkpointPolicySchema.parse(next) }
+      return { ...policy }
+    },
+    async getStorageBreakdown(): Promise<StorageBreakdown> {
+      check()
+      const libBytes = utf8ByteLength(current.library)
+      const historyBytes = backups.reduce((sum, entry) => sum + backupEntryBytes(entry), 0)
+      const retiredMap = new Map(retiredBaseline)
+      for (const [id, value] of retired) {
+        if (value) retiredMap.set(id, value)
+        else retiredMap.delete(id)
+      }
+      let retiredBytes = 0
+      for (const value of retiredMap.values()) retiredBytes += utf8ByteLength(value)
+      const mediaSizes = new Map<string, number>()
+      for (const meta of baselineMedia.values()) mediaSizes.set(meta.id, meta.size)
+      for (const meta of current.library.media) mediaSizes.set(meta.id, meta.size)
+      for (const [id, blob] of blobs) mediaSizes.set(id, blob.size)
+      let attachmentsBytes = 0
+      for (const size of mediaSizes.values()) attachmentsBytes += size
+      return {
+        dbBytes: libBytes + historyBytes + retiredBytes,
+        historyBytes,
+        attachmentsBytes,
+        retiredBytes,
+        trashBytes: 0,
+      }
+    },
+    async purgeRetiredNotes(ids: string[]): Promise<RetiredPurgeResult> {
+      check()
+      if (!ids.length || ids.length > 500 || new Set(ids).size !== ids.length)
+        throw new Error('invalid-data')
+      for (const id of ids) {
+        if (current.library.notes.some((note) => note.id === id))
+          throw new LocalizedError(msg('学习库内容已变化，请重新载入。'))
+      }
+      await loadRetired(ids)
+      check()
+      let purged = 0
+      let freedBytes = 0
+      for (const id of ids) {
+        const value = retiredValue(id)
+        if (value) {
+          freedBytes += utf8ByteLength(value)
+          retired.set(id, undefined)
+          purged += 1
+        }
+      }
+      if (purged > 0) {
+        pruneBlobs()
+        onChange()
+      }
+      return { purged, freedBytes }
     },
     async getBackup(id: string): Promise<Library> {
       check()

@@ -83,6 +83,58 @@ import {
   type SyncValueRecord,
 } from '../browser/sync-journal'
 
+import {
+  DEFAULT_CHECKPOINT_POLICY,
+  REASON_MANUAL,
+  REASON_SCHEDULED,
+  checkpointPolicySchema,
+  checkpointPruneRulesSchema,
+  classifyCheckpointReason,
+  computeCheckpointDiff,
+  computeEstimatedPinnedBytes,
+  computeFreedHistoryBytes,
+  normalizeCheckpointText,
+  selectPruneCheckpointIds,
+  selectRetainedCheckpointIds,
+  utf8ByteLength,
+  type BackupSummary,
+  type CheckpointCreateInput,
+  type CheckpointCreateResult,
+  type CheckpointDeleteResult,
+  type CheckpointDiffResult,
+  type CheckpointExportPayload,
+  type CheckpointKind,
+  type CheckpointListResult,
+  type CheckpointMetaRow,
+  type CheckpointPolicy,
+  type CheckpointPruneResult,
+  type CheckpointPruneRules,
+  type CheckpointUpdateInput,
+  type RetiredPurgeResult,
+  type StorageBreakdown,
+} from './checkpoints'
+export {
+  DEFAULT_CHECKPOINT_POLICY,
+  REASON_MANUAL,
+  REASON_SCHEDULED,
+  checkpointPolicySchema,
+  checkpointPruneRulesSchema,
+  type BackupSummary,
+  type CheckpointCreateInput,
+  type CheckpointCreateResult,
+  type CheckpointDeleteResult,
+  type CheckpointDiffResult,
+  type CheckpointExportPayload,
+  type CheckpointKind,
+  type CheckpointListResult,
+  type CheckpointPolicy,
+  type CheckpointPruneResult,
+  type CheckpointPruneRules,
+  type CheckpointUpdateInput,
+  type RetiredPurgeResult,
+  type StorageBreakdown,
+} from './checkpoints'
+
 export interface Snapshot {
   revision: number
   library: Library
@@ -95,7 +147,6 @@ export interface AutoBackup {
   reason: string
   library: Library
 }
-export type BackupSummary = Omit<AutoBackup, 'library'> & { cards: number; notes: number }
 export const recordStores = [
   'decks',
   'notes',
@@ -140,15 +191,26 @@ interface Metadata {
   revision: number
   counts: Record<RecordStore, number>
 }
-interface Checkpoint extends BackupSummary {
+interface StoredCheckpoint {
+  id: string
+  createdAt: string
+  revision: number
+  reason: string
+  cards: number
+  notes: number
+  sources?: number
+  kind?: CheckpointKind
+  label?: string | null
+  note?: string | null
+  pinned?: boolean
   legacy?: boolean
 }
 interface RepeatyDB extends DBSchema {
   workspace: { key: string; value: { revision: number; library: unknown } }
   assets: { key: string; value: Blob }
   backups: { key: string; value: AutoBackup }
-  meta: { key: string; value: Metadata }
-  checkpoints: { key: string; value: Checkpoint }
+  meta: { key: string; value: Metadata | CheckpointPolicy }
+  checkpoints: { key: string; value: StoredCheckpoint }
   history: {
     key: [number, string, string]
     value: Change
@@ -313,12 +375,50 @@ const schemas = {
   practices: practiceSchema,
   attempts: attemptSchema,
 }
-const BACKUP_INTERVAL = 30 * 60_000
-export const MAX_AUTO_BACKUPS = 10
+export const MAX_AUTO_BACKUPS = DEFAULT_CHECKPOINT_POLICY.keepOperationCount
 const counts = (library: Library) =>
   Object.fromEntries(recordStores.map((key) => [key, library[key].length])) as Metadata['counts']
-const newest = (a: BackupSummary, b: BackupSummary) =>
-  b.createdAt.localeCompare(a.createdAt) || b.revision - a.revision
+const newest = (
+  a: { createdAt: string; revision: number },
+  b: { createdAt: string; revision: number },
+) => b.revision - a.revision || b.createdAt.localeCompare(a.createdAt)
+function normalizeCheckpointRow(entry: StoredCheckpoint): CheckpointMetaRow {
+  const reason = entry.reason === '自动备份' ? REASON_SCHEDULED : entry.reason
+  return {
+    id: entry.id,
+    createdAt: entry.createdAt,
+    revision: entry.revision,
+    reason,
+    cards: entry.cards,
+    notes: entry.notes,
+    sources: entry.sources ?? 0,
+    kind: entry.kind ?? classifyCheckpointReason(entry.reason),
+    label: entry.label ?? null,
+    note: entry.note ?? null,
+    pinned: Boolean(entry.pinned),
+    legacy: entry.legacy,
+  }
+}
+function toBackupSummary(
+  row: CheckpointMetaRow,
+  allRows: readonly CheckpointMetaRow[],
+  revBytes: ReadonlyMap<number, number>,
+): BackupSummary {
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    revision: row.revision,
+    reason: row.reason,
+    cards: row.cards,
+    notes: row.notes,
+    sources: row.sources,
+    kind: row.kind,
+    label: row.label,
+    note: row.note,
+    pinned: row.pinned,
+    estimatedPinnedBytes: computeEstimatedPinnedBytes(row, allRows, revBytes),
+  }
+}
 export interface CardPage {
   cards: CardView[]
   total: number
@@ -557,17 +657,41 @@ export function createRepository(
     return library
   }
   const changed = () => new LocalizedError(msg('数据已在另一个标签页更新，请刷新页面后重试。'))
-  async function prune(tx: Transaction) {
-    const checkpoints = (await tx.objectStore('checkpoints').getAll()).sort(newest)
-    const expired = checkpoints.slice(MAX_AUTO_BACKUPS)
-    for (const entry of expired) {
-      await tx.objectStore('checkpoints').delete(entry.id)
-      if (entry.legacy) await tx.objectStore('backups').delete(entry.id)
+  async function readPolicyInTx(tx: {
+    objectStore(name: 'meta'): {
+      get(key: string): Promise<Metadata | CheckpointPolicy | undefined>
     }
-    const revisions = checkpoints
-      .slice(0, MAX_AUTO_BACKUPS)
-      .filter((entry) => !entry.legacy)
-      .map((entry) => entry.revision)
+  }): Promise<CheckpointPolicy> {
+    const raw = await tx.objectStore('meta').get('checkpointPolicy')
+    const parsed = checkpointPolicySchema.safeParse(raw)
+    return parsed.success ? parsed.data : { ...DEFAULT_CHECKPOINT_POLICY }
+  }
+  async function historyBytesByRevisionInTx(tx: {
+    objectStore(name: 'history'): { getAll(): Promise<Change[]> }
+    objectStore(name: 'retiredChanges'): {
+      getAll(): Promise<{ revision: number; id: string; before?: RetiredNote }[]>
+    }
+  }): Promise<Map<number, number>> {
+    const map = new Map<number, number>()
+    const [changes, retiredChanges] = await Promise.all([
+      tx.objectStore('history').getAll(),
+      tx.objectStore('retiredChanges').getAll(),
+    ])
+    for (const change of changes) {
+      const size =
+        utf8ByteLength(change.store) +
+        utf8ByteLength(change.id) +
+        (change.before ? utf8ByteLength(change.before) : 0)
+      map.set(change.revision, (map.get(change.revision) ?? 0) + size)
+    }
+    for (const change of retiredChanges) {
+      const size = utf8ByteLength(change.id) + (change.before ? utf8ByteLength(change.before) : 0)
+      map.set(change.revision, (map.get(change.revision) ?? 0) + size)
+    }
+    return map
+  }
+  async function truncateUnreachableHistory(tx: Transaction, remaining: CheckpointMetaRow[]) {
+    const revisions = remaining.filter((entry) => !entry.legacy).map((entry) => entry.revision)
     const oldest = revisions.length ? Math.min(...revisions) : Infinity
     let cursor = await tx
       .objectStore('history')
@@ -588,6 +712,20 @@ export function createRepository(
         retired = await retired.continue()
       }
     }
+  }
+  async function prune(tx: Transaction, now = new Date()) {
+    const policy = await readPolicyInTx(tx)
+    const checkpoints = (await tx.objectStore('checkpoints').getAll())
+      .map(normalizeCheckpointRow)
+      .sort(newest)
+    const keep = selectRetainedCheckpointIds(checkpoints, policy, now)
+    const expired = checkpoints.filter((entry) => !keep.has(entry.id))
+    for (const entry of expired) {
+      await tx.objectStore('checkpoints').delete(entry.id)
+      if (entry.legacy) await tx.objectStore('backups').delete(entry.id)
+    }
+    const remaining = checkpoints.filter((entry) => keep.has(entry.id))
+    await truncateUnreachableHistory(tx, remaining)
     return expired.length > 0
   }
   async function checkpoint(
@@ -597,24 +735,36 @@ export function createRepository(
     now: Date,
     force: boolean,
   ) {
-    if (!meta.counts.notes && !meta.counts.sources && !force) return false
-    const entries = await tx.objectStore('checkpoints').getAll()
-    const latest = entries.sort(newest)[0]
+    const policy = await readPolicyInTx(tx)
+    if (!force) {
+      if (!meta.counts.notes && !meta.counts.sources) return false
+      if (policy.scheduledIntervalMinutes === 0) return false
+    }
+    const entries = (await tx.objectStore('checkpoints').getAll()).map(normalizeCheckpointRow)
+    const latest = [...entries].sort(newest)[0]
     if (
       entries.some((entry) => entry.revision === meta.revision && !entry.legacy) ||
-      (!force && latest && now.getTime() - new Date(latest.createdAt).getTime() < BACKUP_INTERVAL)
+      (!force &&
+        latest &&
+        now.getTime() - new Date(latest.createdAt).getTime() <
+          policy.scheduledIntervalMinutes * 60_000)
     )
       return false
-    const entry: Checkpoint = {
+    const entry: StoredCheckpoint = {
       id: crypto.randomUUID(),
       createdAt: now.toISOString(),
       revision: meta.revision,
-      reason,
+      reason: reason === '自动备份' ? REASON_SCHEDULED : reason,
       cards: meta.counts.cards,
       notes: meta.counts.notes,
+      sources: meta.counts.sources,
+      kind: classifyCheckpointReason(reason, force),
+      label: null,
+      note: null,
+      pinned: false,
     }
     await tx.objectStore('checkpoints').put(entry, entry.id)
-    return prune(tx)
+    return prune(tx, now)
   }
   async function collectUnusedAssets(tx: Transaction): Promise<string[]> {
     const used = new Set(await tx.objectStore('media').getAllKeys())
@@ -638,7 +788,7 @@ export function createRepository(
     return deleted
   }
   async function migrate(tx: Transaction): Promise<Metadata> {
-    const meta = await tx.objectStore('meta').get('main')
+    const meta = (await tx.objectStore('meta').get('main')) as Metadata | undefined
     if (meta) {
       meta.counts.sources ??= 0
       meta.counts.practices ??= 0
@@ -692,9 +842,14 @@ export function createRepository(
           id: entry.id,
           createdAt: entry.createdAt,
           revision: entry.revision,
-          reason: entry.reason,
+          reason: entry.reason === '自动备份' ? REASON_SCHEDULED : entry.reason,
           cards: normalized.cards.length,
           notes: normalized.notes.length,
+          sources: normalized.sources.length,
+          kind: classifyCheckpointReason(entry.reason),
+          label: null,
+          note: null,
+          pinned: false,
           legacy: true,
         },
         entry.id,
@@ -711,7 +866,7 @@ export function createRepository(
     async retiredNote(id: string): Promise<RetiredNote> {
       const tx = (await getDatabase()).transaction(['meta', 'retiredNotes'], 'readonly')
       const [meta, value] = await Promise.all([
-        tx.objectStore('meta').get('main'),
+        tx.objectStore('meta').get('main') as Promise<Metadata | undefined>,
         tx.objectStore('retiredNotes').get(id),
       ])
       await tx.done
@@ -734,7 +889,7 @@ export function createRepository(
         ['meta', 'retiredNotes', 'retiredChanges', 'checkpoints'],
         'readonly',
       )
-      const meta = await tx.objectStore('meta').get('main')
+      const meta = (await tx.objectStore('meta').get('main')) as Metadata | undefined
       if (cached && cached.revision !== meta?.revision) {
         await tx.done
         throw changed()
@@ -855,7 +1010,7 @@ export function createRepository(
         const library = await readLibrary(tx)
         const history = await tx.objectStore('operationHistory').get('main')
         const operationHistory = history === undefined ? undefined : parseOperationHistory(history)
-        await checkpoint(tx, meta, '自动备份', new Date(), false)
+        await checkpoint(tx, meta, REASON_SCHEDULED, new Date(), false)
         await tx.done
         return remember({ revision: meta.revision, library, operationHistory })
       } catch (error) {
@@ -875,6 +1030,7 @@ export function createRepository(
         operationHistory?: OperationHistory
         retired?: RetiredNote[]
         sync?: SyncCommit
+        skipCheckpoint?: boolean
       } = {},
     ): Promise<Snapshot> {
       if (!cached) await this.load()
@@ -1082,10 +1238,11 @@ export function createRepository(
         }
         const expired =
           current.revision > 0 &&
+          !options.skipCheckpoint &&
           (await checkpoint(
             tx,
             current,
-            options.reason ?? '自动备份',
+            options.reason ?? REASON_SCHEDULED,
             options.now ?? new Date(),
             Boolean(options.reason),
           ))
@@ -1507,7 +1664,7 @@ export function createRepository(
       signal?.throwIfAborted()
       const tx = (await getDatabase()).transaction(['meta', 'attempts'], 'readonly')
       const [meta, row] = await Promise.all([
-        tx.objectStore('meta').get('main'),
+        tx.objectStore('meta').get('main') as Promise<Metadata | undefined>,
         tx.objectStore('attempts').get(id),
       ])
       await tx.done
@@ -1520,7 +1677,7 @@ export function createRepository(
       signal?.throwIfAborted()
       const tx = (await getDatabase()).transaction(['meta', 'attempts'], 'readonly')
       const [meta, rows] = await Promise.all([
-        tx.objectStore('meta').get('main'),
+        tx.objectStore('meta').get('main') as Promise<Metadata | undefined>,
         tx.objectStore('attempts').index('position').getAll(IDBKeyRange.lowerBound(offset), 128),
       ])
       await tx.done
@@ -1550,7 +1707,7 @@ export function createRepository(
         const deletedAssets = (await checkpoint(
           tx,
           meta,
-          force ? '手动快照' : '自动备份',
+          force ? REASON_MANUAL : REASON_SCHEDULED,
           now,
           force,
         ))
@@ -1563,10 +1720,389 @@ export function createRepository(
         throw error
       }
     },
+    async createCheckpoint(
+      input: CheckpointCreateInput = {},
+      now = new Date(),
+    ): Promise<CheckpointCreateResult> {
+      const label = normalizeCheckpointText(input.label, 120)
+      const note = normalizeCheckpointText(input.note, 1000)
+      const pinned = Boolean(input.pinned)
+      const db = await getDatabase(),
+        tx = db.transaction(stores, 'readwrite')
+      try {
+        const meta = await migrate(tx)
+        const existingRows = (await tx.objectStore('checkpoints').getAll()).map(
+          normalizeCheckpointRow,
+        )
+        const existing = existingRows.find(
+          (entry) => entry.revision === meta.revision && !entry.legacy,
+        )
+        let created = false
+        let targetId: string
+        let deletedAssets: string[] = []
+        if (existing) {
+          targetId = existing.id
+        } else {
+          targetId = crypto.randomUUID()
+          const entry: StoredCheckpoint = {
+            id: targetId,
+            createdAt: now.toISOString(),
+            revision: meta.revision,
+            reason: REASON_MANUAL,
+            cards: meta.counts.cards,
+            notes: meta.counts.notes,
+            sources: meta.counts.sources,
+            kind: 'manual',
+            label,
+            note,
+            pinned,
+          }
+          await tx.objectStore('checkpoints').put(entry, entry.id)
+          if (await prune(tx, now)) deletedAssets = await collectUnusedAssets(tx)
+          created = true
+        }
+        const rows = (await tx.objectStore('checkpoints').getAll())
+          .map(normalizeCheckpointRow)
+          .sort(newest)
+        const revBytes = await historyBytesByRevisionInTx(tx)
+        const row = rows.find((entry) => entry.id === targetId)
+        if (!row) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+        const summary = toBackupSummary(row, rows, revBytes)
+        await tx.done
+        for (const id of deletedAssets) assetHashCache.delete(id)
+        return { created, checkpoint: summary }
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
+    },
     async listBackups(): Promise<BackupSummary[]> {
-      return (await (await getDatabase()).getAll('checkpoints'))
-        .sort(newest)
-        .map(({ legacy: _legacy, ...entry }) => entry)
+      const db = await getDatabase()
+      const tx = db.transaction(['checkpoints', 'history', 'retiredChanges'], 'readonly')
+      const [rawRows, revBytes] = await Promise.all([
+        tx.objectStore('checkpoints').getAll(),
+        historyBytesByRevisionInTx(tx),
+      ])
+      await tx.done
+      const rows = rawRows.map(normalizeCheckpointRow).sort(newest)
+      return rows.map((row) => toBackupSummary(row, rows, revBytes))
+    },
+    async listCheckpoints(): Promise<CheckpointListResult> {
+      const db = await getDatabase()
+      const tx = db.transaction(['checkpoints', 'history', 'retiredChanges', 'meta'], 'readonly')
+      const [rawRows, revBytes, policy] = await Promise.all([
+        tx.objectStore('checkpoints').getAll(),
+        historyBytesByRevisionInTx(tx),
+        readPolicyInTx(tx),
+      ])
+      await tx.done
+      const rows = rawRows.map(normalizeCheckpointRow).sort(newest)
+      let totalHistoryBytes = 0
+      for (const bytes of revBytes.values()) totalHistoryBytes += bytes
+      return {
+        checkpoints: rows.map((row) => toBackupSummary(row, rows, revBytes)),
+        totalHistoryBytes,
+        policy,
+      }
+    },
+    async updateCheckpoint(input: CheckpointUpdateInput): Promise<BackupSummary> {
+      if (
+        !input.id ||
+        (input.label === undefined && input.note === undefined && input.pinned === undefined)
+      )
+        throw new Error('invalid-data')
+      const nextLabel =
+        input.label === undefined ? undefined : normalizeCheckpointText(input.label, 120)
+      const nextNote =
+        input.note === undefined ? undefined : normalizeCheckpointText(input.note, 1000)
+      const db = await getDatabase(),
+        tx = db.transaction(['checkpoints', 'history', 'retiredChanges'], 'readwrite')
+      try {
+        const existing = await tx.objectStore('checkpoints').get(input.id)
+        if (!existing) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+        const normalized = normalizeCheckpointRow(existing)
+        const updated: StoredCheckpoint = {
+          ...normalized,
+          label: nextLabel === undefined ? normalized.label : nextLabel,
+          note: nextNote === undefined ? normalized.note : nextNote,
+          pinned: input.pinned === undefined ? normalized.pinned : Boolean(input.pinned),
+          ...(existing.legacy ? { legacy: true } : {}),
+        }
+        await tx.objectStore('checkpoints').put(updated, updated.id)
+        const rows = (await tx.objectStore('checkpoints').getAll())
+          .map(normalizeCheckpointRow)
+          .sort(newest)
+        const revBytes = await historyBytesByRevisionInTx(tx)
+        const row = rows.find((entry) => entry.id === input.id)!
+        const summary = toBackupSummary(row, rows, revBytes)
+        await tx.done
+        return summary
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
+    },
+    async deleteCheckpoints(ids: string[]): Promise<CheckpointDeleteResult> {
+      if (!ids.length || ids.length > 500 || new Set(ids).size !== ids.length)
+        throw new Error('invalid-data')
+      const db = await getDatabase(),
+        tx = db.transaction(stores, 'readwrite')
+      try {
+        const rows = (await tx.objectStore('checkpoints').getAll()).map(normalizeCheckpointRow)
+        const revBytes = await historyBytesByRevisionInTx(tx)
+        const requested = new Set(ids)
+        const existing = new Set(rows.filter((row) => requested.has(row.id)).map((row) => row.id))
+        const legacyBytes = new Map<string, number>()
+        for (const row of rows) {
+          if (row.legacy && existing.has(row.id)) {
+            const legacy = await tx.objectStore('backups').get(row.id)
+            if (legacy) legacyBytes.set(row.id, utf8ByteLength(legacy))
+          }
+        }
+        const freedBytes = computeFreedHistoryBytes(rows, existing, revBytes, legacyBytes)
+        for (const row of rows) {
+          if (existing.has(row.id)) {
+            await tx.objectStore('checkpoints').delete(row.id)
+            if (row.legacy) await tx.objectStore('backups').delete(row.id)
+          }
+        }
+        let deletedAssets: string[] = []
+        if (existing.size > 0) {
+          const remaining = rows.filter((row) => !existing.has(row.id))
+          await truncateUnreachableHistory(tx, remaining)
+          deletedAssets = await collectUnusedAssets(tx)
+        }
+        await tx.done
+        for (const id of deletedAssets) assetHashCache.delete(id)
+        return { deleted: existing.size, freedBytes }
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
+    },
+    async pruneCheckpoints(
+      rules: CheckpointPruneRules,
+      dryRun = false,
+      now = new Date(),
+    ): Promise<CheckpointPruneResult> {
+      const parsed = checkpointPruneRulesSchema.parse(rules)
+      const db = await getDatabase(),
+        tx = db.transaction(
+          dryRun ? ['checkpoints', 'backups', 'history', 'retiredChanges'] : stores,
+          dryRun ? 'readonly' : 'readwrite',
+        )
+      try {
+        const rows = (await tx.objectStore('checkpoints').getAll())
+          .map(normalizeCheckpointRow)
+          .sort(newest)
+        const revBytes = await historyBytesByRevisionInTx(tx)
+        const matchedIds = selectPruneCheckpointIds(rows, parsed, now)
+        const matchedSet = new Set(matchedIds)
+        const legacyBytes = new Map<string, number>()
+        for (const row of rows) {
+          if (row.legacy && matchedSet.has(row.id)) {
+            const legacy = await tx.objectStore('backups').get(row.id)
+            if (legacy) legacyBytes.set(row.id, utf8ByteLength(legacy))
+          }
+        }
+        const freedBytes = computeFreedHistoryBytes(rows, matchedSet, revBytes, legacyBytes)
+        let deletedAssets: string[] = []
+        if (!dryRun && matchedIds.length > 0) {
+          const writeTx = tx as Transaction
+          for (const row of rows) {
+            if (matchedSet.has(row.id)) {
+              await writeTx.objectStore('checkpoints').delete(row.id)
+              if (row.legacy) await writeTx.objectStore('backups').delete(row.id)
+            }
+          }
+          const remaining = rows.filter((row) => !matchedSet.has(row.id))
+          await truncateUnreachableHistory(writeTx, remaining)
+          deletedAssets = await collectUnusedAssets(writeTx)
+        }
+        await tx.done
+        for (const id of deletedAssets) assetHashCache.delete(id)
+        return { ids: matchedIds, deleted: matchedIds.length, freedBytes, dryRun }
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
+    },
+    async getCheckpointPolicy(): Promise<CheckpointPolicy> {
+      const tx = (await getDatabase()).transaction(['meta'], 'readonly')
+      const policy = await readPolicyInTx(tx)
+      await tx.done
+      return policy
+    },
+    async setCheckpointPolicy(policy: CheckpointPolicy): Promise<CheckpointPolicy> {
+      const parsed = checkpointPolicySchema.parse(policy)
+      const db = await getDatabase(),
+        tx = db.transaction(['meta'], 'readwrite')
+      try {
+        await tx.objectStore('meta').put(parsed, 'checkpointPolicy')
+        await tx.done
+        return parsed
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
+    },
+    async diffCheckpoint(id: string, offset = 0, limit = 50): Promise<CheckpointDiffResult> {
+      const db = await getDatabase()
+      const tx = db.transaction(['checkpoints', 'backups', 'history', ...recordStores], 'readonly')
+      try {
+        const cp = await tx.objectStore('checkpoints').get(id)
+        if (!cp) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+        const currentTables = new Map<RecordStore, Map<string, Row>>()
+        const snapshotTables = new Map<RecordStore, Map<string, Row>>()
+        for (const store of recordStores) {
+          const all = await tx.objectStore(store).getAll()
+          currentTables.set(store, new Map(all.map((row) => [row.id, row])))
+          snapshotTables.set(store, new Map(all.map((row) => [row.id, row])))
+        }
+        let snapshotLib: Library
+        if (cp.legacy) {
+          const entry = await tx.objectStore('backups').get(id)
+          snapshotLib = migrateLibrary(entry!.library)
+        } else {
+          let cursor = await tx
+            .objectStore('history')
+            .index('revision')
+            .openCursor(IDBKeyRange.lowerBound(cp.revision, true), 'prev')
+          while (cursor) {
+            const change = cursor.value
+            const table = snapshotTables.get(change.store)!
+            if (change.before) table.set(change.id, change.before)
+            else table.delete(change.id)
+            cursor = await cursor.continue()
+          }
+          const built = emptyLibrary()
+          for (const store of recordStores)
+            (built[store] as Entity[]) = [...snapshotTables.get(store)!.values()]
+              .sort((a, b) => a.position - b.position)
+              .map((row) => row.value)
+          snapshotLib = librarySchema.parse(built)
+        }
+        const currentLib = emptyLibrary()
+        for (const store of recordStores)
+          (currentLib[store] as Entity[]) = [...currentTables.get(store)!.values()]
+            .sort((a, b) => a.position - b.position)
+            .map((row) => row.value)
+        await tx.done
+        return computeCheckpointDiff(snapshotLib, currentLib, offset, limit)
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
+    },
+    async exportCheckpoint(id: string): Promise<CheckpointExportPayload> {
+      const [list, library, retired] = await Promise.all([
+        this.listBackups(),
+        this.getBackup(id),
+        this.retiredNotes(id).catch(() => [] as RetiredNote[]),
+      ])
+      const meta = list.find((entry) => entry.id === id)
+      if (!meta) throw new LocalizedError(msg('该快照已被清理，请重新打开备份列表。'))
+      return { checkpoint: meta, library, retired }
+    },
+    async getStorageBreakdown(): Promise<StorageBreakdown> {
+      const db = await getDatabase()
+      const tx = db.transaction(
+        [
+          'assets',
+          'history',
+          'retiredChanges',
+          'retiredNotes',
+          'retiredMedia',
+          'backups',
+          ...recordStores,
+        ],
+        'readonly',
+      )
+      let dbBytes = 0
+      for (const store of recordStores) {
+        const rows = await tx.objectStore(store).getAll()
+        for (const row of rows) dbBytes += utf8ByteLength(row)
+      }
+      const revBytes = await historyBytesByRevisionInTx(tx)
+      let historyBytes = 0
+      for (const bytes of revBytes.values()) historyBytes += bytes
+      const legacyBackups = await tx.objectStore('backups').getAll()
+      for (const entry of legacyBackups) historyBytes += utf8ByteLength(entry)
+      const [retiredNotesRows, retiredMediaRows, assetBlobs] = await Promise.all([
+        tx.objectStore('retiredNotes').getAll(),
+        tx.objectStore('retiredMedia').getAll(),
+        tx.objectStore('assets').getAll(),
+      ])
+      await tx.done
+      let retiredBytes = 0
+      for (const row of retiredNotesRows) retiredBytes += utf8ByteLength(row)
+      for (const row of retiredMediaRows) retiredBytes += utf8ByteLength(row)
+      const attachmentsBytes = assetBlobs.reduce((sum, blob) => sum + (blob?.size ?? 0), 0)
+      return {
+        dbBytes: dbBytes + historyBytes + retiredBytes,
+        historyBytes,
+        attachmentsBytes,
+        retiredBytes,
+        trashBytes: 0,
+      }
+    },
+    async purgeRetiredNotes(ids: string[]): Promise<RetiredPurgeResult> {
+      if (!ids.length || ids.length > 500 || new Set(ids).size !== ids.length)
+        throw new Error('invalid-data')
+      const db = await getDatabase(),
+        tx = db.transaction(stores, 'readwrite')
+      try {
+        for (const id of ids) {
+          if (await tx.objectStore('notes').get(id)) throw changed()
+        }
+        const beforeNotes = await tx.objectStore('retiredNotes').getAll()
+        const beforeMedia = await tx.objectStore('retiredMedia').getAll()
+        const beforeChanges = await tx.objectStore('retiredChanges').getAll()
+        const sumRows = (rows: readonly unknown[]) =>
+          rows.reduce<number>((sum, row) => sum + utf8ByteLength(row), 0)
+        const beforeBytes = sumRows(beforeNotes) + sumRows(beforeMedia) + sumRows(beforeChanges)
+
+        const targetSet = new Set(ids)
+        let purged = 0
+        for (const id of ids) {
+          const existing = await tx.objectStore('retiredNotes').get(id)
+          if (existing) {
+            await tx.objectStore('retiredNotes').delete(id)
+            purged += 1
+          }
+        }
+        const remainingNotes = await tx.objectStore('retiredNotes').getAll()
+        const referencedMedia = new Set<string>()
+        for (const entry of remainingNotes) {
+          for (const meta of entry.media) referencedMedia.add(meta.id)
+          if (entry.note) {
+            for (const m of entry.note.frontMedia) referencedMedia.add(m)
+            for (const m of entry.note.backMedia) referencedMedia.add(m)
+            for (const ref of entry.note.inlineMedia ?? []) referencedMedia.add(ref.mediaId)
+          }
+        }
+        for (const meta of beforeMedia) {
+          if (!referencedMedia.has(meta.id)) {
+            await tx.objectStore('retiredMedia').delete(meta.id)
+          }
+        }
+        for (const change of beforeChanges) {
+          if (targetSet.has(change.id)) {
+            await tx.objectStore('retiredChanges').delete([change.revision, change.id])
+          }
+        }
+        const deletedAssets = await collectUnusedAssets(tx)
+        const afterNotes = await tx.objectStore('retiredNotes').getAll()
+        const afterMedia = await tx.objectStore('retiredMedia').getAll()
+        const afterChanges = await tx.objectStore('retiredChanges').getAll()
+        const afterBytes = sumRows(afterNotes) + sumRows(afterMedia) + sumRows(afterChanges)
+        await tx.done
+        for (const id of deletedAssets) assetHashCache.delete(id)
+        return { purged, freedBytes: Math.max(0, beforeBytes - afterBytes) }
+      } catch (error) {
+        await abort(tx)
+        throw error
+      }
     },
     async getBackup(id: string): Promise<Library> {
       const db = await getDatabase()
@@ -1826,7 +2362,7 @@ export function createRepository(
                 ] as const) {
                   await tx.objectStore(storeName).clear()
                 }
-                const oldMeta = await tx.objectStore('meta').get('main')
+                const oldMeta = (await tx.objectStore('meta').get('main')) as Metadata | undefined
                 clearedRevision = (oldMeta?.revision ?? 0) + 1
                 await tx
                   .objectStore('meta')

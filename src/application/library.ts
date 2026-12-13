@@ -18,6 +18,12 @@ import {
   type OperationHistory,
 } from '../core/operation-history'
 import type {
+  CheckpointCreateInput,
+  CheckpointPolicy,
+  CheckpointPruneRules,
+  CheckpointUpdateInput,
+} from '../core/checkpoints'
+import type {
   LibraryState,
   LibraryDependencies,
   LibraryContext,
@@ -733,6 +739,86 @@ export function createLibraryService(state: LibraryState, dependencies: LibraryD
           backupError.value = '自动备份未能完成，请导出备份并检查存储空间。'
           if (force) throw error
         }
+      },
+      async createCheckpoint(input: CheckpointCreateInput = {}) {
+        return withExclusive(async () => {
+          const target = repository,
+            expectedScope = scope.value
+          const result = await target.createCheckpoint(input)
+          if (target === repository && expectedScope === scope.value) {
+            await refreshBackups()
+            if (target === repository && expectedScope === scope.value) backupError.value = ''
+          }
+          return result
+        })
+      },
+      async listCheckpoints() {
+        const target = repository,
+          expectedScope = scope.value,
+          request = ++backupRead
+        if (!ready.value || !target) throw new LocalizedError(msg('本地数据库尚未准备好。'))
+        const result = await target.listCheckpoints()
+        if (target === repository && expectedScope === scope.value && request === backupRead) {
+          backups.value = result.checkpoints
+        }
+        return result
+      },
+      async updateCheckpoint(input: CheckpointUpdateInput) {
+        return withExclusive(async () => {
+          const target = repository,
+            expectedScope = scope.value
+          const updated = await target.updateCheckpoint(input)
+          if (target === repository && expectedScope === scope.value) await refreshBackups()
+          return updated
+        })
+      },
+      async deleteCheckpoints(ids: string[]) {
+        return withExclusive(async () => {
+          const target = repository,
+            expectedScope = scope.value
+          const result = await target.deleteCheckpoints(ids)
+          if (target === repository && expectedScope === scope.value) await refreshBackups()
+          return result
+        })
+      },
+      async pruneCheckpoints(rules: CheckpointPruneRules, dryRun = false) {
+        if (dryRun) {
+          if (!ready.value || !repository) throw new LocalizedError(msg('本地数据库尚未准备好。'))
+          return repository.pruneCheckpoints(rules, true)
+        }
+        return withExclusive(async () => {
+          const target = repository,
+            expectedScope = scope.value
+          const result = await target.pruneCheckpoints(rules, false)
+          if (target === repository && expectedScope === scope.value) await refreshBackups()
+          return result
+        })
+      },
+      async diffCheckpoint(id: string, offset = 0, limit = 50) {
+        if (!ready.value || !repository) throw new LocalizedError(msg('本地数据库尚未准备好。'))
+        return repository.diffCheckpoint(id, offset, limit)
+      },
+      async getCheckpointPolicy() {
+        if (!ready.value || !repository) throw new LocalizedError(msg('本地数据库尚未准备好。'))
+        return repository.getCheckpointPolicy()
+      },
+      async setCheckpointPolicy(policy: CheckpointPolicy) {
+        return withExclusive(async () => {
+          return repository.setCheckpointPolicy(policy)
+        })
+      },
+      async getStorageBreakdown() {
+        if (!ready.value || !repository) throw new LocalizedError(msg('本地数据库尚未准备好。'))
+        return repository.getStorageBreakdown()
+      },
+      async purgeRetiredNotes(ids: string[]) {
+        return withExclusive(async () => {
+          const target = repository,
+            expectedScope = scope.value
+          const result = await target.purgeRetiredNotes(ids)
+          if (target === repository && expectedScope === scope.value) await refreshBackups()
+          return result
+        })
       },
       close() {
         ++epoch

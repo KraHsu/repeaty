@@ -55,6 +55,39 @@ export function createTransfersCommands(context: LibraryContext) {
         return await exportBackup(library, (id) => target.getMedia(id), retired)
       })
     },
+    async exportCheckpointArchive(
+      id: string,
+      options: TransferOptions & {
+        writable?: WritableStream<Uint8Array>
+      } = {},
+    ) {
+      return context.withExclusive(async () => {
+        const target = context.repository,
+          scope = context.scope.value
+        const payload = await target.exportCheckpoint(id)
+        if (context.repository !== target || context.scope.value !== scope)
+          throw new Error('学习库已变化，请重新导出。')
+        const { exportArchive } = await import('../core/archive')
+        return await exportArchive(payload.library, (mediaId) => target.getMedia(mediaId), {
+          ...options,
+          retired: payload.retired,
+        })
+      })
+    },
+    async exportCheckpointData(id: string) {
+      return context.withExclusive(async () => {
+        const target = context.repository,
+          scope = context.scope.value
+        const payload = await target.exportCheckpoint(id)
+        if (context.repository !== target || context.scope.value !== scope)
+          throw new Error('学习库已变化，请重新导出。')
+        return await exportBackup(
+          payload.library,
+          (mediaId) => target.getMedia(mediaId),
+          payload.retired,
+        )
+      })
+    },
     async getBackup(id: string) {
       const target = context.repository,
         scope = context.scope.value
