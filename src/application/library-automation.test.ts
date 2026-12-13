@@ -5,7 +5,7 @@ import { fixture } from '../core/test-fixtures'
 import { createRepository } from '../core/storage'
 import { createLibraryService } from './library'
 import type { AutomationCommand, AutomationRequest, AutomationScope } from '@repeaty/plugin-api'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from '../core/retirement'
 const services: ReturnType<typeof createLibraryService>[] = []
 afterEach(async () => {
   for (const service of services.splice(0)) await service.commands.close()

@@ -24,7 +24,7 @@ import { operationFor, revertOperation, replayOperation } from '../core/operatio
 import { operationHistory, MAX_OPERATION_HISTORY } from '../core/operation-history'
 import { undoReview } from '../core/scheduler'
 import { sourceAtVersion } from '../core/source-data'
-import { noteLifecycle, type RetiredNote } from '../desktop/retirement'
+import { noteLifecycle, type RetiredNote } from '../core/retirement'
 import type { Library } from '../core/model'
 import { hasAttemptBody } from '../core/practice-data'
 

@@ -4,7 +4,7 @@ import { createRepository } from './storage'
 import { createBrowserRepository } from '../browser/repository'
 import { emptyLibrary } from './model'
 import { fixture } from './test-fixtures'
-import { noteLifecycle } from '../desktop/retirement'
+import { noteLifecycle } from './retirement'
 import {
   createWorkspaceMarkdown,
   readWorkspaceMarkdown,

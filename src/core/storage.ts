@@ -6,7 +6,7 @@ import {
   materialCollectionSchema,
 } from './collection-data'
 import { msg, LocalizedError } from '../i18n'
-import { retiredNoteSchema, type RetiredNote } from '../desktop/retirement'
+import { retiredNoteSchema, type RetiredNote } from './retirement'
 import {
   captureRetiredNote,
   retiredNoteIds,

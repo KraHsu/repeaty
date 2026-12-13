@@ -12,7 +12,7 @@ import type { TransferOptions } from '../core/archive'
 import { exportBackup, type BackupData } from '../core/backups'
 import { prepareBackupRestore } from '../core/backup-restore'
 import type { LibraryContext } from './library-context'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from '../core/retirement'
 export function createTransfersCommands(context: LibraryContext) {
   const snapshotRetired = new WeakMap<
     Library,

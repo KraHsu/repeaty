@@ -252,6 +252,7 @@ describe('static isolation guard (H-33)', () => {
       '/repo/repeaty/node_modules/@tauri-apps/api/core.js',
       '@tauri-apps/api/window',
       '/repo/repeaty/src/desktop/DesktopTitlebar.vue?vue&type=script',
+      '/repo/repeaty/src/desktop/retirement.ts',
       '/repo/repeaty/src/plugins/platform-desktop.ts',
       '/repo/repeaty/src/collection-platform-desktop.ts',
       '/repo/repeaty/src/platform/desktop.ts',
@@ -265,7 +266,7 @@ describe('static isolation guard (H-33)', () => {
     }
 
     const allowed = [
-      '/repo/repeaty/src/desktop/retirement.ts',
+      '/repo/repeaty/src/core/retirement.ts',
       '/repo/repeaty/src/plugins/platform-browser.ts',
       '/repo/repeaty/src/collection-platform-browser.ts',
       '/repo/repeaty/src/platform/static.ts',

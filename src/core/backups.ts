@@ -1,6 +1,6 @@
 import { msg, LocalizedError } from '../i18n'
 import { z } from 'zod'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from './retirement'
 import {
   backupMedia,
   retiredBackupSchema,

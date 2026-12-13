@@ -1,4 +1,4 @@
-import { retiredNoteSchema, type RetiredNote } from './retirement'
+import { retiredNoteSchema, type RetiredNote } from '../core/retirement'
 import { z } from 'zod'
 import {
   cardViews,

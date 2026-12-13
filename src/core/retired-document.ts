@@ -1,5 +1,5 @@
 import type { Note } from './model'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from './retirement'
 import {
   readWorkspaceMarkdown,
   rewriteWorkspaceDocument,

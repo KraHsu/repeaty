@@ -1,4 +1,4 @@
-import { noteLifecycle } from '../desktop/retirement'
+import { noteLifecycle } from '../core/retirement'
 import { msg, LocalizedError } from '../i18n'
 import {
   deckSchema,

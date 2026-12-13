@@ -8,7 +8,7 @@ import { practiceHistoryFixture } from '../../tests/fixtures/practice-history'
 import { BrowserWorkspaceReader } from './workspace-reader'
 import { createBrowserRepository } from './repository'
 import { workspaceFixture } from './test-fixtures'
-import { noteLifecycle, type RetiredNote } from '../desktop/retirement'
+import { noteLifecycle, type RetiredNote } from '../core/retirement'
 
 let SQL: SqlJsStatic
 beforeAll(async () => {

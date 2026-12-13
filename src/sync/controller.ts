@@ -2,7 +2,7 @@ import { computed, shallowRef } from 'vue'
 import { z } from 'zod'
 import { t } from '../i18n'
 import type { Library } from '../core/model'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from '../core/retirement'
 import {
   planSync,
   type SyncChoice,

@@ -1,4 +1,4 @@
-import { noteLifecycle } from '../desktop/retirement'
+import { noteLifecycle } from '../core/retirement'
 import { msg, LocalizedError } from '../i18n'
 import { removeNotes, saveNote, type NoteInput } from '../core/model'
 import { addSource, editSourceDetails, prepareSource, replaceSourceContent } from '../core/sources'

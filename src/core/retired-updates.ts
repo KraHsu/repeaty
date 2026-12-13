@@ -1,6 +1,6 @@
 import type { Library } from './model'
 import type { Attempt } from './practice-data'
-import type { RetiredNote } from '../desktop/retirement'
+import type { RetiredNote } from './retirement'
 import { referencedSource, sourceAtVersion } from './source-data'
 import { materialLocatorMatches } from './material-data'
 

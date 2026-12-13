@@ -20,7 +20,7 @@ import {
 } from './material-organization'
 import { editNotes } from './batch'
 import { operationFor } from './operations'
-import { noteLifecycle, type RetiredNote } from '../desktop/retirement'
+import { noteLifecycle, type RetiredNote } from './retirement'
 import { canonicalAutomationValue, type AutomationIds } from './automation-data'
 import { materialCollectionSchema } from './collection-data'
 export type { AutomationIds, AutomationReceipt, AutomationResult } from './automation-data'

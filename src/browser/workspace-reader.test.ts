@@ -15,7 +15,7 @@ import { collectWorkspaceFiles, digest, MAX_FILES, MAX_SCANNED_ENTRIES } from '.
 import { parseSourceProperties } from '../core/source-properties'
 import { materialFixture } from '../../tests/fixtures/material-model'
 import { editSourceContent, type SourceDraft } from '../core/source-workbench'
-import { noteLifecycle } from '../desktop/retirement'
+import { noteLifecycle } from '../core/retirement'
 
 let SQL: SqlJsStatic
 beforeAll(async () => {
