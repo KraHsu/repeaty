@@ -60,6 +60,22 @@ struct Manifest {
 }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub stage: String,
+    pub completed_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
+}
+
+fn progress_percent(completed: u64, total: u64) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    ((completed.min(total) as u128 * 100) / (total as u128)) as u8
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub id: String,
     pub archive_path: String,
@@ -223,6 +239,16 @@ fn transfer(
     size: u64,
     cancel: &AtomicBool,
 ) -> Result<String> {
+    let mut noop = |_bytes: u64| {};
+    transfer_tracked(input, output, size, cancel, &mut noop)
+}
+fn transfer_tracked(
+    input: &mut impl Read,
+    output: &mut impl Write,
+    size: u64,
+    cancel: &AtomicBool,
+    on_chunk: &mut dyn FnMut(u64),
+) -> Result<String> {
     let mut remaining = size;
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
@@ -236,6 +262,7 @@ fn transfer(
         output.write_all(&buffer[..read])?;
         hash.update(&buffer[..read]);
         remaining -= read as u64;
+        on_chunk(read as u64);
     }
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -442,16 +469,40 @@ impl<W: Write> Write for HashWriter<W> {
     }
 }
 pub fn create(library: &Library, target: &Path, cancel: &AtomicBool) -> Result<Summary> {
-    create_with_hook(library, target, cancel, |_| Ok(()))
+    create_with_hook_and_progress(library, target, cancel, |_| Ok(()), &mut |_| {})
 }
+pub fn create_with_progress(
+    library: &Library,
+    target: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Summary> {
+    create_with_hook_and_progress(library, target, cancel, |_| Ok(()), on_progress)
+}
+#[cfg(test)]
 fn create_with_hook(
     library: &Library,
     target: &Path,
     cancel: &AtomicBool,
+    checkpoint: impl FnMut(&str) -> Result<()>,
+) -> Result<Summary> {
+    create_with_hook_and_progress(library, target, cancel, checkpoint, &mut |_| {})
+}
+fn create_with_hook_and_progress(
+    library: &Library,
+    target: &Path,
+    cancel: &AtomicBool,
     mut checkpoint: impl FnMut(&str) -> Result<()>,
+    on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Summary> {
     library.guard(&library.token)?;
     cancelled(cancel)?;
+    on_progress(Progress {
+        stage: "preparing".into(),
+        completed_bytes: 0,
+        total_bytes: 0,
+        percent: 0,
+    });
     let pending: bool = library.db.connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM publications WHERE status='pending')",
         [],
@@ -467,6 +518,12 @@ fn create_with_hook(
     let scratch = Scratch::new(target.parent().ok_or(Error("invalid-path"))?)?;
     let snapshot = scratch.0.join("state.sqlite3");
     let (original, dirs) = inventory(&library.anchor, &library.db.connection, cancel)?;
+    on_progress(Progress {
+        stage: "snapshotting".into(),
+        completed_bytes: 0,
+        total_bytes: 0,
+        percent: 5,
+    });
     library
         .db
         .connection
@@ -525,13 +582,38 @@ fn create_with_hook(
     output.write_all(MAGIC)?;
     output.write_all(&(raw.len() as u64).to_le_bytes())?;
     output.write_all(&raw)?;
+    on_progress(Progress {
+        stage: "streaming".into(),
+        completed_bytes: 0,
+        total_bytes,
+        percent: 10,
+    });
+    let mut completed_bytes = 0u64;
+    let mut last_emitted = 0u64;
     for entry in &manifest.files {
         let mut input = if entry.path == ".repeaty/state.sqlite3" {
             open_file(&scratch_dir, "state.sqlite3")?
         } else {
             open_file(&library.anchor, &entry.path)?
         };
-        if transfer(&mut input, &mut output, entry.size, cancel)? != entry.sha256
+        let mut on_chunk = |bytes: u64| {
+            completed_bytes = completed_bytes.saturating_add(bytes);
+            if completed_bytes.saturating_sub(last_emitted) >= 256 * 1024
+                || completed_bytes >= total_bytes
+            {
+                last_emitted = completed_bytes;
+                let stream_pct = progress_percent(completed_bytes, total_bytes);
+                let percent = 10u8.saturating_add((u16::from(stream_pct) * 80 / 100) as u8);
+                on_progress(Progress {
+                    stage: "streaming".into(),
+                    completed_bytes,
+                    total_bytes,
+                    percent: percent.min(90),
+                });
+            }
+        };
+        if transfer_tracked(&mut input, &mut output, entry.size, cancel, &mut on_chunk)?
+            != entry.sha256
             || input.metadata()?.len() != entry.size
         {
             return Err(Error("backup-files-changed"));
@@ -541,6 +623,12 @@ fn create_with_hook(
     let digest = format!("{:x}", output.hash.finalize());
     drop(output.inner);
     checkpoint("streamed")?;
+    on_progress(Progress {
+        stage: "verifying".into(),
+        completed_bytes: total_bytes,
+        total_bytes,
+        percent: 95,
+    });
     if inventory(&library.anchor, &library.db.connection, cancel)? != (original, dirs) {
         return Err(Error("backup-files-changed"));
     }
@@ -549,6 +637,12 @@ fn create_with_hook(
     cancelled(cancel)?;
     atomic::publish_new(&archive, &target)?;
     files::sync_directory(target.parent().unwrap())?;
+    on_progress(Progress {
+        stage: "finalizing".into(),
+        completed_bytes: total_bytes,
+        total_bytes,
+        percent: 100,
+    });
     summary(&target, &manifest, digest)
 }
 fn validate_manifest(manifest: &Manifest) -> Result<()> {
@@ -627,7 +721,11 @@ fn open_new_output(path: &Path) -> std::io::Result<File> {
 /// Stream-verifies every entry in the archive, hashing non-metadata payloads directly
 /// to `std::io::sink()` and extracting only `workspace.json` + `.repeaty/state.sqlite3`
 /// to disposable scratch without `sync_all()`.
-fn verify_streaming(path: &Path, cancel: &AtomicBool) -> Result<(Manifest, String)> {
+fn verify_streaming(
+    path: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<(Manifest, String)> {
     cancelled(cancel)?;
     let file = files::regular_file(path)?;
     regular(&file)?;
@@ -637,18 +735,48 @@ fn verify_streaming(path: &Path, cancel: &AtomicBool) -> Result<(Manifest, Strin
         hash: Sha256::new(),
     };
     let manifest = read_manifest(&mut input, before.len())?;
+    let total_bytes = manifest.total_bytes;
+    on_progress(Progress {
+        stage: "verifying".into(),
+        completed_bytes: 0,
+        total_bytes,
+        percent: 0,
+    });
     let scratch = Scratch::new_unsynced(&std::env::temp_dir())?;
     create_scratch_dir(&scratch.0.join(".repeaty"))?;
+    let mut completed_bytes = 0u64;
+    let mut last_emitted = 0u64;
     for entry in &manifest.files {
         cancelled(cancel)?;
+        let mut on_chunk = |bytes: u64| {
+            completed_bytes = completed_bytes.saturating_add(bytes);
+            if completed_bytes.saturating_sub(last_emitted) >= 256 * 1024
+                || completed_bytes >= total_bytes
+            {
+                last_emitted = completed_bytes;
+                let pct = progress_percent(completed_bytes, total_bytes);
+                on_progress(Progress {
+                    stage: "verifying".into(),
+                    completed_bytes,
+                    total_bytes,
+                    percent: ((u16::from(pct) * 90) / 100) as u8,
+                });
+            }
+        };
         let digest = if matches!(
             entry.path.as_str(),
             "workspace.json" | ".repeaty/state.sqlite3"
         ) {
             let mut file = open_new_output(&scratch.0.join(&entry.path))?;
-            transfer(&mut input, &mut file, entry.size, cancel)?
+            transfer_tracked(&mut input, &mut file, entry.size, cancel, &mut on_chunk)?
         } else {
-            transfer(&mut input, &mut std::io::sink(), entry.size, cancel)?
+            transfer_tracked(
+                &mut input,
+                &mut std::io::sink(),
+                entry.size,
+                cancel,
+                &mut on_chunk,
+            )?
         };
         if digest != entry.sha256 {
             return Err(corrupt());
@@ -662,6 +790,12 @@ fn verify_streaming(path: &Path, cancel: &AtomicBool) -> Result<(Manifest, Strin
         return Err(Error("backup-files-changed"));
     }
     validate_database(&scratch.0, &manifest)?;
+    on_progress(Progress {
+        stage: "finalizing".into(),
+        completed_bytes: total_bytes,
+        total_bytes,
+        percent: 100,
+    });
     Ok((manifest, format!("{:x}", input.hash.finalize())))
 }
 fn unpack(
@@ -669,6 +803,15 @@ fn unpack(
     destination: &Path,
     cancel: &AtomicBool,
     durable: bool,
+) -> Result<(Manifest, String)> {
+    unpack_with_progress(path, destination, cancel, durable, &mut |_| {})
+}
+fn unpack_with_progress(
+    path: &Path,
+    destination: &Path,
+    cancel: &AtomicBool,
+    durable: bool,
+    on_progress: &mut dyn FnMut(Progress),
 ) -> Result<(Manifest, String)> {
     cancelled(cancel)?;
     let file = files::regular_file(path)?;
@@ -679,6 +822,13 @@ fn unpack(
         hash: Sha256::new(),
     };
     let manifest = read_manifest(&mut input, before.len())?;
+    let total_bytes = manifest.total_bytes;
+    on_progress(Progress {
+        stage: "unpacking".into(),
+        completed_bytes: 0,
+        total_bytes,
+        percent: 0,
+    });
     let mut dirs = manifest.directories.clone();
     dirs.sort_by_key(|dir| dir.split('/').count());
     for dir in dirs {
@@ -688,10 +838,29 @@ fn unpack(
             create_scratch_dir(&destination.join(dir))?;
         }
     }
+    let mut completed_bytes = 0u64;
+    let mut last_emitted = 0u64;
     for entry in &manifest.files {
         cancelled(cancel)?;
         let mut file = open_new_output(&destination.join(&entry.path))?;
-        if transfer(&mut input, &mut file, entry.size, cancel)? != entry.sha256 {
+        let mut on_chunk = |bytes: u64| {
+            completed_bytes = completed_bytes.saturating_add(bytes);
+            if completed_bytes.saturating_sub(last_emitted) >= 256 * 1024
+                || completed_bytes >= total_bytes
+            {
+                last_emitted = completed_bytes;
+                let pct = progress_percent(completed_bytes, total_bytes);
+                on_progress(Progress {
+                    stage: "unpacking".into(),
+                    completed_bytes,
+                    total_bytes,
+                    percent: ((u16::from(pct) * 85) / 100) as u8,
+                });
+            }
+        };
+        if transfer_tracked(&mut input, &mut file, entry.size, cancel, &mut on_chunk)?
+            != entry.sha256
+        {
             return Err(corrupt());
         }
         if durable {
@@ -705,6 +874,12 @@ fn unpack(
     {
         return Err(Error("backup-files-changed"));
     }
+    on_progress(Progress {
+        stage: "verifying".into(),
+        completed_bytes: total_bytes,
+        total_bytes,
+        percent: 90,
+    });
     validate_database(destination, &manifest)?;
     Ok((manifest, format!("{:x}", input.hash.finalize())))
 }
@@ -776,7 +951,14 @@ pub fn inspect(path: &Path) -> Result<Summary> {
     inspect_with_cancel(path, &AtomicBool::new(false))
 }
 pub fn inspect_with_cancel(path: &Path, cancel: &AtomicBool) -> Result<Summary> {
-    let (manifest, digest) = verify_streaming(path, cancel)?;
+    inspect_with_progress(path, cancel, &mut |_| {})
+}
+pub fn inspect_with_progress(
+    path: &Path,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Summary> {
+    let (manifest, digest) = verify_streaming(path, cancel, on_progress)?;
     summary(path, &manifest, digest)
 }
 fn read_manifest(input: &mut impl Read, total_length: u64) -> Result<Manifest> {
@@ -816,12 +998,21 @@ pub fn restore(
     expected: &str,
     cancel: &AtomicBool,
 ) -> Result<PathBuf> {
+    restore_with_progress(archive, target, expected, cancel, &mut |_| {})
+}
+pub fn restore_with_progress(
+    archive: &Path,
+    target: &Path,
+    expected: &str,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<PathBuf> {
     if !hash_valid(expected) {
         return Err(Error("backup-confirmation-required"));
     }
     let target = target_path(target)?;
     let scratch = Scratch::new(target.parent().unwrap())?;
-    let (_, digest) = unpack(archive, &scratch.0, cancel, true)?;
+    let (manifest, digest) = unpack_with_progress(archive, &scratch.0, cancel, true, on_progress)?;
     if digest != expected {
         return Err(Error("backup-files-changed"));
     }
@@ -861,6 +1052,12 @@ pub fn restore(
     cancelled(cancel)?;
     atomic::publish_new(&scratch.0, &target)?;
     files::sync_directory(target.parent().unwrap())?;
+    on_progress(Progress {
+        stage: "finalizing".into(),
+        completed_bytes: manifest.total_bytes,
+        total_bytes: manifest.total_bytes,
+        percent: 100,
+    });
     Ok(target)
 }
 fn strings(value: &Value, output: &mut String) {
@@ -1029,6 +1226,16 @@ pub fn restore_items_with_cancel(
     paths: &[String],
     cancel: &AtomicBool,
 ) -> Result<Value> {
+    restore_items_with_progress(archive, target, expected, paths, cancel, &mut |_| {})
+}
+pub fn restore_items_with_progress(
+    archive: &Path,
+    target: &Path,
+    expected: &str,
+    paths: &[String],
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Value> {
     if paths.is_empty()
         || paths.len() > 1000
         || !hash_valid(expected)
@@ -1039,7 +1246,8 @@ pub fn restore_items_with_cancel(
     let target = target_path(target)?;
     let source = Scratch::new_unsynced(target.parent().unwrap())?;
     let output = Scratch::new(target.parent().unwrap())?;
-    let (manifest, digest) = unpack(archive, &source.0, cancel, false)?;
+    let (manifest, digest) =
+        unpack_with_progress(archive, &source.0, cancel, false, on_progress)?;
     if digest != expected {
         return Err(Error("backup-files-changed"));
     }
@@ -1272,6 +1480,12 @@ pub fn restore_items_with_cancel(
     }
     cancelled(cancel)?;
     atomic::publish_new(&output.0, &target)?;
+    on_progress(Progress {
+        stage: "finalizing".into(),
+        completed_bytes: manifest.total_bytes,
+        total_bytes: manifest.total_bytes,
+        percent: 100,
+    });
     Ok(json!({"path":path_text(&target)?,"files":copied}))
 }
 
