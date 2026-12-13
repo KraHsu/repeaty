@@ -54,7 +54,6 @@ import {
 } from './workspaces'
 const props = defineProps<{
   workspace: ReturnType<typeof useLibrary>
-  beforeChange?: () => boolean | Promise<boolean>
 }>()
 const emit = defineEmits<{ changed: [] }>()
 const inspector = createInspector()
