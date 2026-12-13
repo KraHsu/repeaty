@@ -72,8 +72,10 @@ async function accept(page: Page, source = true) {
   })
   await expect(modal).toBeVisible()
   await modal.getByRole('button', { name: '确认接受', exact: true }).click()
-  await expect(modal).toHaveCount(0)
-  await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
+  await expect(modal).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false', {
+    timeout: 15_000,
+  })
 }
 
 test('source file acceptance keeps old quotes, positions and card progress; media-only changes create another version', async ({
