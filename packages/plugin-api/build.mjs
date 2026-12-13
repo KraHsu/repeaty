@@ -6,8 +6,11 @@ import { readFile, writeFile, mkdir, rm, readdir, lstat, realpath } from 'node:f
 import { spawn } from 'node:child_process'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { watch } from 'node:fs'
+import { watch, existsSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+
+const reservedPluginIds = new Set(['flashcard', 'unavailable'])
+const reservedWindowsDeviceName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/
 
 const runtimeExports = [
   't',
@@ -84,8 +87,14 @@ export async function buildPlugin(directory, { outdir } = {}) {
     })
   }
   const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'))
-  if (!/^[a-z][a-z0-9-]{0,63}$/.test(manifest.id) || manifest.apiVersion !== 1)
+  if (
+    typeof manifest.id !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,63}$/.test(manifest.id) ||
+    manifest.apiVersion !== 1
+  )
     throw new Error('Invalid plugin manifest')
+  if (reservedPluginIds.has(manifest.id) || reservedWindowsDeviceName.test(manifest.id))
+    throw new Error(`Reserved plugin id: ${manifest.id}`)
   if (
     typeof manifest.author !== 'string' ||
     !manifest.author.trim() ||
@@ -117,17 +126,26 @@ export async function buildPlugin(directory, { outdir } = {}) {
         },
         load(id) {
           if (id === sdk)
-            return (
-              'const api = __repeatySdkContext_v1__;\n' +
-              runtimeExports.map((name) => `export const ${name} = api.${name};`).join('\n')
-            )
+            return {
+              code: runtimeExports
+                .map(
+                  (name) =>
+                    `export const ${name} = /*#__PURE__*/ (() => __repeatySdkContext_v1__.${name})();`,
+                )
+                .join('\n'),
+              moduleSideEffects: false,
+            }
           if (id === vueRuntime)
-            return Object.keys(sharedVue)
-              .filter((name) => /^[a-zA-Z_$][\w$]*$/.test(name) && name !== 'default')
-              .map(
-                (name) => `export const ${name} = globalThis.__REPEATY_PLUGIN_HOST__.vue.${name};`,
-              )
-              .join('\n')
+            return {
+              code: Object.keys(sharedVue)
+                .filter((name) => /^[a-zA-Z_$][\w$]*$/.test(name) && name !== 'default')
+                .map(
+                  (name) =>
+                    `export const ${name} = /*#__PURE__*/ (() => globalThis.__REPEATY_PLUGIN_HOST__.vue.${name})();`,
+                )
+                .join('\n'),
+              moduleSideEffects: false,
+            }
         },
       },
       vue(),
@@ -248,7 +266,9 @@ if (
   else {
     let running = false,
       dirty = false,
-      timer
+      timer,
+      suppressAssetsUntil = 0,
+      assetsWatcher
     const rebuild = async () => {
       if (running) {
         dirty = true
@@ -262,6 +282,8 @@ if (
           console.log('Plugin built. Rescan or reload it in Repeaty.')
         } catch (error) {
           console.error(error instanceof Error ? error.message : error)
+        } finally {
+          suppressAssetsUntil = Date.now() + 250
         }
       } while (dirty)
       running = false
@@ -272,14 +294,40 @@ if (
         void rebuild()
       }, 150)
     }
+    const scheduleAssetChange = () => {
+      if (running || Date.now() < suppressAssetsUntil) return
+      schedule()
+    }
+    const assetsDir = join(directory, 'assets')
+    const syncAssetsWatcher = () => {
+      if (existsSync(assetsDir)) {
+        if (!assetsWatcher) {
+          try {
+            assetsWatcher = watch(assetsDir, { recursive: true }, scheduleAssetChange)
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error
+          }
+        }
+      } else if (assetsWatcher) {
+        assetsWatcher.close()
+        assetsWatcher = undefined
+      }
+    }
+    syncAssetsWatcher()
     const watchers = [
       watch(join(directory, 'src'), { recursive: true }, schedule),
       watch(directory, (_event, name) => {
-        if (['manifest.json', 'README.md'].includes(String(name))) schedule()
+        const entry = String(name)
+        if (['manifest.json', 'README.md', 'package.json'].includes(entry)) schedule()
+        else if (entry === 'assets') {
+          syncAssetsWatcher()
+          scheduleAssetChange()
+        }
       }),
     ]
     const stop = () => {
       clearTimeout(timer)
+      assetsWatcher?.close()
       for (const watcher of watchers) watcher.close()
     }
     process.once('SIGINT', () => {

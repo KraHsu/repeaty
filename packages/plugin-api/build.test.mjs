@@ -267,3 +267,73 @@ export default () => {
     else globalThis.__REPEATY_PLUGIN_HOST__ = previous
   }
 })
+
+test('tree-shakes unused SDK and Vue runtime bindings out of built plugin bundles', async () => {
+  const directory = await project()
+  await writeFile(
+    join(directory, 'src/index.ts'),
+    `import { h } from 'vue'
+import { UiButton } from '@repeaty/plugin-api'
+export default () => h(UiButton, { variant: 'primary' }, 'Go')
+`,
+  )
+  const { main } = await buildPlugin(directory)
+  assert.match(main, /__REPEATY_PLUGIN_HOST__\.vue\.h\b/)
+  assert.match(main, /__repeatySdkContext_v1__\.UiButton\b/)
+  for (const unused of [
+    'BaseTransition',
+    'KeepAlive',
+    'Teleport',
+    'defineCustomElement',
+    'registerSourceConnector',
+    'nativePlugin',
+    'PracticeHistory',
+    'pluginFiles',
+  ]) {
+    assert.equal(main.includes(unused), false, `Unused export ${unused} should be tree-shaken`)
+  }
+  const previous = globalThis.__REPEATY_PLUGIN_HOST__
+  const current = { UiButton: { name: 'HostUiButton' } }
+  globalThis.__REPEATY_PLUGIN_HOST__ = {
+    current,
+    vue: { h: (type, props, children) => ({ type, props, children }) },
+  }
+  try {
+    const { default: render } = await import(
+      'data:text/javascript;base64,' + Buffer.from(main).toString('base64')
+    )
+    assert.deepEqual(render(), {
+      type: current.UiButton,
+      props: { variant: 'primary' },
+      children: 'Go',
+    })
+  } finally {
+    if (previous === undefined) delete globalThis.__REPEATY_PLUGIN_HOST__
+    else globalThis.__REPEATY_PLUGIN_HOST__ = previous
+  }
+})
+
+test('rejects reserved plugin IDs and Windows device names before compiling', async () => {
+  const directory = await project()
+  const file = join(directory, 'manifest.json')
+  const manifest = JSON.parse(await readFile(file, 'utf8'))
+  for (const id of [
+    'flashcard',
+    'unavailable',
+    'con',
+    'prn',
+    'aux',
+    'nul',
+    'com1',
+    'com9',
+    'lpt1',
+    'lpt9',
+  ]) {
+    await writeFile(file, JSON.stringify({ ...manifest, id }))
+    await assert.rejects(buildPlugin(directory), /Reserved plugin id/)
+    await assert.rejects(readFile(join(directory, 'dist/main.js')), { code: 'ENOENT' })
+  }
+  await writeFile(file, JSON.stringify({ ...manifest, id: 'con-helper' }))
+  const bundle = await buildPlugin(directory)
+  assert.equal(bundle.manifest.id, 'con-helper')
+})
