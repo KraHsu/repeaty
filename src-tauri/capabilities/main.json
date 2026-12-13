@@ -10,7 +10,6 @@
     "allow-mcp-status",
     "allow-mcp-start",
     "allow-mcp-stop",
-    "allow-mcp-configuration",
     "allow-mcp-client-configuration",
     "core:default",
     "core:window:allow-minimize",

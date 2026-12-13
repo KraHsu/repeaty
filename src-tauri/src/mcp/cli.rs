@@ -145,7 +145,12 @@ fn read_bounded(reader: impl Read) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
-fn arguments(input: Option<Input>) -> Result<Map<String, Value>, &'static str> {
+fn arguments_with_stdin(
+    command: &str,
+    input: Option<Input>,
+    stdin_is_terminal: bool,
+    read_stdin: impl FnOnce() -> Result<Vec<u8>, &'static str>,
+) -> Result<Map<String, Value>, &'static str> {
     let bytes = match input {
         Some(Input::Json(value)) => {
             if value.len() > MAX_REQUEST_BODY {
@@ -156,8 +161,9 @@ fn arguments(input: Option<Input>) -> Result<Map<String, Value>, &'static str> {
         Some(Input::File(path)) => {
             read_bounded(std::fs::File::open(path).map_err(|_| "invalid-arguments")?)?
         }
-        Some(Input::Stdin) => read_bounded(std::io::stdin().lock())?,
-        None if !std::io::stdin().is_terminal() => read_bounded(std::io::stdin().lock())?,
+        Some(Input::Stdin) => read_stdin()?,
+        None if command == "status" => Vec::new(),
+        None if !stdin_is_terminal => read_stdin()?,
         None => Vec::new(),
     };
     if bytes.is_empty() {
@@ -168,6 +174,12 @@ fn arguments(input: Option<Input>) -> Result<Map<String, Value>, &'static str> {
         .as_object()
         .cloned()
         .ok_or("invalid-arguments")
+}
+
+fn arguments(command: &str, input: Option<Input>) -> Result<Map<String, Value>, &'static str> {
+    arguments_with_stdin(command, input, std::io::stdin().is_terminal(), || {
+        read_bounded(std::io::stdin().lock())
+    })
 }
 
 fn tool(command: &str) -> &'static str {
@@ -225,7 +237,7 @@ fn result(arguments_os: Vec<OsString>) -> Result<Value, String> {
         }
         _ => {}
     }
-    let payload = arguments(options.input)?;
+    let payload = arguments(&options.command, options.input)?;
     let options = Options {
         input: None,
         ..options
@@ -312,9 +324,28 @@ mod tests {
     }
 
     #[test]
+    fn status_command_never_reads_non_terminal_stdin_when_input_is_omitted() {
+        let status_args = arguments_with_stdin("status", None, false, || {
+            panic!("status without explicit input must not block on stdin")
+        })
+        .unwrap();
+        assert!(status_args.is_empty());
+
+        let query_args = arguments_with_stdin("query", None, false, || {
+            Ok(br#"{"kind":"library"}"#.to_vec())
+        })
+        .unwrap();
+        assert_eq!(query_args["kind"], "library");
+    }
+
+    #[test]
     fn payload_is_one_bounded_json_object_and_does_not_echo_private_text() {
         assert_eq!(
-            arguments(Some(Input::Json("{\"kind\":\"materials\"}".into()))).unwrap()["kind"],
+            arguments(
+                "query",
+                Some(Input::Json("{\"kind\":\"materials\"}".into()))
+            )
+            .unwrap()["kind"],
             "materials"
         );
         for value in [
@@ -324,7 +355,7 @@ mod tests {
             " ".repeat(MAX_REQUEST_BODY + 1),
         ] {
             assert_eq!(
-                arguments(Some(Input::Json(value))).unwrap_err(),
+                arguments("query", Some(Input::Json(value))).unwrap_err(),
                 "invalid-arguments"
             );
         }

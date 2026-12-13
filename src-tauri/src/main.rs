@@ -102,14 +102,6 @@ fn mcp_stop(
     Ok(state.mcp.stop())
 }
 #[tauri::command]
-fn mcp_configuration(
-    window: tauri::WebviewWindow,
-    state: State<'_, Desktop>,
-) -> Result<serde_json::Value, String> {
-    main_window(&window)?;
-    state.mcp.configuration().map_err(str::to_owned)
-}
-#[tauri::command]
 fn mcp_client_configuration(
     window: tauri::WebviewWindow,
     state: State<'_, Desktop>,
@@ -371,7 +363,6 @@ fn main() {
             mcp_status,
             mcp_start,
             mcp_stop,
-            mcp_configuration,
             mcp_client_configuration,
             export_begin,
             export_write,
