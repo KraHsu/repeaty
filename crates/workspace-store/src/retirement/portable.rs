@@ -1,6 +1,9 @@
 //! Full retired exports are explicit. Triggers record only changed retirement rows,
 //! so ordinary grading never reads full attempts or scans the retirement archive.
-use crate::error::{Error, Result};
+use crate::{
+    db_util,
+    error::{Error, Result},
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -41,12 +44,7 @@ pub fn history_schema(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS retired_history_baseline(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL);
         INSERT OR IGNORE INTO retired_history_baseline SELECT 1,revision FROM workspace WHERE id=1;")?;
     for (table, columns) in TABLES {
-        let exists: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [table],
-            |row| row.get(0),
-        )?;
-        if !exists {
+        if !db_util::table_exists(db, table)? {
             continue;
         }
         for event in ["INSERT", "UPDATE", "DELETE"] {
@@ -67,13 +65,7 @@ pub fn history_schema(db: &Connection) -> Result<()> {
             };
             let trigger_name = format!("{table}_history_{event}");
             if *table == "retired_records" && event == "INSERT" {
-                let prior_sql: Option<String> = db
-                    .query_row(
-                        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
-                        [&trigger_name],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
+                let prior_sql = db_util::schema_object_sql(db, "trigger", &trigger_name)?;
                 if prior_sql
                     .as_deref()
                     .is_some_and(|sql| sql.contains("WHERE json_array(store,id)="))

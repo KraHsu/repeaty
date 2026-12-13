@@ -51,28 +51,7 @@ pub fn verify(root: &Dir, observations: &[Observation]) -> Result<()> {
     Ok(())
 }
 pub fn mime(path: &str) -> Result<&'static str> {
-    Ok(
-        match path
-            .rsplit('.')
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "mp3" => "audio/mpeg",
-            "wav" => "audio/wav",
-            "ogg" | "oga" => "audio/ogg",
-            "m4a" | "mp4" => "audio/mp4",
-            "webm" => "audio/webm",
-            "flac" => "audio/flac",
-            "aac" => "audio/aac",
-            _ => return Err(Error::invalid()),
-        },
-    )
+    files::working_media_mime_for_path(path).ok_or_else(Error::invalid)
 }
 
 #[cfg(test)]
