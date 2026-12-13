@@ -210,7 +210,9 @@ async function documentBodies(env: Environment, snapshot: SyncSnapshot) {
   )
   const bodies: Record<string, string> = Object.create(null)
   if (!required.size) return bodies
-  const inventory = await sync<{ objects: SyncObject[]; chunkSize: number }>(env, 'objects/info')
+  const inventory = await sync<{ objects: SyncObject[]; chunkSize: number }>(env, 'objects/info', {
+    includeStaged: true,
+  })
   for (const hash of required) {
     const object = inventory.objects.find(
       (entry) => entry.kind === 'document' && entry.hash === hash,

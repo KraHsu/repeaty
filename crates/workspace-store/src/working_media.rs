@@ -2,7 +2,7 @@ use crate::{
     error::{Error, Result},
     files,
 };
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 use std::{
     io,
@@ -26,46 +26,14 @@ pub fn read(root: &Dir, path: &str) -> Result<Option<Vec<u8>>> {
     {
         return Err(Error::invalid());
     }
-    let mut parts = Path::new(path).components().peekable();
-    let mut parent = root.try_clone()?;
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            let mut options = OpenOptions::new();
-            options.read(true);
-            #[cfg(unix)]
-            {
-                use cap_std::fs::OpenOptionsExt;
-                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-            }
-            #[cfg(windows)]
-            {
-                use cap_std::fs::OpenOptionsExt;
-                options.custom_flags(0x00200000);
-            }
-            return match parent.open_with(part.as_os_str(), &options) {
-                Ok(file) => Ok(Some(files::read_stable_file(
-                    file.into_std(),
-                    if matches!(
-                        path.rsplit('.').next(),
-                        Some("pdf" | "epub" | "html" | "bin")
-                    ) {
-                        crate::records::MAX_DOCUMENT as u64
-                    } else {
-                        crate::records::MAX_MEDIA as u64
-                    },
-                )?)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                Err(error) => Err(error.into()),
-            };
-        }
-        let file = parent.try_clone()?.into_std_file();
-        parent = match cap_primitives::fs::open_dir_nofollow(&file, Path::new(part.as_os_str())) {
-            Ok(dir) => Dir::from_std_file(dir),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
+    match files::open_cap_regular(root, path) {
+        Ok(file) => Ok(Some(files::read_stable_file(
+            file,
+            files::media_size_limit_for_path(path),
+        )?)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
-    Err(Error::invalid())
 }
 pub fn verify(root: &Dir, observations: &[Observation]) -> Result<()> {
     if observations.len() > 64 {
@@ -139,6 +107,12 @@ mod tests {
         let oversized = fs::File::create(temp.path().join("assets/large.wav")).unwrap();
         oversized.set_len(10 * 1024 * 1024 + 1).unwrap();
         assert!(read(&root, "assets/large.wav").is_err());
+        let upper_pdf = fs::File::create(temp.path().join("assets/book.PDF")).unwrap();
+        upper_pdf.set_len(10 * 1024 * 1024 + 1).unwrap();
+        assert_eq!(
+            read(&root, "assets/book.PDF").unwrap().unwrap().len(),
+            10 * 1024 * 1024 + 1
+        );
         assert!(mime("assets/script.svg").is_err());
     }
 

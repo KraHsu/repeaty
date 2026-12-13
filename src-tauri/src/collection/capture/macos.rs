@@ -63,6 +63,25 @@ unsafe fn attribute(element: CFTypeRef, name: &std::ffi::CStr) -> Result<Owned> 
     }
     Ok(Owned(value))
 }
+unsafe fn cf_string(value: &Owned, limit: usize) -> Result<String> {
+    if unsafe { CFGetTypeID(value.0) != CFStringGetTypeID() } {
+        return Err("selection-unavailable".into());
+    }
+    let length = unsafe { CFStringGetLength(value.0) };
+    if length < 0 || length as usize > limit {
+        return Err("capture-size-limit".into());
+    }
+    let capacity = unsafe { CFStringGetMaximumSizeForEncoding(length, 0x08000100) } + 1;
+    if capacity < 1 || capacity as usize > limit * 4 + 1 {
+        return Err("capture-size-limit".into());
+    }
+    let mut bytes = vec![0u8; capacity as usize];
+    if unsafe { !CFStringGetCString(value.0, bytes.as_mut_ptr().cast(), capacity, 0x08000100) } {
+        return Err("selection-unavailable".into());
+    }
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    String::from_utf8(bytes[..end].to_vec()).map_err(|_| "selection-unavailable".into())
+}
 pub fn selection(limit: usize) -> Result<String> {
     if permission() != "granted" {
         return Err("accessibility-required".into());
@@ -74,23 +93,17 @@ pub fn selection(limit: usize) -> Result<String> {
         }
         let _ = AXUIElementSetMessagingTimeout(system.0, 0.8);
         let focused = attribute(system.0, c"AXFocusedUIElement")?;
+        let _ = AXUIElementSetMessagingTimeout(focused.0, 0.8);
+        // Password inputs must never be collected.
+        for attr in [c"AXRole", c"AXSubrole"] {
+            if let Ok(role) = attribute(focused.0, attr)
+                && let Ok(text) = cf_string(&role, 128)
+                && text == "AXSecureTextField"
+            {
+                return Err("selection-protected".into());
+            }
+        }
         let value = attribute(focused.0, c"AXSelectedText")?;
-        if CFGetTypeID(value.0) != CFStringGetTypeID() {
-            return Err("selection-unavailable".into());
-        }
-        let length = CFStringGetLength(value.0);
-        if length < 0 || length as usize > limit {
-            return Err("capture-size-limit".into());
-        }
-        let capacity = CFStringGetMaximumSizeForEncoding(length, 0x08000100) + 1;
-        if capacity < 1 || capacity as usize > limit * 4 + 1 {
-            return Err("capture-size-limit".into());
-        }
-        let mut bytes = vec![0u8; capacity as usize];
-        if !CFStringGetCString(value.0, bytes.as_mut_ptr().cast(), capacity, 0x08000100) {
-            return Err("selection-unavailable".into());
-        }
-        let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-        String::from_utf8(bytes[..end].to_vec()).map_err(|_| "selection-unavailable".into())
+        cf_string(&value, limit)
     }
 }

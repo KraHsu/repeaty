@@ -114,13 +114,30 @@ fn native_file(path: &Path) -> bool {
         ) && std::fs::metadata(path).is_ok_and(|value| value.permissions().mode() & 0o111 != 0)
     }
 }
+fn expected_executable_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        name.eq_ignore_ascii_case("codex.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        name == "codex"
+    }
+}
 pub(super) fn resolve_executable(explicit: Option<&str>) -> Result<PathBuf> {
     if let Some(value) = explicit {
         let path = PathBuf::from(value);
-        if !path.is_absolute() || !native_file(&path) {
+        if !path.is_absolute() || !expected_executable_name(&path) || !native_file(&path) {
             return Err("model-codex-executable".into());
         }
-        return std::fs::canonicalize(path).map_err(|_| "model-codex-executable".into());
+        let resolved = std::fs::canonicalize(path).map_err(|_| "model-codex-executable")?;
+        if !expected_executable_name(&resolved) || !native_file(&resolved) {
+            return Err("model-codex-executable".into());
+        }
+        return Ok(resolved);
     }
     let filename = if cfg!(windows) { "codex.exe" } else { "codex" };
     let mut candidates = Vec::new();
@@ -407,7 +424,7 @@ impl Client {
         if value.get("method").is_none() {
             let id = value["id"].as_u64().ok_or("model-codex-protocol")?;
             if let Some(reply) = self.pending.lock().map_err(|_| "model-failed")?.remove(&id) {
-                let result = if value.get("error").is_some() {
+                let result = if value.get("error").is_some_and(|v| !v.is_null()) {
                     Err("model-codex-request".into())
                 } else {
                     Ok(value["result"].clone())
@@ -555,28 +572,26 @@ impl Manager {
     pub fn new(directory: PathBuf) -> Result<Self> {
         Self::new_with_proxy(directory, crate::proxy::ProxyManager::default_in_memory())
     }
+    #[cfg(test)]
+    pub(super) async fn lock_starting_for_test(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.starting.lock().await
+    }
     pub fn new_with_proxy(
         directory: PathBuf,
         proxy: Arc<crate::proxy::ProxyManager>,
     ) -> Result<Self> {
         std::fs::create_dir_all(&directory).map_err(|_| "model-storage-error")?;
         let path = directory.join("owned-threads.json");
-        let threads: HashMap<String, ThreadOwner> = if path.exists() {
-            if std::fs::metadata(&path)
-                .map_err(|_| "model-storage-error")?
-                .len()
-                > 8 * 1024 * 1024
-            {
-                return Err("model-storage-error".into());
+        let threads: HashMap<String, ThreadOwner> = (|| -> Option<HashMap<String, ThreadOwner>> {
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            if !meta.file_type().is_file() || meta.len() > 8 * 1024 * 1024 {
+                return None;
             }
-            serde_json::from_slice(&std::fs::read(&path).map_err(|_| "model-storage-error")?)
-                .map_err(|_| "model-storage-error")?
-        } else {
-            HashMap::new()
-        };
-        if threads.len() > 1000 {
-            return Err("model-storage-error".into());
-        }
+            let parsed: HashMap<String, ThreadOwner> =
+                serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+            (parsed.len() <= 1000).then_some(parsed)
+        })()
+        .unwrap_or_default();
         Ok(Self {
             directory,
             proxy,
@@ -650,20 +665,21 @@ impl Manager {
         let directory =
             std::fs::canonicalize(&self.directory).map_err(|_| "model-storage-error")?;
         let home = directory.join(id);
-        if home.exists() {
-            let resolved = std::fs::canonicalize(&home).map_err(|_| "model-storage-error")?;
-            if resolved.parent() != Some(directory.as_path()) {
-                return Err("model-storage-error".into());
-            }
-            let auth = resolved.join("auth.json");
-            match std::fs::symlink_metadata(&auth) {
-                Ok(meta) if meta.file_type().is_file() => {
-                    std::fs::remove_file(&auth).map_err(|_| "model-storage-error")?
+        match std::fs::symlink_metadata(&home) {
+            Ok(meta) => {
+                if !meta.file_type().is_dir() || crate::plugins::link(&meta) {
+                    return Err("model-storage-error".into());
                 }
-                Ok(_) => return Err("model-storage-error".into()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => return Err("model-storage-error".into()),
+                let resolved = std::fs::canonicalize(&home).map_err(|_| "model-storage-error")?;
+                if resolved.parent() != Some(directory.as_path())
+                    || resolved.file_name().and_then(|name| name.to_str()) != Some(id)
+                {
+                    return Err("model-storage-error".into());
+                }
+                std::fs::remove_dir_all(&resolved).map_err(|_| "model-storage-error")?;
             }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err("model-storage-error".into()),
         }
         let mut owners = self.threads.lock().map_err(|_| "model-failed")?;
         let next = owners
@@ -1227,17 +1243,17 @@ mod tests {
         );
     }
     #[tokio::test]
-    async fn profile_removal_clears_only_its_auth_and_thread_ownership() {
+    async fn profile_removal_clears_entire_profile_subdirectory_and_thread_ownership() {
         let root = tempfile::tempdir().unwrap();
         let manager = Manager::new(root.path().to_owned()).unwrap();
         for name in ["first", "second"] {
-            std::fs::create_dir(root.path().join(name)).unwrap();
+            std::fs::create_dir_all(root.path().join(name).join("sessions")).unwrap();
             std::fs::write(
                 root.path().join(name).join("auth.json"),
                 "synthetic fixture",
             )
             .unwrap();
-            std::fs::write(root.path().join(name).join("keep.txt"), "keep").unwrap();
+            std::fs::write(root.path().join(name).join("sessions/state.json"), "state").unwrap();
             manager
                 .remember_thread(
                     name.into(),
@@ -1252,13 +1268,51 @@ mod tests {
         }
         assert!(manager.forget_profile("..").await.is_err());
         manager.forget_profile("first").await.unwrap();
-        assert!(!root.path().join("first/auth.json").exists());
-        assert!(root.path().join("first/keep.txt").exists());
+        assert!(!root.path().join("first").exists());
         assert!(root.path().join("second/auth.json").exists());
+        assert!(root.path().join("second/sessions/state.json").exists());
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("keep.txt"), "safe").unwrap();
+            std::os::unix::fs::symlink(outside.path(), root.path().join("linked")).unwrap();
+            assert_eq!(
+                manager.forget_profile("linked").await.unwrap_err(),
+                "model-storage-error"
+            );
+            assert!(outside.path().join("keep.txt").exists());
+        }
         drop(manager);
         let reopened = Manager::new(root.path().to_owned()).unwrap();
         assert_eq!(reopened.threads.lock().unwrap().len(), 1);
         assert!(reopened.threads.lock().unwrap().contains_key("second"));
+    }
+    #[test]
+    fn corrupt_owned_threads_degrades_gracefully_without_overwriting_file() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("owned-threads.json");
+        std::fs::write(&path, "{not valid json").unwrap();
+        let manager = Manager::new(root.path().to_owned()).unwrap();
+        assert!(manager.threads.lock().unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not valid json");
+    }
+    #[tokio::test]
+    async fn rpc_response_treats_explicit_null_error_as_success() {
+        let (client, _read, _, _) = fixture();
+        let (tx, rx) = oneshot::channel();
+        client.pending.lock().unwrap().insert(7, tx);
+        client
+            .receive(json!({"id":7,"result":{"ok":true},"error":null}))
+            .await
+            .unwrap();
+        assert_eq!(rx.await.unwrap().unwrap(), json!({"ok":true}));
+        let (tx, rx) = oneshot::channel();
+        client.pending.lock().unwrap().insert(8, tx);
+        client
+            .receive(json!({"id":8,"error":{"code":-32000,"message":"boom"}}))
+            .await
+            .unwrap();
+        assert_eq!(rx.await.unwrap().unwrap_err(), "model-codex-request");
     }
     #[test]
     fn isolated_configuration_disables_every_discovered_feature_and_keeps_host_skill_discovery_off()
@@ -1271,7 +1325,7 @@ mod tests {
         assert!(config.contains(&"mcp_servers={}".into()));
     }
     #[test]
-    fn executable_selection_rejects_relative_paths_node_shims_and_path_components() {
+    fn executable_selection_rejects_relative_paths_node_shims_and_arbitrary_binaries() {
         assert!(resolve_executable(Some("codex.cmd")).is_err());
         assert!(resolve_executable(Some("../codex")).is_err());
         assert!(!valid_segment(".."));
@@ -1283,6 +1337,44 @@ mod tests {
             .join(if cfg!(windows) { "codex.exe" } else { "codex" });
         std::fs::write(&shim, "#!/usr/bin/env node\nconsole.log('shim')").unwrap();
         assert!(!native_file(&shim));
+        let magic: &[u8] = if cfg!(windows) {
+            b"MZ\x90\x00"
+        } else {
+            b"\x7fELF"
+        };
+        let other = root
+            .path()
+            .join(if cfg!(windows) { "cmd.exe" } else { "sh" });
+        std::fs::write(&other, magic).unwrap();
+        let valid = root
+            .path()
+            .join(if cfg!(windows) { "codex.exe" } else { "codex" });
+        std::fs::write(&valid, magic).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&valid, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(
+            resolve_executable(Some(other.to_str().unwrap())).unwrap_err(),
+            "model-codex-executable"
+        );
+        #[cfg(unix)]
+        {
+            let linked = root.path().join("link-dir");
+            std::fs::create_dir(&linked).unwrap();
+            let disguise = linked.join("codex");
+            std::os::unix::fs::symlink(&other, &disguise).unwrap();
+            assert_eq!(
+                resolve_executable(Some(disguise.to_str().unwrap())).unwrap_err(),
+                "model-codex-executable"
+            );
+        }
+        assert_eq!(
+            resolve_executable(Some(valid.to_str().unwrap())).unwrap(),
+            std::fs::canonicalize(&valid).unwrap()
+        );
     }
     #[tokio::test]
     #[ignore = "Requires native Codex; uses only a synthetic loopback Responses fixture"]

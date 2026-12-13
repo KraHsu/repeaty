@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { connectWindowCloseGuard } from './window-close-guard'
+import { connectWindowCloseGuard, isWindowClosePending } from './window-close-guard'
 
 export interface DesktopConfiguration {
   startHidden: boolean
@@ -43,7 +43,8 @@ let installing = false
 /** Uses exactly the same pending-editor/save guard as the window's close control. */
 export function requestUpdateInstall(): Promise<void> {
   if (!activeOwner) return Promise.reject(new Error('desktop-update-unavailable'))
-  if (installRequest || installing) return Promise.reject(new Error('desktop-update-busy'))
+  if (installRequest || installing || isWindowClosePending?.())
+    return Promise.reject(new Error('desktop-update-busy'))
   return new Promise<void>((resolve, reject) => {
     const request = { owner: activeOwner!, resolve, reject }
     installRequest = request
@@ -86,6 +87,13 @@ export async function connectDesktopCloseGuard(beforeClose: () => boolean | Prom
       return 'handled'
     },
     canceled,
+    finished() {
+      if (activeOwner !== owner) return
+      const request = installRequest
+      if (!request) return
+      installRequest = undefined
+      request.reject(new Error('desktop-update-busy'))
+    },
   })
   return () => {
     stop()

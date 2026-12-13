@@ -80,8 +80,93 @@ pub(super) fn object_chunk_aad(group_id: &str, object_key: &str, offset: u64) ->
     format!("repeaty-sync-obj-chunk/v1\0{group_id}\0{object_key}\0{offset}").into_bytes()
 }
 
-/// Canonical JSON serialization with UTF-16 code unit key ordering matching JS `Array.prototype.sort()`.
-pub(super) fn canonical_json(value: &serde_json::Value) -> String {
+/// Formats a finite `f64` strictly according to RFC 8785 Section 3.2.2.3
+/// (ECMAScript `Number::toString` / `JSON.stringify`).
+pub(super) fn format_jcs_f64(value: f64) -> Result<String> {
+    if !value.is_finite() {
+        return Err("sync-invalid-data".into());
+    }
+    if value == 0.0 {
+        return Ok("0".to_owned());
+    }
+    let negative = value.is_sign_negative();
+    let abs = value.abs();
+    // `serde_json` formats finite `f64` using the shortest IEEE-754 round-trip
+    // decimal representation (ties-to-even), matching ECMAScript's shortest digits.
+    let raw = serde_json::to_string(&abs).map_err(|_| "sync-invalid-data")?;
+    let (mantissa, base_exp) = match raw.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i32>().map_err(|_| "sync-invalid-data")?),
+        None => (raw.as_str(), 0),
+    };
+    let mut digits = String::with_capacity(mantissa.len());
+    let mut frac_len: i32 = 0;
+    let mut seen_dot = false;
+    for ch in mantissa.chars() {
+        if ch == '.' {
+            seen_dot = true;
+        } else if ch.is_ascii_digit() {
+            digits.push(ch);
+            if seen_dot {
+                frac_len += 1;
+            }
+        } else {
+            return Err("sync-invalid-data".into());
+        }
+    }
+    let leading_zeros = digits.bytes().take_while(|&b| b == b'0').count();
+    let trimmed_leading = &digits[leading_zeros..];
+    let trailing_zeros = trimmed_leading
+        .bytes()
+        .rev()
+        .take_while(|&b| b == b'0')
+        .count();
+    let sig = &trimmed_leading[..trimmed_leading.len() - trailing_zeros];
+    if sig.is_empty() {
+        return Ok("0".to_owned());
+    }
+    let k = sig.len() as i32;
+    let n = base_exp - frac_len + trailing_zeros as i32 + k;
+    let mut out = String::with_capacity(sig.len() + 8);
+    if negative {
+        out.push('-');
+    }
+    if k <= n && n <= 21 {
+        out.push_str(sig);
+        for _ in 0..(n - k) {
+            out.push('0');
+        }
+    } else if 0 < n && n <= 21 {
+        let split = n as usize;
+        out.push_str(&sig[..split]);
+        out.push('.');
+        out.push_str(&sig[split..]);
+    } else if -6 < n && n <= 0 {
+        out.push_str("0.");
+        for _ in 0..(-n) {
+            out.push('0');
+        }
+        out.push_str(sig);
+    } else {
+        out.push_str(&sig[..1]);
+        if k > 1 {
+            out.push('.');
+            out.push_str(&sig[1..]);
+        }
+        out.push('e');
+        let exp = n - 1;
+        if exp >= 0 {
+            out.push('+');
+            out.push_str(&exp.to_string());
+        } else {
+            out.push_str(&exp.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// Canonical JSON serialization (RFC 8785 JCS) with UTF-16 code unit key ordering
+/// and ECMAScript number serialization matching JS `JSON.stringify()`.
+pub(super) fn canonical_json(value: &serde_json::Value) -> Result<String> {
     match value {
         serde_json::Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
@@ -91,12 +176,12 @@ pub(super) fn canonical_json(value: &serde_json::Value) -> String {
                 if index > 0 {
                     out.push(',');
                 }
-                out.push_str(&serde_json::to_string(key).expect("json key string"));
+                out.push_str(&serde_json::to_string(key).map_err(|_| "sync-invalid-data")?);
                 out.push(':');
-                out.push_str(&canonical_json(&map[key]));
+                out.push_str(&canonical_json(&map[key])?);
             }
             out.push('}');
-            out
+            Ok(out)
         }
         serde_json::Value::Array(items) => {
             let mut out = String::from("[");
@@ -104,12 +189,23 @@ pub(super) fn canonical_json(value: &serde_json::Value) -> String {
                 if index > 0 {
                     out.push(',');
                 }
-                out.push_str(&canonical_json(item));
+                out.push_str(&canonical_json(item)?);
             }
             out.push(']');
-            out
+            Ok(out)
         }
-        _ => serde_json::to_string(value).expect("json scalar"),
+        serde_json::Value::Number(number) => {
+            if let Some(i) = number.as_i64() {
+                Ok(i.to_string())
+            } else if let Some(u) = number.as_u64() {
+                Ok(u.to_string())
+            } else if let Some(f) = number.as_f64() {
+                format_jcs_f64(f)
+            } else {
+                Err("sync-invalid-data".into())
+            }
+        }
+        _ => serde_json::to_string(value).map_err(|_| "sync-invalid-data".into()),
     }
 }
 

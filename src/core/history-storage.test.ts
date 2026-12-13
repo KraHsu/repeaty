@@ -146,7 +146,7 @@ it('aborts the schema upgrade on a malformed old row without advancing the datab
   await old.put('attempts', row, row.id)
   old.close()
   const repo = createRepository(name, undefined, { compactHistory: true })
-  await expect(repo.load()).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(repo.load()).rejects.toThrow(TypeError)
   const intact = await openDB(name, 6)
   expect(await intact.get('attempts', row.id)).toEqual(row)
   expect(intact.objectStoreNames.contains('attemptSummaries')).toBe(false)

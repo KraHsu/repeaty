@@ -53,17 +53,37 @@ pub fn history_schema(db: &Connection) -> Result<()> {
             let prefix = if event == "INSERT" { "NEW." } else { "OLD." };
             let id = key(table, prefix);
             let data = if event == "INSERT" {
+                let where_clause = if *table == "retired_records" {
+                    "store=NEW.store AND id=NEW.id"
+                } else {
+                    "id=NEW.id"
+                };
                 format!(
-                    "(SELECT {} FROM {table} WHERE {}={id})",
+                    "(SELECT {} FROM {table} WHERE {where_clause})",
                     expression(columns, ""),
-                    key(table, "")
                 )
             } else {
                 expression(columns, "OLD.")
             };
+            let trigger_name = format!("{table}_history_{event}");
+            if *table == "retired_records" && event == "INSERT" {
+                let prior_sql: Option<String> = db
+                    .query_row(
+                        "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1",
+                        [&trigger_name],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if prior_sql
+                    .as_deref()
+                    .is_some_and(|sql| sql.contains("WHERE json_array(store,id)="))
+                {
+                    db.execute_batch(&format!("DROP TRIGGER {trigger_name};"))?;
+                }
+            }
             // Outer UPSERT conflict policies can override a trigger's OR IGNORE.
             // Avoid a duplicate insert entirely when several cards share one note.
-            db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_history_{event} BEFORE {event} ON {table} BEGIN
+            db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {trigger_name} BEFORE {event} ON {table} BEGIN
                 INSERT INTO retired_history SELECT revision+1,'{table}',{id},{data} FROM workspace WHERE workspace.id=1
                 AND NOT EXISTS(SELECT 1 FROM retired_history h WHERE h.revision=workspace.revision+1 AND h.table_name='{table}' AND h.id={id}); END;"))?;
         }
@@ -421,22 +441,38 @@ pub fn export(db: &Connection, revision: i64, backup_id: Option<&str>) -> Result
         }
     }
     let mut ids: BTreeSet<String> = tables["retired_notes"].keys().cloned().collect();
+    let mut cards_by_note: HashMap<&str, Vec<&Value>> = HashMap::new();
     for card in tables["retired_cards"].values() {
-        ids.insert(card["note_id"].as_str().ok_or_else(Error::invalid)?.into());
+        let note_id = card["note_id"].as_str().ok_or_else(Error::invalid)?;
+        ids.insert(note_id.into());
+        cards_by_note.entry(note_id).or_default().push(card);
     }
-    let mut result = Vec::new();
+    let mut records_by_store_card: HashMap<(&str, &str), Vec<&Value>> = HashMap::new();
+    for record in tables["retired_records"].values() {
+        if let (Some(store), Some(card_id)) = (record["store"].as_str(), record["card_id"].as_str())
+        {
+            records_by_store_card
+                .entry((store, card_id))
+                .or_default()
+                .push(record);
+        }
+    }
+    let retired_media = &tables["retired_media"];
+    let mut result = Vec::with_capacity(ids.len());
     for id in ids {
         let note = tables["retired_notes"]
             .get(&id)
             .map(body)
             .transpose()?
             .unwrap_or(Value::Null);
-        let cards: Vec<_> = tables["retired_cards"]
-            .values()
-            .filter(|row| row["note_id"] == id)
+        let cards: Vec<_> = cards_by_note
+            .get(id.as_str())
+            .into_iter()
+            .flatten()
+            .copied()
             .map(body)
             .collect::<Result<_>>()?;
-        let card_ids: BTreeSet<_> = cards
+        let card_ids: Vec<_> = cards
             .iter()
             .filter_map(|card| card["id"].as_str())
             .collect();
@@ -446,15 +482,12 @@ pub fn export(db: &Connection, revision: i64, backup_id: Option<&str>) -> Result
             .unwrap_or(Value::Null);
         let mut value = json!({"revision":current,"note":note,"document":document,"cards":cards});
         for store in ["reviews", "practices", "attempts"] {
-            let mut entries: Vec<_> = tables["retired_records"]
-                .values()
-                .filter(|row| {
-                    row["store"] == store
-                        && row["card_id"]
-                            .as_str()
-                            .is_some_and(|id| card_ids.contains(id))
-                })
-                .collect();
+            let mut entries = Vec::new();
+            for &card_id in &card_ids {
+                if let Some(rows) = records_by_store_card.get(&(store, card_id)) {
+                    entries.extend(rows.iter().copied());
+                }
+            }
             entries.sort_by_key(|row| {
                 (
                     row["position"].as_i64().unwrap_or(0),
@@ -480,10 +513,10 @@ pub fn export(db: &Connection, revision: i64, backup_id: Option<&str>) -> Result
             }
         }
         value["media"] = json!(
-            tables["retired_media"]
-                .iter()
-                .filter(|(id, _)| media_ids.contains(id.as_str()))
-                .map(|(_, row)| body(row))
+            media_ids
+                .into_iter()
+                .filter_map(|media_id| retired_media.get(media_id))
+                .map(body)
                 .collect::<Result<Vec<_>>>()?
         );
         result.push(value);
@@ -562,4 +595,119 @@ pub fn replace(tx: &Transaction<'_>, entries: &[Value]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_records_insert_trigger_uses_primary_key_and_upgrades_legacy_trigger() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE workspace(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
+             INSERT INTO workspace VALUES(1, 0);",
+        )
+        .unwrap();
+        crate::retirement::schema(&db).unwrap();
+
+        let sql: String = db
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='retired_records_history_INSERT'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(sql.contains("WHERE store=NEW.store AND id=NEW.id"));
+        assert!(!sql.contains("WHERE json_array(store,id)="));
+
+        // Verify EXPLAIN QUERY PLAN uses the primary key index (not a full table scan).
+        let plan: String = db
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT 1 FROM retired_records WHERE store='reviews' AND id='r1'",
+                [],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("SEARCH retired_records USING") && plan.contains("(store=? AND id=?)"),
+            "unexpected plan: {plan}"
+        );
+
+        // Simulate legacy trigger and verify history_schema upgrades it cleanly.
+        db.execute_batch(
+            "DROP TRIGGER retired_records_history_INSERT;
+             CREATE TRIGGER retired_records_history_INSERT BEFORE INSERT ON retired_records BEGIN
+               INSERT INTO retired_history SELECT revision+1,'retired_records',json_array(NEW.store,NEW.id),
+               (SELECT json_object('store',store,'id',id,'card_id',card_id,'position',position,'data',data)
+                FROM retired_records WHERE json_array(store,id)=json_array(NEW.store,NEW.id))
+               FROM workspace WHERE workspace.id=1;
+             END;",
+        )
+        .unwrap();
+        history_schema(&db).unwrap();
+        let upgraded: String = db
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='retired_records_history_INSERT'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(upgraded.contains("WHERE store=NEW.store AND id=NEW.id"));
+    }
+
+    #[test]
+    fn export_uses_preindexed_maps_and_preserves_order_across_many_notes() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE workspace(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
+             INSERT INTO workspace VALUES(1, 5);",
+        )
+        .unwrap();
+        crate::retirement::schema(&db).unwrap();
+        for i in 0..50 {
+            let note_id = format!("note-{i:03}");
+            let card_id = format!("card-{i:03}");
+            let media_id = format!("media-{i:03}");
+            db.execute(
+                "INSERT INTO retired_notes VALUES(?1,?2,'2026-10-29T00:00:00Z')",
+                params![
+                    note_id,
+                    json!({"id": note_id, "front": "Q", "frontMedia": [media_id]}).to_string()
+                ],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO retired_cards VALUES(?1,?2,'forward',?3,'2026-10-29T00:00:00Z')",
+                params![
+                    card_id,
+                    note_id,
+                    json!({"id": card_id, "noteId": note_id}).to_string()
+                ],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO retired_records VALUES('reviews',?1,?2,0,?3)",
+                params![
+                    format!("rev-{i:03}"),
+                    card_id,
+                    json!({"id": format!("rev-{i:03}"), "cardId": card_id}).to_string()
+                ],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO retired_media VALUES(?1,?2)",
+                params![media_id, json!({"id": media_id}).to_string()],
+            )
+            .unwrap();
+        }
+        let exported = export(&db, 5, None).unwrap();
+        assert_eq!(exported.len(), 50);
+        assert_eq!(exported[0]["note"]["id"], "note-000");
+        assert_eq!(exported[0]["cards"][0]["id"], "card-000");
+        assert_eq!(exported[0]["reviews"][0]["id"], "rev-000");
+        assert_eq!(exported[0]["media"][0]["id"], "media-000");
+        assert_eq!(exported[49]["note"]["id"], "note-049");
+        assert_eq!(exported[49]["media"][0]["id"], "media-049");
+    }
 }

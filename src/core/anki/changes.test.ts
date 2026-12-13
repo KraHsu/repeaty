@@ -72,6 +72,9 @@ it('updates only selected notes, retains their original deck, card IDs, FSRS and
   library = {
     ...library,
     decks: [...library.decks, { ...library.decks[0]!, id: 'other', name: 'Other' }],
+    notes: library.notes.map((note) =>
+      note.id === id('basic') ? { ...note, studyPriority: 2 } : note,
+    ),
   }
   const data = incoming()
   data.notes.find((note) => note.id === id('basic'))!.input.back = 'Updated answer'
@@ -90,6 +93,7 @@ it('updates only selected notes, retains their original deck, card IDs, FSRS and
   expect(next.library.notes.find((note) => note.id === id('basic'))).toMatchObject({
     back: 'Updated answer',
     deckId: 'deck',
+    studyPriority: 2,
     createdAt: now.toISOString(),
   })
   expect(next.library.notes.find((note) => note.id === id('safe'))).toBe(

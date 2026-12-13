@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { localMediaReferences, mediaPath } from './inline-media'
+import { inlineMediaSchema, localMediaReferences, mediaPath } from './inline-media'
 import { renderMarkdown, renderReadingMarkdown } from './content'
 
 it('resolves Unicode, nested paths, reference-style images and HTML audio while ignoring code and remote resources', () => {
@@ -16,11 +16,30 @@ it('resolves Unicode, nested paths, reference-style images and HTML audio while 
     'file:///etc/file.png',
     '../../assets/%00.png',
     '../../assets/\\evil.png',
+    '../../assets/%E0%A4%A.png',
   ])
     expect(() => {
       const resolved = mediaPath(path, 'sources/chapter/file.md')
       if (!resolved?.startsWith('assets/')) throw new Error('unsafe')
     }).toThrow()
+  expect(() => mediaPath('../../assets/%E0%A4%A.png', 'sources/a.md')).toThrow('unsafe-media-path')
+  const validEntry = {
+    url: '../assets/sub/pic.png',
+    path: 'assets/sub/pic.png',
+    mediaId: 'm1',
+    hash: 'a'.repeat(64),
+  }
+  expect(inlineMediaSchema.safeParse([validEntry]).success).toBe(true)
+  for (const badPath of [
+    'assets/../secret.png',
+    'assets/./pic.png',
+    'assets//pic.png',
+    'assets/a\\b.png',
+    'assets/c:d.png',
+    'other/pic.png',
+  ]) {
+    expect(inlineMediaSchema.safeParse([{ ...validEntry, path: badPath }]).success).toBe(false)
+  }
 })
 
 it('renders only mapped local images and audio without admitting arbitrary blob URLs, scripts or remote fetches', () => {

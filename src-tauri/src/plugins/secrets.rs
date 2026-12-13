@@ -49,7 +49,7 @@ impl Secrets {
                 .map_err(disk)?;
         }
         #[cfg(windows)]
-        super::windows_permissions::restrict(&file).map_err(disk)?;
+        crate::windows_permissions::restrict_file(&file).map_err(disk)?;
         let connection = Connection::open(path).map_err(failed)?;
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
@@ -217,6 +217,85 @@ impl Secrets {
                 self.state(id, None)
             }
             _ => Err("invalid-data".into()),
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::{fs::File, os::windows::io::AsRawHandle, ptr::null_mut};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_SUCCESS, LocalFree},
+        Security::{
+            ACCESS_ALLOWED_ACE,
+            Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
+            DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorControl, SE_DACL_PROTECTED,
+        },
+        Storage::FileSystem::FILE_ALL_ACCESS,
+    };
+
+    #[test]
+    fn generic_secret_store_only_grants_the_current_user_and_persists_after_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("plugin-secrets.sqlite3");
+        let mut store = Secrets::open(&path).unwrap();
+        let permissions = Permissions {
+            origins: vec!["https://example.org".into()],
+            secrets: true,
+            files: false,
+            models: false,
+            network: false,
+        };
+        store
+            .operation(
+                "sample",
+                &permissions,
+                json!({"action":"set","slot":"site","origin":"https://example.org","values":{"session":"kept"}}),
+            )
+            .unwrap();
+        drop(store);
+        let store = Secrets::open(&path).unwrap();
+        assert_eq!(
+            store.snapshot("sample", "site").unwrap().unwrap().values["session"],
+            "kept"
+        );
+        let file = File::open(&path).unwrap();
+        let mut acl = null_mut();
+        let mut descriptor = null_mut();
+        // SAFETY: the file handle is live and all output pointers are valid.
+        assert_eq!(
+            unsafe {
+                GetSecurityInfo(
+                    file.as_raw_handle(),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    null_mut(),
+                    null_mut(),
+                    &mut acl,
+                    null_mut(),
+                    &mut descriptor,
+                )
+            },
+            ERROR_SUCCESS
+        );
+        let mut control = 0;
+        let mut revision = 0;
+        // SAFETY: GetSecurityInfo returned a valid descriptor and ACL retained until LocalFree below.
+        unsafe {
+            assert_ne!(
+                GetSecurityDescriptorControl(descriptor, &mut control, &mut revision),
+                0
+            );
+            assert_ne!(control & SE_DACL_PROTECTED, 0);
+            assert_eq!((*acl).AceCount, 1);
+            let mut ace = null_mut();
+            assert_ne!(GetAce(acl, 0, &mut ace), 0);
+            let ace = &*ace.cast::<ACCESS_ALLOWED_ACE>();
+            assert_eq!(ace.Header.AceType, 0);
+            assert_eq!(ace.Header.AceFlags, 0);
+            assert_eq!(ace.Mask, FILE_ALL_ACCESS);
+            LocalFree(descriptor);
         }
     }
 }

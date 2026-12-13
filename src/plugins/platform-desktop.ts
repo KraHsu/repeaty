@@ -15,6 +15,15 @@ export async function callPluginHost(
   const active = await current(scope)
   return invoke('plugin_host', { token: active.token, id, operation, payload })
 }
+export async function callPluginManage(
+  id: string,
+  operation: string,
+  payload: unknown = {},
+  scope?: string,
+): Promise<unknown> {
+  const active = await current(scope)
+  return invoke('plugin_manage', { token: active.token, id, operation, payload })
+}
 export async function readPluginData(plugin: string, id: string, scope: string): Promise<unknown> {
   const active = await current(scope)
   return workspaceApi('workspace_read', {

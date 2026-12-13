@@ -14,8 +14,15 @@ describe('browser sync relay client', () => {
     expect(() => validateRelayUrl('https://relay.example.com?a=1')).toThrow(
       'sync-invalid-relay-url',
     )
+    expect(() => validateRelayUrl('https://relay.example.com?')).toThrow('sync-invalid-relay-url')
+    expect(() => validateRelayUrl('https://relay.example.com#')).toThrow('sync-invalid-relay-url')
+    expect(() => validateRelayUrl('https://:@relay.example.com')).toThrow('sync-invalid-relay-url')
+    expect(() => validateRelayUrl('https:relay.example.com')).toThrow('sync-invalid-relay-url')
+    expect(() => validateRelayUrl('http://127.0.0.2:8787')).toThrow('sync-invalid-relay-url')
     expect(validateAccessToken('  secret-token-123  ')).toBe('secret-token-123')
     expect(() => validateAccessToken('has space')).toThrow('sync-invalid-token')
+    expect(() => validateAccessToken('tok\u0080')).toThrow('sync-invalid-token')
+    expect(() => validateAccessToken('tok中文')).toThrow('sync-invalid-token')
   })
 
   it('sends protocol v2 headers and maps relay status codes cleanly', async () => {
@@ -71,5 +78,37 @@ describe('browser sync relay client', () => {
     await expect(
       client.health('https://repeaty.krahsu.top', '', controller.signal),
     ).rejects.toThrow('sync-cancelled')
+  })
+
+  it('stream-enforces response byte limits and cancels oversized streams without full buffering', async () => {
+    let chunksPulled = 0
+    let cancelled = false
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksPulled += 1
+        // Emit 300 KiB chunks with no Content-Length header; 4th chunk crosses 1 MiB health cap
+        controller.enqueue(new Uint8Array(300 * 1024).fill(0x61))
+        if (chunksPulled >= 20) controller.close()
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    const fetchMock = vi.fn(async () => new Response(stream, { status: 200 }))
+    const client = new BrowserRelayClient(fetchMock as unknown as typeof fetch)
+    await expect(client.health('https://repeaty.krahsu.top', '')).rejects.toThrow(
+      'sync-message-limit',
+    )
+    expect(cancelled).toBe(true)
+    expect(chunksPulled).toBeLessThanOrEqual(5)
+
+    // Invalid UTF-8 bytes map to sync-invalid-message rather than sync-disconnected
+    const badUtf8Fetch = vi.fn(
+      async () => new Response(new Uint8Array([0xff, 0xfe, 0xfd]), { status: 200 }),
+    )
+    const badUtf8Client = new BrowserRelayClient(badUtf8Fetch as unknown as typeof fetch)
+    await expect(badUtf8Client.health('https://repeaty.krahsu.top', '')).rejects.toThrow(
+      'sync-invalid-message',
+    )
   })
 })

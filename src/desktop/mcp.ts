@@ -58,8 +58,33 @@ export async function stopMcp() {
 export type McpClient = 'codex' | 'claude-code' | 'claude-desktop' | 'http'
 export const mcpClientConfiguration = (client: McpClient) =>
   invoke<string>('mcp_client_configuration', { client })
-export const mcpConfiguration = async () =>
-  JSON.stringify(await invoke<unknown>('mcp_configuration'), null, 2)
+
+export const MCP_READ_ERROR_CODES = new Set([
+  'library-unavailable',
+  'library-changed',
+  'invalid-arguments',
+  'unsupported-query',
+  'read-timeout',
+  'too-many-requests',
+  'selection-unavailable',
+  'draft-limit',
+  'request-conflict',
+  'permission-denied',
+  'invalid-command',
+  'operation-conflict',
+  'preview-expired',
+  'not-found',
+  'backup-failed',
+  'operation-failed',
+  'unsupported-command',
+  'host-action-required',
+  'cancelled',
+  'missing-media',
+  'preview-limit',
+  'preview-required',
+  'receipt-limit',
+  'unsupported-operation',
+])
 
 export async function connectLearningReader(reader: DraftWorkspace): Promise<() => void> {
   const onRequest = new Channel<BridgeRequest>()
@@ -133,21 +158,7 @@ export async function connectLearningReader(reader: DraftWorkspace): Promise<() 
                   'repeaty_apply_changes',
                   'repeaty_operation_status',
                 ].includes(request.query.tool)
-              ? error instanceof Error &&
-                [
-                  'invalid-arguments',
-                  'library-changed',
-                  'library-unavailable',
-                  'permission-denied',
-                  'not-found',
-                  'request-conflict',
-                  'cancelled',
-                  'missing-media',
-                  'preview-limit',
-                  'preview-required',
-                  'receipt-limit',
-                  'unsupported-operation',
-                ].includes(error.message)
+              ? error instanceof Error && MCP_READ_ERROR_CODES.has(error.message)
                 ? error.message
                 : 'operation-failed'
               : 'library-unavailable',

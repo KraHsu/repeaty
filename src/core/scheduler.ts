@@ -5,6 +5,7 @@ import { finishPractice } from './practice'
 import {
   cardViews,
   hydrateSchedule,
+  renderCard,
   serializeSchedule,
   type Card,
   type CardView,
@@ -203,18 +204,48 @@ export function reviewCard(
   const settings = studySettings(library)
   const card = library.cards.find((entry) => entry.id === id)
   if (!card) throw new LocalizedError(msg('卡片已不存在。'))
-  const views = cardViews(library)
-  if (
-    !available(card, now, settings) ||
-    !canReview(views.find((entry) => entry.id === id)!) ||
-    (source === 'normal' &&
-      !dueCards(library, now, undefined, canReview, views).some((entry) => entry.id === id))
-  )
-    throw new LocalizedError(msg('这张卡片尚未到期、已暂停或已达到今日额度。'))
+  const note = library.notes.find((entry) => entry.id === card.noteId)
+  if (!note) throw new LocalizedError(msg('卡片已不存在。'))
+  const deck = library.decks.find((entry) => entry.id === note.deckId)
+  if (!deck) throw new LocalizedError(msg('卡片已不存在。'))
+  const deckId = deck.id
+  let eligible = available(card, now, settings) && canReview(renderCard(card, note))
+  if (eligible && source === 'normal') {
+    if (new Date(card.schedule.due) > now) eligible = false
+    else {
+      const kind =
+        card.schedule.state === State.New
+          ? 'new'
+          : card.schedule.state === State.Review
+            ? 'review'
+            : null
+      if (kind) {
+        const limit = kind === 'new' ? deck.newLimit : deck.reviewLimit
+        const start = studyDayStart(now, settings).getTime()
+        const end = nextStudyDayStart(now, settings).getTime()
+        const todayCards = new Set<string>()
+        for (const review of library.reviews) {
+          if (review.kind !== kind) continue
+          const at = Date.parse(review.reviewedAt)
+          if (at >= start && at < end) todayCards.add(review.cardId)
+        }
+        if (!todayCards.has(card.id)) {
+          if (limit <= 0) eligible = false
+          else if (todayCards.size >= limit) {
+            const deckNotes = new Set<string>()
+            for (const entry of library.notes) if (entry.deckId === deckId) deckNotes.add(entry.id)
+            let used = 0
+            for (const entry of library.cards)
+              if (todayCards.has(entry.id) && deckNotes.has(entry.noteId)) used++
+            if (used >= limit) eligible = false
+          }
+        }
+      }
+    }
+  }
+  if (!eligible) throw new LocalizedError(msg('这张卡片尚未到期、已暂停或已达到今日额度。'))
   if (card.schedule.last_review && new Date(card.schedule.last_review) > now)
     throw new LocalizedError(msg('当前时间早于上次复习，请检查本机时间。'))
-  const deckId = library.notes.find((note) => note.id === card.noteId)!.deckId
-  const deck = library.decks.find((entry) => entry.id === deckId)!
   const result = normalizeDue(
     scheduler(deck.desiredRetention, settings, effectiveFsrsWeights(library, deckId)).next(
       hydrateSchedule(card.schedule),
@@ -305,19 +336,21 @@ export function undoReview(library: Library): Library {
           : card,
     ),
     reviews: library.reviews.slice(0, -1),
-    practices: library.practices.map((entry) =>
-      entry.reviewId === last.id
-        ? {
-            ...entry,
-            rating: undefined,
-            reviewId: undefined,
-            // `completedAt` stays: the practice was answered, and clearing it would make
-            // the question mount treat the finished attempt as the current one.
-            // `finishPractice` reopens a practice whose rating was undone.
-            ratingUndoneAt: new Date().toISOString(),
-          }
-        : entry,
-    ),
+    practices: last.practiceId
+      ? library.practices.map((entry) =>
+          entry.reviewId === last.id
+            ? {
+                ...entry,
+                rating: undefined,
+                reviewId: undefined,
+                // `completedAt` stays: the practice was answered, and clearing it would make
+                // the question mount treat the finished attempt as the current one.
+                // `finishPractice` reopens a practice whose rating was undone.
+                ratingUndoneAt: new Date().toISOString(),
+              }
+            : entry,
+        )
+      : library.practices,
   }
 }
 export type CardAction = 'suspend' | 'resume' | 'bury' | 'unbury' | 'clearLeech' | 'reset'
@@ -383,14 +416,26 @@ export function intervalLabel(due: Date, now = new Date()): string {
   return duration(Math.round(minutes / 1_440), 'day')
 }
 export function weekActivity(library: Library, now = new Date()) {
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(now)
-    date.setDate(date.getDate() - (6 - index))
-    const key = studyDay(date, studySettings(library))
+  const settings = studySettings(library)
+  const start = studyDayStart(now, settings)
+  const formatter = new Intl.DateTimeFormat(locale.value, { weekday: 'short' })
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(
+      start.getFullYear(),
+      start.getMonth(),
+      start.getDate() - (6 - index),
+      settings.dayStartHour,
+    )
     return {
-      key,
-      label: new Intl.DateTimeFormat(locale.value, { weekday: 'short' }).format(date),
-      count: library.reviews.filter((review) => review.studyDay === key).length,
+      key: studyDay(date, settings),
+      label: formatter.format(date),
+      count: 0,
     }
   })
+  const byKey = new Map(days.map((day) => [day.key, day]))
+  for (const review of library.reviews) {
+    const day = byKey.get(review.studyDay)
+    if (day) day.count++
+  }
+  return days
 }

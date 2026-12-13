@@ -8,6 +8,7 @@ const native = vi.hoisted(() => {
 })
 vi.mock('@repeaty-plugin-host', () => ({
   callPluginHost: native,
+  callPluginManage: vi.fn(async () => null),
   readPluginData: vi.fn(),
   writePluginData: vi.fn(),
 }))

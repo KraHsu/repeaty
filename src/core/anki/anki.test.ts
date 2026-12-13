@@ -190,6 +190,19 @@ describe('inert HTML conversion', () => {
       { name: '你好.wav', kind: 'audio' },
     ])
     expect(() => convertAnkiHtml('<img src="../outside.png">')).toThrow()
+    const trimmed = convertAnkiHtml('\\( x^2 \\)')
+    expect(trimmed.text).toBe('$x^2$')
+    expect(renderMarkdown(trimmed.text)).toContain('class="katex"')
+    const multiline = convertAnkiHtml('\\(a +\nb\\)')
+    expect(multiline.text).toBe('\\(a +\nb\\)')
+    expect(renderMarkdown(multiline.text)).toContain('class="katex"')
+    const withDollar = convertAnkiHtml('\\(\\text{cost is $5x$}\\)')
+    expect(withDollar.text).toBe('\\(\\text{cost is $5x$}\\)')
+    expect(renderMarkdown(withDollar.text)).toContain('class="katex"')
+    expect(renderMarkdown(withDollar.text)).not.toContain('katex-error')
+    const withDoubleDollar = convertAnkiHtml('\\[\\text{$$}\\]')
+    expect(withDoubleDollar.text).toContain('\\[\\text{$$}\\]')
+    expect(renderMarkdown(withDoubleDollar.text)).toContain('class="katex-display"')
   })
   it('bounds malformed protobuf fields and zstd window allocations before decoding', () => {
     expect(() => protobuf(new Uint8Array([10, 100]))).toThrow()
@@ -198,6 +211,26 @@ describe('inert HTML conversion', () => {
     expect(() =>
       decompressAnki(new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 0x20, 0, 1, 0, 0, 0]), 1024),
     ).toThrow()
+    // Single-segment zstd frame > 32 MiB (33 MiB of RLE 'A') is allowed up to limit (128 MiB).
+    const blocks = 264 // 264 * 131072 = 33 MiB
+    const declared = blocks * 131072
+    const frame = new Uint8Array(9 + blocks * 4)
+    frame.set([0x28, 0xb5, 0x2f, 0xfd, 0xa0], 0)
+    new DataView(frame.buffer).setUint32(5, declared, true)
+    for (let index = 0; index < blocks; index++) {
+      const last = index === blocks - 1 ? 1 : 0
+      const header = (131072 << 3) | (1 << 1) | last
+      const offset = 9 + index * 4
+      frame[offset] = header & 0xff
+      frame[offset + 1] = (header >> 8) & 0xff
+      frame[offset + 2] = (header >> 16) & 0xff
+      frame[offset + 3] = 0x41
+    }
+    expect(() => decompressAnki(frame, 32 * 1024 * 1024)).toThrow('import limits')
+    const expanded = decompressAnki(frame, 128 * 1024 * 1024)
+    expect(expanded.byteLength).toBe(declared)
+    expect(expanded[0]).toBe(0x41)
+    expect(expanded[declared - 1]).toBe(0x41)
   })
   it('keeps blank lines in code and reports Anki compiled LaTeX instead of importing broken markup', () => {
     expect(convertAnkiHtml('<pre>line 1\n\n\nline 4</pre>').text).toBe(

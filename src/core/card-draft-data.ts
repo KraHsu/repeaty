@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { mediaSchema } from './model'
+import { mediaSchema, mediaTypes } from './model'
 import { excerptSchema } from './source-data'
 
 export const MAX_DRAFTS = 50
@@ -39,7 +39,7 @@ export const cardDraftSchema = z
       draft.uploads.some(
         ({ meta, blob }) =>
           !ids.includes(meta.id) ||
-          meta.type.startsWith('text/') ||
+          !mediaTypes.includes(meta.type as (typeof mediaTypes)[number]) ||
           meta.size !== blob.size ||
           meta.type !== blob.type,
       )

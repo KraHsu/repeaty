@@ -28,6 +28,8 @@ export interface SyncUiState {
     recordId: string
     label?: string
     fields: string[]
+    kind?: 'content' | 'schedule' | 'delete-edit' | 'history' | 'structure'
+    resolvable?: boolean
     local: unknown
     remote: unknown
   }>
@@ -46,9 +48,11 @@ export type SyncAction =
         | 'pause'
         | 'resume'
         | 'invite'
+        | 'clearInvite'
         | 'exchange'
         | 'preview'
         | 'apply'
+        | 'resetChoices'
         | 'cancel'
         | 'diagnostics'
         | 'leave'
@@ -59,7 +63,7 @@ export type SyncAction =
       accessToken?: string
       clearAccessToken?: boolean
     }
-  | { type: 'check'; relayUrl?: string; accessToken?: string }
+  | { type: 'check'; relayUrl?: string; accessToken?: string; clearAccessToken?: boolean }
   | { type: 'join'; invite: string }
   | { type: 'resolve'; id: string; choice: 'local' | 'remote' }
 

@@ -1,5 +1,5 @@
 import { LocalizedError, msg } from '../i18n'
-import { localDay, type Library } from './model'
+import type { Library } from './model'
 import { studyDay, studyDayAfter } from './study-day'
 import { studySettings, type StudySettings } from './study-settings'
 import {
@@ -8,7 +8,7 @@ import {
   weightedPriorityOrder,
 } from './study-priority'
 import { adaptiveReadingPlan, nextAdaptiveReading } from './adaptive-reading'
-import { materialLocked } from './material-sequence'
+import { materialLocked, materialSequenceLocks } from './material-sequence'
 import {
   sourceQueueActionSchema,
   sourceSchema,
@@ -48,7 +48,7 @@ export function filterSources(sources: Source[], filter: SourceFilter = {}, libr
 export function sourceQueueState(
   source: Source,
   today: string,
-  sources: readonly Source[] = [],
+  sources: readonly Source[] | ReadonlyMap<string, number> = [],
 ): SourceQueueState {
   if (source.inbox) return 'archived'
   if (source.queue?.state === 'archived') return 'archived'
@@ -67,25 +67,34 @@ export function queuedSources(
 ) {
   const ranks = { ready: 0, deferred: 1, archived: 2 }
   const priorities = { high: 0, normal: 1, low: 2 }
+  const locks = materialSequenceLocks(sources)
+  const settings = library ? studySettings(library) : undefined
+  const states = new Map<string, SourceQueueState>()
+  const stateOf = (source: Source) => {
+    let state = states.get(source.id)
+    if (state === undefined) {
+      state = sourceQueueState(source, today, locks)
+      states.set(source.id, state)
+    }
+    return state
+  }
+  const availableDate = (source: Source) =>
+    source.queue?.availableOn ?? studyDay(new Date(source.createdAt), settings)
   const ordered = filterSources(
     sources.filter((source) => !source.inbox),
     filter,
     library,
   )
-    .filter(
-      (source) =>
-        view === 'all' ||
-        (!source.document?.container && sourceQueueState(source, today, sources) === view),
-    )
-    .map((source) => ({
-      source,
-      rank: ranks[sourceQueueState(source, today, sources)],
-      priority:
-        sourceQueueState(source, today, sources) === 'ready'
-          ? priorities[source.priority ?? 'normal']
-          : 0,
-      date: source.queue?.availableOn ?? localDay(new Date(source.createdAt)),
-    }))
+    .filter((source) => view === 'all' || (!source.document?.container && stateOf(source) === view))
+    .map((source) => {
+      const state = stateOf(source)
+      return {
+        source,
+        rank: ranks[state],
+        priority: state === 'ready' ? priorities[source.priority ?? 'normal'] : 0,
+        date: availableDate(source),
+      }
+    })
     .sort(
       (a, b) =>
         a.rank - b.rank ||
@@ -97,7 +106,7 @@ export function queuedSources(
     .map((entry) => entry.source)
   if (!library) return ordered
   const resolver = createPriorityResolver(library)
-  if (studySettings(library).priorityMode !== 'weighted') {
+  if (settings!.priorityMode !== 'weighted') {
     const values = new Map(ordered.map((source) => [source.id, resolver.source(source)]))
     if (![...values.values()].some((priority) => priority.numeric)) return ordered
     const effective = (source: Source) =>
@@ -105,20 +114,19 @@ export function queuedSources(
         ? values.get(source.id)!.value
         : { high: 1, normal: 5, low: 9 }[source.priority ?? 'normal']
     return ordered.sort((a, b) => {
-      const aRank = ranks[sourceQueueState(a, today, sources)],
-        bRank = ranks[sourceQueueState(b, today, sources)]
+      const aRank = ranks[stateOf(a)],
+        bRank = ranks[stateOf(b)]
       return aRank - bRank || (aRank === 0 ? effective(a) - effective(b) : 0)
     })
   }
-  const ready = ordered.filter((source) => sourceQueueState(source, today, sources) === 'ready')
-  const waiting = ordered.filter((source) => sourceQueueState(source, today, sources) !== 'ready')
+  const ready = ordered.filter((source) => stateOf(source) === 'ready')
+  const waiting = ordered.filter((source) => stateOf(source) !== 'ready')
   // Within a priority bucket, due order comes first; old three-level ranks are
   // used only by legacy mode and by the explicit legacy fallback in the resolver.
+  const readyDates = new Map(ready.map((source) => [source.id, availableDate(source)]))
   ready.sort(
     (a, b) =>
-      (a.queue?.availableOn ?? localDay(new Date(a.createdAt))).localeCompare(
-        b.queue?.availableOn ?? localDay(new Date(b.createdAt)),
-      ) ||
+      readyDates.get(a.id)!.localeCompare(readyDates.get(b.id)!) ||
       a.createdAt.localeCompare(b.createdAt) ||
       a.id.localeCompare(b.id),
   )
@@ -126,7 +134,7 @@ export function queuedSources(
     ...weightedPriorityOrder(
       ready,
       (source) => resolver.source(source).value,
-      studySettings(library).priorityRatio,
+      settings!.priorityRatio,
       today,
     ),
     ...waiting,

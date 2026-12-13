@@ -123,7 +123,8 @@ export function parseBackup(text: string): BackupData {
     const library = migrateLibrary(raw)
     if (library.media.length) throw new LocalizedError(msg('完整备份缺少媒体'))
     return { library, assets: [] }
-  } catch {
+  } catch (error) {
+    if (error instanceof LocalizedError) throw error
     throw new LocalizedError(
       msg('备份格式不正确、媒体不完整或版本不兼容，请使用 Repeaty 导出的 JSON 文件。'),
     )

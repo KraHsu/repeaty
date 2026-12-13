@@ -4,20 +4,35 @@
 use crate::{
     error::{Error, Result},
     files,
-    records::{MAX_DOCUMENT, MAX_MEDIA},
 };
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
     path::Path,
 };
 
 const MAX_FILES: usize = 50_000;
-const MAX_SCAN: u64 = 512 * 1024 * 1024;
+const MAX_TEXT_SCAN: u64 = 512 * 1024 * 1024;
+const REF_TABLES: &[(&str, &str)] = &[
+    ("active", "notes"),
+    ("active", "sources"),
+    ("active", "media"),
+    ("history", "history"),
+    ("history", "retired_history"),
+    ("retired", "retired_notes"),
+    ("retired", "retired_records"),
+    ("retired", "retired_media"),
+    ("drafts", "card_drafts"),
+    ("drafts", "source_drafts"),
+    ("undo", "operation_history"),
+    ("plugins", "values_store"),
+    ("sync", "sync_events"),
+    ("sync", "sync_archives"),
+];
 
 pub fn schema(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS attachment_trash(id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,trashed_at TEXT NOT NULL);
@@ -70,80 +85,222 @@ struct DiskFile {
     path: String,
     hash: String,
     size: u64,
-    text: Option<String>,
+    available: bool,
+}
+
+struct RefTracker {
+    targets: HashMap<String, Vec<usize>>,
+    counts: Vec<BTreeMap<&'static str, u64>>,
+    matched: HashSet<usize>,
+}
+impl RefTracker {
+    fn new(slot_count: usize) -> Self {
+        Self {
+            targets: HashMap::new(),
+            counts: vec![BTreeMap::new(); slot_count],
+            matched: HashSet::new(),
+        }
+    }
+    fn register(&mut self, slot: usize, token: String) {
+        let entry = self.targets.entry(token).or_default();
+        if !entry.contains(&slot) {
+            entry.push(slot);
+        }
+    }
+    fn record_token(&mut self, token: &str) {
+        if let Some(slots) = self.targets.get(token) {
+            for &slot in slots {
+                self.matched.insert(slot);
+            }
+        }
+    }
+    fn visit_string(&mut self, s: &str) {
+        self.record_token(s);
+        for token in s.split(|c: char| !c.is_alphanumeric() && !"-_./%".contains(c)) {
+            if !token.is_empty() {
+                self.record_token(token.trim_start_matches("../"));
+            }
+        }
+        // Settings often store a JSON document inside a JSON string.
+        if (s.starts_with('{') || s.starts_with('['))
+            && let Ok(nested) = serde_json::from_str::<Value>(s)
+        {
+            self.visit_value(&nested);
+        }
+    }
+    fn visit_value(&mut self, value: &Value) {
+        match value {
+            Value::String(s) => self.visit_string(s),
+            Value::Array(items) => {
+                for v in items {
+                    self.visit_value(v);
+                }
+            }
+            Value::Object(items) => {
+                for (k, v) in items {
+                    self.record_token(k);
+                    self.visit_value(v);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn scan_value(&mut self, category: &'static str, value: &Value) {
+        if self.targets.is_empty() {
+            return;
+        }
+        self.matched.clear();
+        self.visit_value(value);
+        for slot in self.matched.drain() {
+            *self.counts[slot].entry(category).or_insert(0) += 1;
+        }
+    }
+    fn scan_text(&mut self, category: &'static str, text: &str) {
+        if self.targets.is_empty() {
+            return;
+        }
+        self.matched.clear();
+        self.visit_string(text);
+        for slot in self.matched.drain() {
+            *self.counts[slot].entry(category).or_insert(0) += 1;
+        }
+    }
+    fn is_referenced(&self, slot: usize) -> bool {
+        !self.counts[slot].is_empty()
+    }
+    fn take_counts(&mut self, slot: usize) -> BTreeMap<String, u64> {
+        std::mem::take(&mut self.counts[slot])
+            .into_iter()
+            .map(|(category, count)| (category.to_owned(), count))
+            .collect()
+    }
 }
 
 fn open_dir(parent: &Dir, name: &str) -> Result<Dir> {
-    let handle = parent.try_clone()?.into_std_file();
-    cap_primitives::fs::open_dir_nofollow(&handle, Path::new(name))
-        .map(Dir::from_std_file)
+    files::open_cap_dir(parent, Path::new(name)).map_err(|_| Error("unsafe-file"))
+}
+fn read_text(dir: &Dir, path: &str) -> Result<Vec<u8>> {
+    files::open_cap_file(dir, Path::new(path))
+        .and_then(|file| files::read_stable_file(file, files::media_size_limit_for_path(path)))
         .map_err(|_| Error("unsafe-file"))
 }
-fn read(dir: &Dir, path: &str) -> Result<Vec<u8>> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
-    let limit = if matches!(
-        path.rsplit('.').next(),
-        Some("pdf" | "epub" | "html" | "bin")
-    ) {
-        MAX_DOCUMENT
-    } else {
-        MAX_MEDIA
-    };
-    files::read_stable_file(dir.open_with(path, &options)?.into_std(), limit as u64)
-        .map_err(|_| Error("unsafe-file"))
-}
-fn walk(
+fn walk_binary(
     dir: &Dir,
     prefix: &str,
     result: &mut Vec<DiskFile>,
-    bytes: &mut u64,
-    text: bool,
+    tolerate_unsafe: bool,
 ) -> Result<()> {
-    for item in dir.entries()? {
-        let item = item?;
-        let name = item
-            .file_name()
-            .into_string()
-            .map_err(|_| Error("unsafe-file"))?;
+    let entries = match dir.entries() {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if tolerate_unsafe => {
+            let _ = error;
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    for item in entries {
+        let item = match item {
+            Ok(item) => item,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if tolerate_unsafe => {
+                let _ = error;
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let name = match item.file_name().into_string() {
+            Ok(name) => name,
+            Err(_) if tolerate_unsafe => continue,
+            Err(_) => return Err(Error("unsafe-file")),
+        };
         let path = format!("{prefix}/{name}");
-        let kind = item.file_type()?;
-        if kind.is_symlink() {
+        let meta = match dir.symlink_metadata(&name) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) if tolerate_unsafe => {
+                if result.len() >= MAX_FILES {
+                    return Err(Error("workspace-limit"));
+                }
+                result.push(DiskFile {
+                    path,
+                    hash: String::new(),
+                    size: 0,
+                    available: false,
+                });
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if files::is_cap_reparse_or_symlink(&meta) {
+            if tolerate_unsafe {
+                if result.len() >= MAX_FILES {
+                    return Err(Error("workspace-limit"));
+                }
+                result.push(DiskFile {
+                    path,
+                    hash: String::new(),
+                    size: 0,
+                    available: false,
+                });
+                continue;
+            }
             return Err(Error("unsafe-file"));
         }
-        if kind.is_dir() {
+        if meta.is_dir() {
             if path.len() > 1024 {
+                if tolerate_unsafe {
+                    continue;
+                }
                 return Err(Error("workspace-limit"));
             }
-            walk(&open_dir(dir, &name)?, &path, result, bytes, text)?;
-        } else if kind.is_file() {
+            match open_dir(dir, &name) {
+                Ok(child) => walk_binary(&child, &path, result, tolerate_unsafe)?,
+                Err(_) if tolerate_unsafe => {
+                    if result.len() >= MAX_FILES {
+                        return Err(Error("workspace-limit"));
+                    }
+                    result.push(DiskFile {
+                        path,
+                        hash: String::new(),
+                        size: 0,
+                        available: false,
+                    });
+                }
+                Err(error) => return Err(error),
+            }
+        } else if meta.is_file() {
             if result.len() >= MAX_FILES {
                 return Err(Error("workspace-limit"));
             }
-            let content = read(dir, &name)?;
-            *bytes += content.len() as u64;
-            if *bytes > MAX_SCAN {
+            let limit = files::media_size_limit_for_path(&name);
+            match files::open_cap_file(dir, Path::new(&name))
+                .and_then(|file| files::hash_stable_file(file, limit))
+            {
+                Ok((hash, size)) => result.push(DiskFile {
+                    path,
+                    hash,
+                    size,
+                    available: true,
+                }),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) if tolerate_unsafe => result.push(DiskFile {
+                    path,
+                    hash: String::new(),
+                    size: meta.len(),
+                    available: false,
+                }),
+                Err(_) => return Err(Error("unsafe-file")),
+            }
+        } else if tolerate_unsafe {
+            if result.len() >= MAX_FILES {
                 return Err(Error("workspace-limit"));
             }
             result.push(DiskFile {
                 path,
-                hash: files::digest(&content),
-                size: content.len() as u64,
-                text: if text {
-                    String::from_utf8(content).ok()
-                } else {
-                    None
-                },
+                hash: String::new(),
+                size: 0,
+                available: false,
             });
         } else {
             return Err(Error("unsafe-file"));
@@ -151,57 +308,177 @@ fn walk(
     }
     Ok(())
 }
-fn scan(root: &Dir, path: &str, text: bool, bytes: &mut u64) -> Result<Vec<DiskFile>> {
+fn scan_binary(root: &Dir, path: &str, tolerate_unsafe: bool) -> Result<Vec<DiskFile>> {
     let mut dir = root.try_clone()?;
     for name in path.split('/') {
         match dir.symlink_metadata(name) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e.into()),
+            Ok(meta) if files::is_cap_reparse_or_symlink(&meta) => {
+                return Err(Error("unsafe-file"));
+            }
             Ok(_) => dir = open_dir(&dir, name)?,
         }
     }
     let mut files = Vec::new();
-    walk(&dir, path, &mut files, bytes, text)?;
+    walk_binary(&dir, path, &mut files, tolerate_unsafe)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
 
-fn table_exists(db: &Connection, name: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-        [name],
-        |r| r.get(0),
-    )?)
-}
-fn strings(value: &Value, set: &mut BTreeSet<String>) {
-    match value {
-        Value::String(s) => {
-            set.insert(s.clone());
-            for token in s.split(|c: char| !c.is_alphanumeric() && !"-_./%".contains(c)) {
-                if !token.is_empty() {
-                    set.insert(token.trim_start_matches("../").to_owned());
+#[allow(clippy::too_many_arguments)]
+fn walk_text_refs(
+    dir: &Dir,
+    prefix: &str,
+    category: &'static str,
+    is_plugin_data: bool,
+    tracker: &mut RefTracker,
+    fingerprint: &mut Vec<(String, String)>,
+    plugin_protection: &mut bool,
+    bytes: &mut u64,
+    file_count: &mut usize,
+    tolerate_errors_as_protection: bool,
+) -> Result<()> {
+    for item in dir.entries()? {
+        let item = match item {
+            Ok(item) => item,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let name = match item.file_name().into_string() {
+            Ok(name) => name,
+            Err(_) if tolerate_errors_as_protection => {
+                *plugin_protection = true;
+                continue;
+            }
+            Err(_) => return Err(Error("unsafe-file")),
+        };
+        let path = format!("{prefix}/{name}");
+        let meta = match dir.symlink_metadata(&name) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if files::is_cap_reparse_or_symlink(&meta) {
+            if tolerate_errors_as_protection {
+                *plugin_protection = true;
+                continue;
+            }
+            return Err(Error("unsafe-file"));
+        }
+        if meta.is_dir() {
+            if path.len() > 1024 {
+                return Err(Error("workspace-limit"));
+            }
+            let child = match open_dir(dir, &name) {
+                Ok(child) => child,
+                Err(_) if tolerate_errors_as_protection => {
+                    *plugin_protection = true;
+                    continue;
                 }
+                Err(error) => return Err(error),
+            };
+            walk_text_refs(
+                &child,
+                &path,
+                category,
+                is_plugin_data,
+                tracker,
+                fingerprint,
+                plugin_protection,
+                bytes,
+                file_count,
+                tolerate_errors_as_protection,
+            )?;
+        } else if meta.is_file() {
+            if *file_count >= MAX_FILES {
+                return Err(Error("workspace-limit"));
             }
-            // Settings often store a JSON document inside a JSON string.
-            if (s.starts_with('{') || s.starts_with('['))
-                && let Ok(nested) = serde_json::from_str::<Value>(s)
+            *file_count += 1;
+            let content = match read_text(dir, &name) {
+                Ok(content) => content,
+                Err(_) if tolerate_errors_as_protection => {
+                    *plugin_protection = true;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            *bytes += content.len() as u64;
+            if *bytes > MAX_TEXT_SCAN {
+                return Err(Error("workspace-limit"));
+            }
+            let hash = files::digest(&content);
+            let text = String::from_utf8(content).ok();
+            if let Some(text) = &text {
+                tracker.scan_text(category, text);
+            }
+            if is_plugin_data
+                && text
+                    .as_ref()
+                    .is_none_or(|s| serde_json::from_str::<Value>(s).is_err())
             {
-                strings(&nested, set);
+                *plugin_protection = true;
             }
+            fingerprint.push((path, hash));
+        } else if tolerate_errors_as_protection {
+            *plugin_protection = true;
+        } else {
+            return Err(Error("unsafe-file"));
         }
-        Value::Array(items) => {
-            for v in items {
-                strings(v, set);
-            }
-        }
-        Value::Object(items) => {
-            for (k, v) in items {
-                set.insert(k.clone());
-                strings(v, set);
-            }
-        }
-        _ => {}
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_text_refs(
+    root: &Dir,
+    location: &str,
+    category: &'static str,
+    is_plugin_data: bool,
+    tracker: &mut RefTracker,
+    fingerprint: &mut Vec<(String, String)>,
+    plugin_protection: &mut bool,
+    bytes: &mut u64,
+    tolerate_errors_as_protection: bool,
+) -> Result<()> {
+    let mut dir = root.try_clone()?;
+    for name in location.split('/') {
+        match dir.symlink_metadata(name) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+            Ok(meta) if files::is_cap_reparse_or_symlink(&meta) => {
+                if tolerate_errors_as_protection {
+                    *plugin_protection = true;
+                    return Ok(());
+                }
+                return Err(Error("unsafe-file"));
+            }
+            Ok(_) => dir = open_dir(&dir, name)?,
+        }
+    }
+    let start = fingerprint.len();
+    let mut file_count = 0usize;
+    walk_text_refs(
+        &dir,
+        location,
+        category,
+        is_plugin_data,
+        tracker,
+        fingerprint,
+        plugin_protection,
+        bytes,
+        &mut file_count,
+        tolerate_errors_as_protection,
+    )?;
+    fingerprint[start..].sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(())
+}
+
+fn existing_tables(db: &Connection) -> Result<HashSet<String>> {
+    let mut stmt = db.prepare("SELECT name FROM sqlite_master WHERE type='table'")?;
+    Ok(stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<_, _>>()?)
 }
 fn media_names(value: &Value, names: &mut BTreeMap<String, String>) {
     if let (Some(id), Some(name), Some(mime)) = (
@@ -228,40 +505,28 @@ fn media_names(value: &Value, names: &mut BTreeMap<String, String>) {
 }
 fn collect_refs(
     db: &Connection,
-    names: &mut BTreeMap<String, String>,
-) -> Result<BTreeMap<String, Vec<BTreeSet<String>>>> {
-    let mut result: BTreeMap<String, Vec<BTreeSet<String>>> = BTreeMap::new();
-    for (category, table) in [
-        ("active", "notes"),
-        ("active", "sources"),
-        ("active", "media"),
-        ("history", "history"),
-        ("history", "retired_history"),
-        ("retired", "retired_notes"),
-        ("retired", "retired_records"),
-        ("retired", "retired_media"),
-        ("drafts", "card_drafts"),
-        ("drafts", "source_drafts"),
-        ("undo", "operation_history"),
-        ("plugins", "values_store"),
-    ] {
-        if !table_exists(db, table)? {
+    tables: &HashSet<String>,
+    tracker: &mut RefTracker,
+    mut names: Option<&mut BTreeMap<String, String>>,
+) -> Result<()> {
+    for &(category, table) in REF_TABLES {
+        if !tables.contains(table) {
             continue;
         }
         let mut stmt = db.prepare(&format!("SELECT data FROM {table} WHERE data IS NOT NULL"))?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         for row in rows {
-            let mut refs = BTreeSet::new();
             let value: Value = serde_json::from_str(&row?)?;
-            strings(&value, &mut refs);
-            media_names(&value, names);
-            result.entry(category.into()).or_default().push(refs);
+            tracker.scan_value(category, &value);
+            if let Some(names) = names.as_deref_mut() {
+                media_names(&value, names);
+            }
         }
     }
-    Ok(result)
+    Ok(())
 }
-fn opaque_plugin_values(db: &Connection) -> Result<bool> {
-    if !table_exists(db, "values_store")? {
+fn opaque_plugin_values(db: &Connection, tables: &HashSet<String>) -> Result<bool> {
+    if !tables.contains("values_store") {
         return Ok(false);
     }
     let mut values = db.prepare("SELECT data FROM values_store WHERE namespace LIKE 'plugin:%'")?;
@@ -279,80 +544,74 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
     let revision: i64 = db.query_row("SELECT revision FROM workspace WHERE id=1", [], |r| {
         r.get(0)
     })?;
-    let mut names = BTreeMap::new();
-    let mut refs = collect_refs(db, &mut names)?;
-    let mut bytes = 0;
-    let objects = scan(root, ".repeaty/media", false, &mut bytes)?;
-    let working = scan(root, "assets", false, &mut bytes)?;
-    let mut fingerprint = Vec::new();
-    let mut plugin_protection = opaque_plugin_values(db)?;
-    for location in ["notes", "sources", ".repeaty/plugin-data"] {
-        for file in scan(root, location, true, &mut bytes)? {
-            let mut found = BTreeSet::new();
-            if let Some(text) = &file.text {
-                strings(&Value::String(text.clone()), &mut found);
-            }
-            if location == ".repeaty/plugin-data"
-                && file
-                    .text
-                    .as_ref()
-                    .is_none_or(|s| serde_json::from_str::<Value>(s).is_err())
-            {
-                plugin_protection = true;
-            }
-            refs.entry(
-                if location == ".repeaty/plugin-data" {
-                    "plugins"
-                } else {
-                    "working"
-                }
-                .into(),
-            )
-            .or_default()
-            .push(found);
-            fingerprint.push((file.path.clone(), file.hash.clone()));
-        }
-    }
-    // Arbitrary plugin files have no reference declaration. Keep every asset while
-    // opaque private data exists rather than assuming its encoding is understood.
+    let tables = existing_tables(db)?;
     let trash: BTreeMap<String, String> = {
         let mut stmt = db.prepare("SELECT id,trashed_at FROM attachment_trash ORDER BY id")?;
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<std::result::Result<_, _>>()?
     };
-    let mut entries = Vec::new();
-    let mut managed_paths = BTreeSet::new();
-    let mut stmt = db.prepare("SELECT id,mime,path,size FROM assets ORDER BY id")?;
-    let assets = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, i64>(3)? as u64,
-        ))
-    })?;
-    for row in assets {
-        let (id, mime, path, size) = row?;
+    let asset_rows: Vec<(String, String, String, u64)> = {
+        let mut stmt = db.prepare("SELECT id,mime,path,size FROM assets ORDER BY id")?;
+        stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)? as u64,
+            ))
+        })?
+        .collect::<std::result::Result<_, _>>()?
+    };
+    let mut tracker = RefTracker::new(asset_rows.len());
+    for (slot, (id, _, path, _)) in asset_rows.iter().enumerate() {
+        tracker.register(slot, id.clone());
+        tracker.register(slot, path.clone());
+        tracker.register(slot, format!("assets/{path}"));
+    }
+    let mut names = BTreeMap::new();
+    collect_refs(db, &tables, &mut tracker, Some(&mut names))?;
+    let objects = scan_binary(root, ".repeaty/media", false)?;
+    let working = scan_binary(root, "assets", true)?;
+    let mut fingerprint = Vec::new();
+    let mut plugin_protection = opaque_plugin_values(db, &tables)?;
+    let mut text_bytes = 0u64;
+    for location in ["notes", "sources", ".repeaty/plugin-data"] {
+        let is_plugin_data = location == ".repeaty/plugin-data";
+        let category = if is_plugin_data { "plugins" } else { "working" };
+        scan_text_refs(
+            root,
+            location,
+            category,
+            is_plugin_data,
+            &mut tracker,
+            &mut fingerprint,
+            &mut plugin_protection,
+            &mut text_bytes,
+            false,
+        )?;
+    }
+    // Arbitrary plugin files have no reference declaration. Keep every asset while
+    // opaque private data exists rather than assuming its encoding is understood.
+    let object_map: HashMap<&str, &DiskFile> = objects
+        .iter()
+        .map(|file| (file.path.as_str(), file))
+        .collect();
+    let mut entries = Vec::with_capacity(asset_rows.len());
+    let mut managed_paths = HashSet::with_capacity(asset_rows.len());
+    let mut managed_working_copies = HashSet::with_capacity(asset_rows.len());
+    for (slot, (id, mime, path, size)) in asset_rows.into_iter().enumerate() {
         let hash = path.split('.').next().unwrap_or("").to_owned();
         let object_path = format!(".repeaty/media/{path}");
         let working_path = format!("assets/{path}");
         managed_paths.insert(object_path.clone());
-        let mut counts = BTreeMap::new();
-        for (category, documents) in &refs {
-            let count = documents
-                .iter()
-                .filter(|r| r.contains(&id) || r.contains(&working_path) || r.contains(&path))
-                .count() as u64;
-            if count > 0 {
-                counts.insert(category.clone(), count);
-            }
-        }
+        managed_working_copies.insert((working_path, hash.clone()));
+        let mut counts = tracker.take_counts(slot);
         if plugin_protection {
             counts.insert("unknownPlugin".into(), 1);
         }
-        let available = objects
-            .iter()
-            .any(|f| f.path == object_path && f.hash == hash && f.size == size);
+        let available = object_map
+            .get(object_path.as_str())
+            .is_some_and(|f| f.available && f.hash == hash && f.size == size);
         let state = if trash.contains_key(&id) {
             "trash"
         } else if counts.is_empty() {
@@ -374,15 +633,10 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
             available,
         });
     }
-    for file in working
-        .iter()
-        .chain(objects.iter().filter(|f| !managed_paths.contains(&f.path)))
-    {
-        let managed_copy = working.iter().any(|f| f.path == file.path)
-            && entries.iter().any(|e| {
-                e.path.replacen(".repeaty/media/", "assets/", 1) == file.path && e.hash == file.hash
-            });
-        if managed_copy {
+    for file in &working {
+        if file.available
+            && managed_working_copies.contains(&(file.path.clone(), file.hash.clone()))
+        {
             continue;
         }
         entries.push(Entry {
@@ -396,20 +650,46 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
             source: "external".into(),
             refs: BTreeMap::new(),
             trashed_at: None,
-            available: true,
+            available: file.available,
+        });
+    }
+    for file in objects.iter().filter(|f| !managed_paths.contains(&f.path)) {
+        entries.push(Entry {
+            id: format!("external:{}", file.path),
+            name: file.path.rsplit('/').next().unwrap_or("").into(),
+            path: file.path.clone(),
+            mime: "application/octet-stream".into(),
+            size: file.size,
+            hash: file.hash.clone(),
+            state: "external".into(),
+            source: "external".into(),
+            refs: BTreeMap::new(),
+            trashed_at: None,
+            available: file.available,
         });
     }
     let mut unique = BTreeMap::new();
-    let mut physical = 0;
+    let mut physical = 0u64;
     for file in objects.iter().chain(&working) {
-        physical += file.size;
-        unique.insert(file.hash.clone(), file.size);
-        fingerprint.push((file.path.clone(), file.hash.clone()));
+        if file.available {
+            physical += file.size;
+            unique.insert(file.hash.clone(), file.size);
+            fingerprint.push((file.path.clone(), file.hash.clone()));
+        } else {
+            fingerprint.push((file.path.clone(), "unavailable".into()));
+        }
     }
     let unique_bytes: u64 = unique.values().sum();
-    let totals = json!({"physicalBytes":physical,"uniqueBytes":unique_bytes,"duplicateBytes":physical-unique_bytes,
-        "objects":objects.len(),"workingFiles":working.len(),"unused":entries.iter().filter(|e| e.state=="unused" && e.available).count(),
-        "trash":trash.len(),"external":entries.iter().filter(|e| e.state=="external").count()});
+    let totals = json!({
+        "physicalBytes": physical,
+        "uniqueBytes": unique_bytes,
+        "duplicateBytes": physical.saturating_sub(unique_bytes),
+        "objects": objects.len(),
+        "workingFiles": working.len(),
+        "unused": entries.iter().filter(|e| e.state == "unused" && e.available).count(),
+        "trash": trash.len(),
+        "external": entries.iter().filter(|e| e.state == "external").count()
+    });
     let inventory_token = files::digest(&serde_json::to_vec(&(
         revision,
         &entries,
@@ -445,62 +725,94 @@ pub fn recover(db: &Connection, root: &Dir) -> Result<()> {
     if pending.is_empty() {
         return Ok(());
     }
-    let mut references = collect_refs(db, &mut BTreeMap::new())?;
-    let mut plugin_protection = opaque_plugin_values(db)?;
-    let mut scanned_bytes = 0;
-    for location in ["notes", "sources", ".repeaty/plugin-data"] {
-        for file in scan(root, location, true, &mut scanned_bytes)? {
-            let mut found = BTreeSet::new();
-            if let Some(text) = &file.text {
-                strings(&Value::String(text.clone()), &mut found);
-            }
-            if location == ".repeaty/plugin-data"
-                && file
-                    .text
-                    .as_ref()
-                    .is_none_or(|s| serde_json::from_str::<Value>(s).is_err())
-            {
-                plugin_protection = true;
-            }
-            references.entry("working".into()).or_default().push(found);
-        }
-    }
-    for (path, hash, ids) in pending {
+    let mut parsed_pending = Vec::with_capacity(pending.len());
+    let mut tracker = RefTracker::new(pending.len());
+    for (slot, (path, hash, ids)) in pending.into_iter().enumerate() {
         if path.contains('/')
             || path.contains('\\')
             || path.split('.').next() != Some(&hash)
-            || hash.len() != 64
-            || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+            || !files::is_sha256_hex(&hash)
         {
             return Err(Error::invalid());
         }
+        let removed_ids: Vec<String> = serde_json::from_str(&ids)?;
+        tracker.register(slot, path.clone());
+        tracker.register(slot, format!("assets/{path}"));
+        for id in &removed_ids {
+            tracker.register(slot, id.clone());
+        }
+        parsed_pending.push((path, hash));
+    }
+    let tables = existing_tables(db)?;
+    collect_refs(db, &tables, &mut tracker, None)?;
+    let mut plugin_protection = opaque_plugin_values(db, &tables)?;
+    let mut scanned_bytes = 0u64;
+    let mut ignored_fingerprint = Vec::new();
+    for location in ["notes", "sources", ".repeaty/plugin-data"] {
+        let is_plugin_data = location == ".repeaty/plugin-data";
+        let category = if is_plugin_data { "plugins" } else { "working" };
+        scan_text_refs(
+            root,
+            location,
+            category,
+            is_plugin_data,
+            &mut tracker,
+            &mut ignored_fingerprint,
+            &mut plugin_protection,
+            &mut scanned_bytes,
+            true,
+        )?;
+    }
+    for (slot, (path, hash)) in parsed_pending.into_iter().enumerate() {
         let used: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM assets WHERE path=?1)",
             [&path],
             |r| r.get(0),
         )?;
-        let removed_ids: Vec<String> = serde_json::from_str(&ids)?;
-        let referenced = plugin_protection
-            || references.values().flatten().any(|r| {
-                r.contains(&format!("assets/{path}"))
-                    || r.contains(&path)
-                    || removed_ids.iter().any(|id| r.contains(id))
-            });
+        let referenced = plugin_protection || tracker.is_referenced(slot);
         if !used && !referenced {
-            for location in [".repeaty/media", "assets"] {
-                let dir = if location == "assets" {
-                    open_dir(root, "assets")?
-                } else {
-                    open_dir(&open_dir(root, ".repeaty")?, "media")?
-                };
-                match dir.symlink_metadata(&path) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                    Ok(_) => {
-                        // Never remove a working copy edited outside Repeaty.
-                        if files::digest(&read(&dir, &path)?) == hash {
-                            dir.remove_file(&path)?;
+            let media_dir = open_dir(&open_dir(root, ".repeaty")?, "media")?;
+            match media_dir.symlink_metadata(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+                Ok(meta) => {
+                    if !files::is_cap_reparse_or_symlink(&meta) && meta.is_file() {
+                        match files::open_cap_file(&media_dir, Path::new(&path)).and_then(|file| {
+                            files::hash_stable_file(file, files::media_size_limit_for_path(&path))
+                        }) {
+                            Ok((disk_hash, _)) if disk_hash == hash => {
+                                match media_dir.remove_file(&path) {
+                                    Ok(()) => {}
+                                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                                    Err(e) => return Err(e.into()),
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                            Err(e) => return Err(e.into()),
                         }
+                    }
+                }
+            }
+            if let Ok(assets_dir) = open_dir(root, "assets") {
+                match assets_dir.symlink_metadata(&path) {
+                    Ok(meta) if !files::is_cap_reparse_or_symlink(&meta) && meta.is_file() => {
+                        // Never remove a working copy edited, symlinked, or replaced outside Repeaty.
+                        if let Ok((disk_hash, _)) =
+                            files::open_cap_file(&assets_dir, Path::new(&path)).and_then(|file| {
+                                files::hash_stable_file(
+                                    file,
+                                    files::media_size_limit_for_path(&path),
+                                )
+                            })
+                            && disk_hash == hash
+                        {
+                            let _ = assets_dir.remove_file(&path);
+                        }
+                    }
+                    _ => {
+                        // Treat missing, symlinked, oversized, or unreadable assets/{path}
+                        // as externally modified: skip deletion and clear pending purge.
                     }
                 }
             }
@@ -571,6 +883,7 @@ pub fn mutate(db: &mut Connection, root: &Dir, input: Mutation) -> Result<Value>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::records::MAX_MEDIA;
     use std::fs;
     struct Fixture {
         _temp: tempfile::TempDir,
@@ -814,12 +1127,149 @@ mod tests {
         assert!(!f.root.exists(format!(".repeaty/media/{path}")));
         assert_eq!(f.root.read(format!("assets/{path}")).unwrap(), b"edited");
     }
+    #[test]
+    fn recover_skips_oversized_or_symlinked_working_asset_and_clears_pending_purge() {
+        let f = Fixture::new();
+        // Case 1: oversized working asset (> MAX_MEDIA).
+        let huge_path = f.asset("orphan-huge", b"old-huge");
+        f.db.execute(
+            "INSERT INTO attachment_purge VALUES(?1,?2,'[\"orphan-huge\"]')",
+            params![huge_path, files::digest(b"old-huge")],
+        )
+        .unwrap();
+        f.db.execute("DELETE FROM assets WHERE id='orphan-huge'", [])
+            .unwrap();
+        let huge = fs::File::create(f._temp.path().join("assets").join(&huge_path)).unwrap();
+        huge.set_len(MAX_MEDIA as u64 + 1024).unwrap();
+        // Case 2: symlinked working asset (Unix).
+        #[cfg(unix)]
+        let (sym_path, _outside) = {
+            let outside = tempfile::tempdir().unwrap();
+            let target = outside.path().join("external.png");
+            fs::write(&target, b"old-sym").unwrap();
+            let sym_path = f.asset("orphan-sym", b"old-sym");
+            f.db.execute(
+                "INSERT INTO attachment_purge VALUES(?1,?2,'[\"orphan-sym\"]')",
+                params![sym_path, files::digest(b"old-sym")],
+            )
+            .unwrap();
+            f.db.execute("DELETE FROM assets WHERE id='orphan-sym'", [])
+                .unwrap();
+            std::os::unix::fs::symlink(&target, f._temp.path().join("assets").join(&sym_path))
+                .unwrap();
+            (sym_path, outside)
+        };
+
+        recover(&f.db, &f.root).unwrap();
+        let remaining: i64 =
+            f.db.query_row("SELECT COUNT(*) FROM attachment_purge", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(remaining, 0);
+        assert!(!f.root.exists(format!(".repeaty/media/{huge_path}")));
+        assert!(f._temp.path().join("assets").join(&huge_path).exists());
+        #[cfg(unix)]
+        {
+            assert!(!f.root.exists(format!(".repeaty/media/{sym_path}")));
+            assert!(
+                f._temp
+                    .path()
+                    .join("assets")
+                    .join(&sym_path)
+                    .symlink_metadata()
+                    .is_ok()
+            );
+        }
+    }
     #[cfg(unix)]
     #[test]
     fn rejects_linked_directories_and_files_instead_of_traversing_outside() {
         let f = Fixture::new();
         let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.png"), b"secret").unwrap();
+        // External symlink/oversized files in assets/ are flagged unavailable without
+        // traversing outside or aborting the entire inventory.
         std::os::unix::fs::symlink(outside.path(), f._temp.path().join("assets/linked")).unwrap();
+        let huge = fs::File::create(f._temp.path().join("assets/huge.png")).unwrap();
+        huge.set_len(MAX_MEDIA as u64 + 1).unwrap();
+        let view = inventory(&f.db, &f.root).unwrap();
+        let entries = view["entries"].as_array().unwrap();
+        assert!(
+            !entries
+                .iter()
+                .any(|e| e["path"].as_str().is_some_and(|p| p.contains("secret.png")))
+        );
+        assert!(entries.iter().any(|e| {
+            e["path"] == "assets/linked" && e["state"] == "external" && e["available"] == false
+        }));
+        assert!(entries.iter().any(|e| {
+            e["path"] == "assets/huge.png" && e["state"] == "external" && e["available"] == false
+        }));
+        // Managed private storage still strictly rejects symlinks.
+        std::os::unix::fs::symlink(outside.path(), f._temp.path().join(".repeaty/media/linked"))
+            .unwrap();
         assert_eq!(inventory(&f.db, &f.root).unwrap_err().0, "unsafe-file");
+    }
+
+    #[test]
+    fn protects_unapplied_sync_events_and_sync_archives_from_purge() {
+        let mut f = Fixture::new();
+        f.db.execute_batch(
+            "CREATE TABLE sync_events(cursor INTEGER PRIMARY KEY, id TEXT, device TEXT, sequence INTEGER, data TEXT);
+             CREATE TABLE sync_archives(group_id TEXT, id TEXT, data TEXT);",
+        )
+        .unwrap();
+        f.asset("sync-pending", b"pending-sync-blob");
+        f.asset("sync-archived", b"archived-sync-blob");
+        f.db.execute(
+            "INSERT INTO sync_events VALUES(1,'ev-1','dev-1',1,?1)",
+            [json!({"changes":[{"store":"media","after":{"id":"sync-pending"}}]}).to_string()],
+        )
+        .unwrap();
+        f.db.execute(
+            "INSERT INTO sync_archives VALUES('grp-1','ar-1',?1)",
+            [json!({"mediaId":"sync-archived"}).to_string()],
+        )
+        .unwrap();
+
+        let view = inventory(&f.db, &f.root).unwrap();
+        let entries = view["entries"].as_array().unwrap();
+        for id in ["sync-pending", "sync-archived"] {
+            let entry = entries.iter().find(|e| e["id"] == id).unwrap();
+            assert_eq!(entry["state"], "referenced");
+            assert_eq!(entry["refs"]["sync"], 1);
+            assert_eq!(
+                f.perform(Action::Trash, &[id]).unwrap_err().0,
+                "revision-conflict"
+            );
+        }
+    }
+
+    #[test]
+    fn recover_rejects_uppercase_hex_in_pending_purge() {
+        let f = Fixture::new();
+        let upper_hash = files::digest(b"abc").to_uppercase();
+        let bad_path = format!("{upper_hash}.png");
+        f.db.execute(
+            "INSERT INTO attachment_purge VALUES(?1,?2,'[\"id1\"]')",
+            params![bad_path, upper_hash],
+        )
+        .unwrap();
+        assert_eq!(recover(&f.db, &f.root).unwrap_err().0, "invalid-data");
+    }
+
+    #[test]
+    fn streams_binary_inventory_beyond_512_mib_without_hitting_scan_cap() {
+        let f = Fixture::new();
+        // 9 x 60 MiB sparse PDF files = 540 MiB (> old 512 MiB MAX_SCAN cap).
+        let file_size = 60u64 * 1024 * 1024;
+        for i in 0..9 {
+            let file =
+                fs::File::create(f._temp.path().join(format!("assets/doc-{i}.PDF"))).unwrap();
+            file.set_len(file_size).unwrap();
+        }
+        let view = inventory(&f.db, &f.root).unwrap();
+        assert_eq!(view["totals"]["workingFiles"], 9);
+        assert_eq!(view["totals"]["physicalBytes"], 9 * file_size);
+        assert_eq!(view["totals"]["uniqueBytes"], file_size);
     }
 }

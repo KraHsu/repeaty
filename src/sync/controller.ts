@@ -31,6 +31,7 @@ export interface BrowserSyncStorage {
   writeSyncConfig(key: string, value: unknown): Promise<void>
   deleteSyncConfig(key: string): Promise<void>
   ensureSyncIdentity?(generate: () => string): Promise<string>
+  listSyncValues?(namespace: string): Promise<Record<string, unknown>>
   syncRequest(method: string, payload?: Record<string, unknown>): Promise<unknown>
 }
 export interface DeviceSyncOptions {
@@ -108,7 +109,7 @@ const inviteSchema = z.object({
 const snapshotSchema = z.object({ snapshot: z.unknown(), status: journalSchema, revision: count })
 const objectSchema = z.object({
   kind: z.enum(['media', 'document']),
-  id: z.string().min(1).max(512),
+  id: z.string().min(1).max(150),
   mime: z.string().max(256),
   hash: z.string().regex(/^[a-f0-9]{64}$/),
   size: count,
@@ -135,6 +136,13 @@ const chunkSchema = z.object({
 })
 const cancelled = () => new Error('sync-cancelled')
 const invalid = () => new Error('sync-invalid-response')
+function sameRelayOrigin(left: string, right: string): boolean {
+  try {
+    return new URL(left).origin === new URL(right).origin
+  } catch {
+    return false
+  }
+}
 
 /** Redact exceptions by translating known codes; never echo transport, token, or invitation payloads. */
 export function syncErrorMessage(issue: unknown): string {
@@ -305,6 +313,8 @@ export function createSyncController(
         recordId: entry.recordId,
         label: conflictLabel(entry, plan.proposedSnapshot),
         fields: entry.path ? [entry.path] : [],
+        kind: entry.kind,
+        resolvable: entry.resolvable,
         local: value(entry.local),
         remote: value(entry.remote),
       })),
@@ -355,6 +365,7 @@ export function createSyncController(
     return { plan, changedChoices: Object.keys(retained).length !== Object.keys(previous).length }
   }
   function conflictLabel(entry: SyncConflict, next: SyncSnapshot): string {
+    if (entry.store === 'library' || entry.kind === 'structure') return '关联记录存在冲突'
     const row = (store: string, id: string) => {
       const value = (syncRow(next, store, id) ?? (preview && syncRow(preview.source, store, id)))
         ?.value
@@ -410,16 +421,22 @@ export function createSyncController(
     const relay = relayStatusSchema.parse(await call('relay/status'))
     if (relay.groupId !== groupId) throw new Error('sync-wrong-group')
     const cursor = parseSyncClock(relay.receivedClock)
+    let limit = 128
     while (true) {
-      const batch = parseSyncEvents(
-        await call('journal/list', { clock: cursor, limit: 128 }),
-        groupId,
-      )
+      const batch = parseSyncEvents(await call('journal/list', { clock: cursor, limit }), groupId)
       if (!batch.length) return
-      const response = z
-        .object({ receivedClock: z.unknown() })
-        .parse(await call('relay/events/push', { events: batch }))
-      parseSyncClock(response.receivedClock)
+      try {
+        const response = z
+          .object({ receivedClock: z.unknown() })
+          .parse(await call('relay/events/push', { events: batch }))
+        parseSyncClock(response.receivedClock)
+      } catch (issue) {
+        if (issue instanceof Error && issue.message === 'sync-message-limit' && batch.length > 1) {
+          limit = Math.max(1, Math.floor(Math.min(limit, batch.length) / 2))
+          continue
+        }
+        throw issue
+      }
       for (const event of batch) {
         if (event.sequence <= (cursor[event.deviceId] ?? 0)) throw invalid()
         cursor[event.deviceId] = event.sequence
@@ -428,7 +445,16 @@ export function createSyncController(
   }
   async function pushObjectsToRelay(call: SyncRequest) {
     const { objects } = inventorySchema.parse(await call('objects/info'))
+    if (!objects.length) return
+    const relayInventory = relayInventorySchema.parse(await call('relay/objects/list'))
+    const completeOnRelay = new Set(
+      relayInventory.objects
+        .filter((entry) => entry.complete)
+        .map((entry) => `${entry.kind}\0${entry.id}\0${entry.mime}\0${entry.hash}\0${entry.size}`),
+    )
     for (const object of objects) {
+      const key = `${object.kind}\0${object.id}\0${object.mime}\0${object.hash}\0${object.size}`
+      if (completeOnRelay.has(key)) continue
       const progress = progressSchema.parse(await call('relay/objects/init', { object }))
       if (!progress.complete) {
         const received = new Set(progress.received)
@@ -451,11 +477,18 @@ export function createSyncController(
     if (local.groupId !== groupId) throw new Error('sync-workspace-changed')
     // This traversal cursor never becomes the applied frontier. The receiver acknowledges only contiguous receipt.
     const cursor = parseSyncClock(local.receivedClock ?? {})
+    let limit = 128
     while (true) {
-      const batch = parseSyncEvents(
-        await call('relay/events/pull', { clock: cursor, limit: 128 }),
-        groupId,
-      )
+      let batch: SyncEvent[]
+      try {
+        batch = parseSyncEvents(await call('relay/events/pull', { clock: cursor, limit }), groupId)
+      } catch (issue) {
+        if (issue instanceof Error && issue.message === 'sync-message-limit' && limit > 1) {
+          limit = Math.max(1, Math.floor(limit / 2))
+          continue
+        }
+        throw issue
+      }
       if (!batch.length) return
       const response = z
         .object({ receivedClock: z.unknown() })
@@ -479,15 +512,14 @@ export function createSyncController(
         size: entry.size,
       }
       const progress = progressSchema.parse(await call('objects/info', { object }))
-      if (!progress.complete) {
-        const received = new Set(progress.received)
-        for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
-          if (received.has(index)) continue
-          const offset = index * CHUNK_BYTES
-          const chunk = chunkSchema.parse(await call('relay/objects/read', { object, offset }))
-          if (chunk.offset !== offset) throw invalid()
-          progressSchema.parse(await call('objects/write', { object, ...chunk }))
-        }
+      if (progress.complete) continue
+      const received = new Set(progress.received)
+      for (let index = 0; index * CHUNK_BYTES < object.size; index++) {
+        if (received.has(index)) continue
+        const offset = index * CHUNK_BYTES
+        const chunk = chunkSchema.parse(await call('relay/objects/read', { object, offset }))
+        if (chunk.offset !== offset) throw invalid()
+        progressSchema.parse(await call('objects/write', { object, ...chunk }))
       }
       const finished = z
         .object({ complete: z.literal(true) })
@@ -520,7 +552,9 @@ export function createSyncController(
       ...Object.values(next.retired.media ?? {}),
     ].map((row) => row.value as { id: string; type: string; size: number })
     if (!required.size && !media.length) return result
-    const inventory = inventorySchema.parse(await call('objects/info')).objects
+    const inventory = inventorySchema.parse(
+      await call('objects/info', { includeStaged: true }),
+    ).objects
     const assets = new Map(
       inventory.filter((entry) => entry.kind === 'media').map((entry) => [entry.id, entry]),
     )
@@ -651,13 +685,17 @@ export function createSyncController(
           if (action.clearAccessToken) payload.clearAccessToken = true
           else if (accessToken) payload.accessToken = accessToken
           await call('configure', payload)
-          update({ message: '中继配置已保存。' })
+          update({ invite: null, message: '中继配置已保存。' })
         } else {
+          const originChanged =
+            Boolean(data.value.relayUrl) && !sameRelayOrigin(data.value.relayUrl, relayUrl)
           if (action.clearAccessToken) stagedToken = ''
           else if (accessToken) stagedToken = accessToken
+          else if (originChanged) stagedToken = ''
           update({
             relayUrl,
             hasAccessToken: Boolean(stagedToken),
+            invite: null,
             message: '中继配置已准备。可以创建同步组，或使用同步邀请加入。',
           })
           return
@@ -666,19 +704,27 @@ export function createSyncController(
       }
       case 'check': {
         const payload: Record<string, unknown> = {}
+        let targetUrl = data.value.relayUrl
         if (action.relayUrl !== undefined) {
           const relayUrl = action.relayUrl.trim()
           if (!relayUrl) throw new Error('sync-relay-required')
           if (!isValidRelayUrl(relayUrl)) throw new Error('sync-invalid-relay-url')
           payload.relayUrl = relayUrl
+          targetUrl = relayUrl
         } else if (!data.value.groupId) {
           if (!data.value.relayUrl) throw new Error('sync-relay-required')
           payload.relayUrl = data.value.relayUrl
         }
-        if (action.accessToken !== undefined) {
+        if (action.clearAccessToken) {
+          payload.clearAccessToken = true
+        } else if (action.accessToken !== undefined) {
           const token = action.accessToken.trim()
           if (token) payload.accessToken = token
-        } else if (!data.value.groupId && stagedToken) {
+        } else if (
+          !data.value.groupId &&
+          stagedToken &&
+          (!action.relayUrl || targetUrl === data.value.relayUrl)
+        ) {
           payload.accessToken = stagedToken
         }
         healthSchema.parse(await call('check', payload))
@@ -716,9 +762,15 @@ export function createSyncController(
         })
         break
       case 'pause':
-      case 'resume':
-        await call(action.type)
+        await call('pause')
+        update({ invite: null })
         break
+      case 'resume':
+        await call('resume')
+        break
+      case 'clearInvite':
+        update({ invite: null })
+        return
       case 'exchange':
         await exchange(call)
         break
@@ -740,6 +792,22 @@ export function createSyncController(
         })
         preview.plan = result.plan
         showPlan(preview.plan, result.changedChoices)
+        break
+      }
+      case 'resetChoices': {
+        choices = Object.create(null)
+        if (!preview) {
+          clearPreview()
+          return
+        }
+        const result = planWithChoices({
+          snapshot: preview.source,
+          events: preview.events,
+          appliedClock: preview.clock,
+          groupId: data.value.groupId ?? undefined,
+        })
+        preview.plan = result.plan
+        showPlan(preview.plan, false)
         break
       }
       case 'apply':
@@ -790,6 +858,10 @@ export function createSyncController(
   }
   async function run(action: SyncAction) {
     if (!alive || !options.current()) return
+    if (action.type === 'clearInvite') {
+      if (data.value.invite !== null) update({ invite: null })
+      return
+    }
     if (action.type === 'cancel') {
       if (committing) {
         update({ message: '正在提交合入，已提交的学习内容会保留。' })
@@ -864,9 +936,11 @@ export function createSyncController(
       preview = undefined
       choices = Object.create(null)
       data.value = emptySyncUiState()
+      const inflight = [activeTask, refreshTask].filter(Boolean) as Promise<void>[]
       closing = options
         .request('cancel', {})
         .catch(() => {})
+        .then(() => Promise.allSettled(inflight))
         .then(() => options.request('deactivate', {}).catch(() => {}))
         .then(() => {})
       return closing

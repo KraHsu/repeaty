@@ -139,6 +139,23 @@ pub struct ProxyManager {
     state: RwLock<ProxyState>,
 }
 
+#[derive(Clone, Debug)]
+pub enum PreparedProxy {
+    System,
+    Direct,
+    Custom(Proxy),
+}
+
+impl PreparedProxy {
+    pub fn apply(self, builder: ClientBuilder) -> ClientBuilder {
+        match self {
+            Self::System => builder,
+            Self::Direct => builder.no_proxy(),
+            Self::Custom(proxy) => builder.proxy(proxy),
+        }
+    }
+}
+
 impl ProxyManager {
     pub fn new(directory: &Path) -> Arc<Self> {
         let path = directory.join("network-proxy.json");
@@ -231,15 +248,12 @@ impl ProxyManager {
         apply_config_to_builder(&config, builder)
     }
 
-    pub fn apply_to_builder_best_effort(&self, builder: ClientBuilder) -> ClientBuilder {
+    pub fn prepare_for_builder(&self) -> Result<PreparedProxy> {
         let (_, config) = self.snapshot();
         match config.mode {
-            ProxyMode::System => builder,
-            ProxyMode::Direct => builder.no_proxy(),
-            ProxyMode::Custom => match build_reqwest_proxy(&config) {
-                Ok(proxy) => builder.proxy(proxy),
-                Err(_) => builder.no_proxy(),
-            },
+            ProxyMode::System => Ok(PreparedProxy::System),
+            ProxyMode::Direct => Ok(PreparedProxy::Direct),
+            ProxyMode::Custom => Ok(PreparedProxy::Custom(build_reqwest_proxy(&config)?)),
         }
     }
 
@@ -327,7 +341,17 @@ impl ProxyClientCache {
             apply_config_to_builder(&config, builder).map_err(|_| error_code.to_owned())?;
         let client = builder.build().map_err(|_| error_code.to_owned())?;
         if let Ok(mut guard) = self.cached.lock() {
-            *guard = Some((version, config.mode, now, client.clone()));
+            match guard.as_ref() {
+                Some((cached_ver, _, _, newer)) if *cached_ver > version => {
+                    return Ok(newer.clone());
+                }
+                Some((cached_ver, _, created_at, _))
+                    if *cached_ver == version
+                        && (config.mode != ProxyMode::System || *created_at >= now) => {}
+                _ => {
+                    *guard = Some((version, config.mode, now, client.clone()));
+                }
+            }
         }
         Ok(client)
     }
@@ -360,16 +384,22 @@ fn load_config(path: &Path) -> std::result::Result<StoredProxyConfig, ()> {
 
 fn save_config(path: &Path, config: &StoredProxyConfig) -> Result<()> {
     let parent = path.parent().ok_or("desktop-proxy-save-failed")?;
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(parent).map_err(|_| "desktop-proxy-save-failed")?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        temporary
-            .as_file()
-            .set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|_| "desktop-proxy-save-failed")?;
-    }
+    #[cfg(windows)]
+    let mut temporary = crate::windows_permissions::create_restricted_temp(parent)
+        .map_err(|_| "desktop-proxy-save-failed")?;
+    #[cfg(not(windows))]
+    let mut temporary = {
+        let file =
+            tempfile::NamedTempFile::new_in(parent).map_err(|_| "desktop-proxy-save-failed")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|_| "desktop-proxy-save-failed")?;
+        }
+        file
+    };
     temporary
         .write_all(&serde_json::to_vec(config).map_err(|_| "desktop-proxy-save-failed")?)
         .map_err(|_| "desktop-proxy-save-failed")?;
@@ -380,10 +410,6 @@ fn save_config(path: &Path, config: &StoredProxyConfig) -> Result<()> {
     temporary
         .persist(path)
         .map_err(|_| "desktop-proxy-save-failed")?;
-    #[cfg(windows)]
-    {
-        let _ = crate::device_sync::restrict_owner_only(path);
-    }
     Ok(())
 }
 
@@ -474,19 +500,26 @@ fn resolve_input(
     if username.len() > MAX_USERNAME_LEN || has_control_chars(&username) {
         return Err("desktop-proxy-invalid-credentials".into());
     }
+    let same_target = url == current.url && username == current.username;
     let password = if input.clear_password {
         String::new()
     } else if let Some(raw_pw) = input.password {
         if raw_pw.is_empty() {
-            current.password.clone()
+            if same_target {
+                current.password.clone()
+            } else {
+                String::new()
+            }
         } else {
             if raw_pw.len() > MAX_PASSWORD_LEN || has_control_chars(&raw_pw) {
                 return Err("desktop-proxy-invalid-credentials".into());
             }
             raw_pw
         }
-    } else {
+    } else if same_target {
         current.password.clone()
+    } else {
+        String::new()
     };
     if !password.is_empty() && username.is_empty() {
         return Err("desktop-proxy-username-required".into());
@@ -721,11 +754,11 @@ mod tests {
         assert!(saved.configuration.has_password);
         assert_eq!(saved.configuration.no_proxy, "localhost, 127.0.0.1, ::1");
 
-        // Blank password preserves previously stored password.
+        // Blank password preserves previously stored password when URL and username match.
         let updated = manager
             .configure(ProxyConfigurationInput {
                 mode: ProxyMode::Custom,
-                url: "socks5h://127.0.0.1:7891".into(),
+                url: "http://127.0.0.1:7890".into(),
                 username: "alice".into(),
                 password: Some(String::new()),
                 clear_password: false,
@@ -737,10 +770,62 @@ mod tests {
 
         // Reloading from disk recovers the saved configuration cleanly.
         let reopened = ProxyManager::new(dir.path());
-        assert_eq!(reopened.snapshot().1.url, "socks5h://127.0.0.1:7891");
+        assert_eq!(reopened.snapshot().1.url, "http://127.0.0.1:7890");
         assert_eq!(reopened.snapshot().1.password, "s3cr3t");
 
-        // Clearing password removes it.
+        // Changing the proxy URL or username clears the stored password instead of leaking it.
+        let different_url = resolve_input(
+            ProxyConfigurationInput {
+                mode: ProxyMode::Custom,
+                url: "socks5h://127.0.0.1:7891".into(),
+                username: "alice".into(),
+                password: None,
+                clear_password: false,
+                no_proxy: "localhost".into(),
+            },
+            &manager.snapshot().1,
+        )
+        .unwrap();
+        assert!(different_url.password.is_empty());
+
+        let different_user = resolve_input(
+            ProxyConfigurationInput {
+                mode: ProxyMode::Custom,
+                url: "http://127.0.0.1:7890".into(),
+                username: "bob".into(),
+                password: Some(String::new()),
+                clear_password: false,
+                no_proxy: "localhost".into(),
+            },
+            &manager.snapshot().1,
+        )
+        .unwrap();
+        assert!(different_user.password.is_empty());
+
+        let switched_url = manager
+            .configure(ProxyConfigurationInput {
+                mode: ProxyMode::Custom,
+                url: "socks5h://127.0.0.1:7891".into(),
+                username: "alice".into(),
+                password: None,
+                clear_password: false,
+                no_proxy: "localhost".into(),
+            })
+            .unwrap();
+        assert!(!switched_url.configuration.has_password);
+        assert!(manager.snapshot().1.password.is_empty());
+
+        // Re-setting a password and explicitly clearing it removes it.
+        manager
+            .configure(ProxyConfigurationInput {
+                mode: ProxyMode::Custom,
+                url: "socks5h://127.0.0.1:7891".into(),
+                username: "alice".into(),
+                password: Some("next-secret".into()),
+                clear_password: false,
+                no_proxy: "localhost".into(),
+            })
+            .unwrap();
         let cleared = manager
             .configure(ProxyConfigurationInput {
                 mode: ProxyMode::Custom,
@@ -753,6 +838,27 @@ mod tests {
             .unwrap();
         assert!(!cleared.configuration.has_password);
         assert!(manager.snapshot().1.password.is_empty());
+    }
+
+    #[test]
+    fn custom_proxy_preparation_fails_closed_and_cache_rejects_stale_version_overwrite() {
+        let invalid = ProxyManager::in_memory(StoredProxyConfig {
+            mode: ProxyMode::Custom,
+            url: "ftp://invalid.example:21".into(),
+            ..StoredProxyConfig::default()
+        });
+        assert_eq!(
+            invalid.prepare_for_builder().unwrap_err(),
+            "desktop-proxy-invalid-scheme"
+        );
+
+        let manager = ProxyManager::default_in_memory();
+        let cache = ProxyClientCache::new(manager.clone(), |b| b);
+        let newer = Client::new();
+        *cache.cached.lock().unwrap() = Some((99, ProxyMode::Direct, Instant::now(), newer));
+        // Manager is still at version 1; calling client() must not clobber cached version 99.
+        let _ = cache.client("err").unwrap();
+        assert_eq!(cache.cached.lock().unwrap().as_ref().unwrap().0, 99);
     }
 
     #[test]

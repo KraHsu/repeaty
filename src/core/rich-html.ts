@@ -19,6 +19,28 @@ const resourceFunctions = new Set([
   'attr',
 ])
 
+const safePositionValues = new Set([
+  'static',
+  'relative',
+  'absolute',
+  'sticky',
+  '-webkit-sticky',
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+  'revert-layer',
+])
+const safeZIndexKeywords = new Set([
+  'auto',
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+  'revert-layer',
+])
+const MAX_Z_INDEX = 10
+
 function safeValue(node: CssNode) {
   let safe = true
   walk(node, (part) => {
@@ -31,19 +53,54 @@ function safeValue(node: CssNode) {
   })
   return safe
 }
+function singleValuePart(value: CssNode): CssNode | undefined {
+  if (value.type !== 'Value') return undefined
+  const parts = value.children.toArray().filter((child) => child.type !== 'WhiteSpace')
+  return parts.length === 1 ? parts[0] : undefined
+}
+function safeDeclarationValue(property: string, value: CssNode) {
+  if (!safeValue(value)) return false
+  if (property === 'position') {
+    const part = singleValuePart(value)
+    return part?.type === 'Identifier' && safePositionValues.has(part.name.toLowerCase())
+  }
+  if (property === 'z-index') {
+    const part = singleValuePart(value)
+    if (!part) return false
+    if (part.type === 'Identifier') return safeZIndexKeywords.has(part.name.toLowerCase())
+    if (part.type === 'Number') {
+      const valueNumber = Number(part.value)
+      return Number.isInteger(valueNumber) && Math.abs(valueNumber) <= MAX_Z_INDEX
+    }
+    return false
+  }
+  return true
+}
 function declarations(children: List<CssNode>) {
   const result: string[] = []
   children.forEach((node) => {
+    if (node.type !== 'Declaration') return
+    const property = node.property.toLowerCase()
     if (
-      node.type !== 'Declaration' ||
       !/^(?:--[a-z0-9_-]+|[a-z-]+)$/i.test(node.property) ||
-      ['behavior', '-moz-binding', '-webkit-user-modify'].includes(node.property.toLowerCase()) ||
-      !safeValue(node.value)
+      ['behavior', '-moz-binding', '-webkit-user-modify'].includes(property) ||
+      !safeDeclarationValue(property, node.value)
     )
       return
     result.push(generate(node))
   })
   return result.join(';')
+}
+function safeSelector(selector: CssNode) {
+  if (selector.type !== 'Selector') return false
+  const children = selector.children.toArray().filter((child) => child.type !== 'WhiteSpace')
+  const first = children[0]
+  if (!first || first.type === 'Combinator' || first.type === 'NestingSelector') return false
+  let safe = true
+  walk(selector, (part) => {
+    if (part.type === 'NestingSelector' || part.type === 'Raw') safe = false
+  })
+  return safe
 }
 export function inlineStyle(style: string) {
   // Escape sequences can disguise resource-bearing CSS identifiers. Literal
@@ -66,9 +123,10 @@ function stylesheet(css: string, scope: string): string {
         if (node.type === 'Rule' && node.prelude.type === 'SelectorList') {
           const selectors = node.prelude.children
             .toArray()
+            .filter(safeSelector)
             .map((selector) => `[data-repeaty-content="${scope}"] ${generate(selector)}`)
           const body = declarations(node.block.children)
-          if (body) result.push(selectors.join(',') + '{' + body + '}')
+          if (selectors.length && body) result.push(selectors.join(',') + '{' + body + '}')
         } else if (
           node.type === 'Atrule' &&
           node.block &&
@@ -98,7 +156,8 @@ function stylesheet(css: string, scope: string): string {
 }
 
 purify.addHook('uponSanitizeElement', (node, data) => {
-  if (data.tagName === 'style') node.textContent = stylesheet(node.textContent ?? '', activeScope)
+  if (data.tagName === 'style')
+    node.textContent = activeScope ? stylesheet(node.textContent ?? '', activeScope) : ''
 })
 purify.addHook('uponSanitizeAttribute', (node, data) => {
   const name = data.attrName.toLowerCase()
@@ -147,6 +206,8 @@ export function cleanHtml(
   scope: string,
   resources: ReadonlyMap<string, string> = new Map(),
 ) {
+  const previousScope = activeScope
+  const previousResources = activeResources
   activeScope = scope
   activeResources = resources
   try {
@@ -191,8 +252,8 @@ export function cleanHtml(
       ],
     })
   } finally {
-    activeScope = ''
-    activeResources = new Map()
+    activeScope = previousScope
+    activeResources = previousResources
   }
 }
 export function wrapHtml(html: string, scope: string) {

@@ -740,3 +740,264 @@ it('drains a cancelled in-flight task and an active refresh before executing the
   await Promise.all([background, next])
   expect(calls.includes('resume')).toBe(true)
 })
+
+it('adaptively halves batch limit on sync-message-limit during push and pull', async () => {
+  const localEvents = Array.from({ length: 6 }, (_, i) =>
+    event(i + 1, null, `local-${i + 1}`, 'this-device'),
+  )
+  const remoteEvents = Array.from({ length: 5 }, (_, i) =>
+    event(i + 1, null, `remote-${i + 1}`, 'other'),
+  )
+  const test = harness(localEvents)
+  const original = test.request.getMockImplementation()!
+  const pushBatchSizes: number[] = []
+  const pullLimits: number[] = []
+  const pushedIds: string[] = []
+  const pulledIds: string[] = []
+
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/push') {
+      const batch = (payload as { events: SyncEvent[] }).events
+      pushBatchSizes.push(batch.length)
+      if (batch.length > 2) throw new Error('sync-message-limit')
+      pushedIds.push(...batch.map((e) => e.id))
+      return { receivedClock: { 'this-device': batch.at(-1)!.sequence } }
+    }
+    if (method === 'relay/events/pull') {
+      const args = payload as { clock: SyncClock; limit: number }
+      pullLimits.push(args.limit)
+      if (args.limit > 2) throw new Error('sync-message-limit')
+      return remoteEvents
+        .filter((e) => e.sequence > (args.clock[e.deviceId] ?? 0))
+        .slice(0, args.limit)
+    }
+    if (method === 'journal/receive') {
+      const batch = (payload as { events: SyncEvent[] }).events
+      pulledIds.push(...batch.map((e) => e.id))
+      return { receivedClock: { other: batch.at(-1)!.sequence } }
+    }
+    if (method === 'relay/objects/list') return { chunkSize: 262144, objects: [] }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(pushedIds).toEqual(localEvents.map((e) => e.id))
+  expect(pulledIds).toEqual(remoteEvents.map((e) => e.id))
+  expect(pushBatchSizes[0]).toBe(6)
+  expect(pushBatchSizes).toContain(3)
+  expect(pullLimits.slice(0, 7)).toEqual([128, 64, 32, 16, 8, 4, 2])
+})
+
+it('forwards clearAccessToken on check and clears invite on configure, pause, and clearInvite', async () => {
+  const test = harness()
+  const original = test.request.getMockImplementation()!
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'invite') {
+      return {
+        version: 2,
+        groupId: group,
+        relayUrl,
+        groupKey: 'k'.repeat(43),
+      }
+    }
+    if (method === 'configure' || method === 'pause') return test.transport
+    if (method === 'check') return { protocol: 2, status: 'ok' }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'refresh' })
+  await test.controller.run({ type: 'invite' })
+  expect(test.controller.state.value.invite).toBeTruthy()
+
+  await test.controller.run({ type: 'configure', relayUrl: 'https://relay-next.example.com' })
+  expect(test.controller.state.value.invite).toBeNull()
+
+  await test.controller.run({ type: 'invite' })
+  expect(test.controller.state.value.invite).toBeTruthy()
+  await test.controller.run({ type: 'pause' })
+  expect(test.controller.state.value.invite).toBeNull()
+
+  await test.controller.run({ type: 'invite' })
+  expect(test.controller.state.value.invite).toBeTruthy()
+  await test.controller.run({ type: 'clearInvite' })
+  expect(test.controller.state.value.invite).toBeNull()
+
+  await test.controller.run({
+    type: 'check',
+    relayUrl,
+    clearAccessToken: true,
+  })
+  expect(test.request).toHaveBeenCalledWith('check', {
+    relayUrl,
+    clearAccessToken: true,
+  })
+})
+
+it('handles non-resolvable structure conflicts without crashing and recovers via resetChoices', async () => {
+  // Build a library with a deck and note; local deletes the deck while remote adds a card in that deck
+  // (or local creates a choice combination whose result triggers a structure conflict).
+  const base = fixture()
+  const deck = base.decks[0]!
+  const note = base.notes[0]!
+  const card = base.cards[0]!
+
+  // Remote event deletes the deck while keeping the note/card referencing it -> triggers structure conflict!
+  // Make note front also conflict so the user can choose a bad combination, then resetChoices!
+  const localLib = structuredClone(base)
+  localLib.decks = localLib.decks.map((d) => (d.id === deck.id ? { ...d, name: 'Local Deck' } : d))
+  const remoteEvent: SyncEvent = {
+    protocol: 1,
+    groupId: group,
+    deviceId: 'other',
+    id: 'other:1',
+    sequence: 1,
+    clock: { other: 0 },
+    changes: JSON.parse(
+      JSON.stringify([
+        {
+          store: 'decks',
+          id: deck.id,
+          before: deck,
+          after: null,
+        },
+        {
+          store: 'notes',
+          id: note.id,
+          before: note,
+          after: { ...note, deckId: deck.id },
+        },
+        {
+          store: 'cards',
+          id: card.id,
+          before: card,
+          after: { ...card, deckId: deck.id },
+        },
+      ]),
+    ),
+  }
+
+  const test = harness([remoteEvent])
+  test.setSnapshot(snapshotFromLibrary(localLib))
+  await test.controller.run({ type: 'preview' })
+  // Initially there is a resolvable delete-edit conflict on the deck
+  expect(test.controller.state.value.error).toBeNull()
+  const deckConflict = test.controller.state.value.conflicts[0]!
+  expect(deckConflict.store).toBe('decks')
+  expect(deckConflict.resolvable).toBe(true)
+
+  // Choosing 'remote' deletes the deck still referenced by note/card -> triggers library structure conflict!
+  await test.controller.run({ type: 'resolve', id: deckConflict.id, choice: 'remote' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.preview).toBeNull()
+  const structureConflict = test.controller.state.value.conflicts.find(
+    (entry) => entry.store === 'library' && entry.kind === 'structure',
+  )
+  expect(structureConflict).toBeDefined()
+  expect(structureConflict?.resolvable).toBe(false)
+  expect(structureConflict?.label).toBe('关联记录存在冲突')
+
+  // Resolving a structure conflict directly is rejected without crashing
+  await test.controller.run({ type: 'resolve', id: structureConflict!.id, choice: 'local' })
+  expect(test.controller.state.value.error).toBe(syncErrorMessage('sync-structure-conflict'))
+
+  // resetChoices clears prior choices so the user can pick the valid 'local' option
+  await test.controller.run({ type: 'resetChoices' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(test.controller.state.value.conflicts).toHaveLength(1)
+  expect(test.controller.state.value.conflicts[0]!.id).toBe(deckConflict.id)
+  expect(test.controller.state.value.conflicts[0]!.resolvable).toBe(true)
+})
+
+it('skips objects already complete on relay during push and skips objects/finish when already complete locally', async () => {
+  const test = harness([])
+  const original = test.request.getMockImplementation()!
+  const alreadyOnRelay = {
+    kind: 'media' as const,
+    id: 'media-1',
+    mime: 'image/png',
+    hash: 'a'.repeat(64),
+    size: 128,
+  }
+  const missingOnRelay = {
+    kind: 'media' as const,
+    id: 'media-2',
+    mime: 'image/png',
+    hash: 'b'.repeat(64),
+    size: 64,
+  }
+  const initIds: string[] = []
+  const finishLocalIds: string[] = []
+
+  test.request.mockImplementation(async (method, payload) => {
+    if (method === 'relay/status') return { groupId: group, receivedClock: {} }
+    if (method === 'relay/events/pull') return []
+    if (method === 'objects/info') {
+      const args = (payload ?? {}) as { object?: typeof alreadyOnRelay }
+      if (!args.object) return { objects: [alreadyOnRelay, missingOnRelay], chunkSize: 262144 }
+      // Both objects are already complete locally
+      return { complete: true, received: [0], chunkSize: 262144 }
+    }
+    if (method === 'relay/objects/list') {
+      return {
+        chunkSize: 262144,
+        objects: [{ ...alreadyOnRelay, complete: true }],
+      }
+    }
+    if (method === 'relay/objects/init') {
+      initIds.push((payload as { object: { id: string } }).object.id)
+      return { complete: false, received: [], chunkSize: 262144 }
+    }
+    if (method === 'objects/read') {
+      return { offset: 0, data: 'eA==', chunkHash: 'c'.repeat(64) }
+    }
+    if (method === 'relay/objects/write')
+      return { complete: false, received: [0], chunkSize: 262144 }
+    if (method === 'relay/objects/finish') return { complete: true }
+    if (method === 'objects/finish') {
+      finishLocalIds.push((payload as { object: { id: string } }).object.id)
+      return { complete: true }
+    }
+    return original(method, payload)
+  })
+
+  await test.controller.run({ type: 'exchange' })
+  expect(test.controller.state.value.error).toBeNull()
+  expect(initIds).toEqual(['media-2'])
+  expect(finishLocalIds).toEqual([])
+})
+
+it('drains in-flight activeTask and refreshTask before deactivate resolves in dispose()', async () => {
+  const test = harness()
+  const original = test.request.getMockImplementation()!
+  const order: string[] = []
+  let finishInflight!: () => void
+  test.request.mockImplementation((method, payload) => {
+    order.push(method)
+    if (method === 'status') {
+      return new Promise((resolve) => {
+        finishInflight = () => {
+          order.push('status:done')
+          resolve({
+            transport: test.transport,
+            journal: { groupId: group, clock: {}, pending: 0, receivedClock: {} },
+          })
+        }
+      })
+    }
+    return original(method, payload)
+  })
+
+  const active = test.controller.run({ type: 'refresh' })
+  const disposing = test.controller.dispose()
+  await Promise.resolve()
+  await Promise.resolve()
+  // Cancel has been sent, but deactivate MUST wait for the in-flight status task to settle.
+  expect(order).toContain('cancel')
+  expect(order).not.toContain('deactivate')
+
+  finishInflight()
+  await Promise.all([active, disposing])
+  expect(order.indexOf('status:done')).toBeLessThan(order.indexOf('deactivate'))
+})

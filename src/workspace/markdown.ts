@@ -136,7 +136,8 @@ function cardContent(
     fail(matches.length ? 'ambiguous-answer-boundary' : 'missing-answer-boundary')
   const start = matches[0]!
   const end = start + markerText(marker).length
-  if (start && !body.slice(0, start).endsWith(eol)) fail('mixed-boundary-line-endings')
+  if (start && (!body.slice(0, start).endsWith(eol) || (eol === '\n' && body[start - 2] === '\r')))
+    fail('mixed-boundary-line-endings')
   if (end !== body.length && !body.startsWith(eol, end)) fail('mixed-boundary-line-endings')
   return {
     kind,
@@ -209,7 +210,7 @@ export function readWorkspaceMarkdown(raw: string): MarkdownResult {
     if (!parsed.success) fail('invalid-repeaty-metadata')
     const header = parsed.data
     if (!header.id) return { status: 'unregistered', kind: header.kind }
-    const tags = z.array(z.string().min(1).max(40)).max(20)
+    const tags = z.array(z.string().trim().min(1).max(40)).max(20)
     if (properties.tags !== undefined && !tags.safeParse(properties.tags).success)
       fail('invalid-tags')
     const framingEol = (closing[1] || opening[1]) as '\n' | '\r\n'
@@ -247,6 +248,8 @@ export function createWorkspaceMarkdown(properties: JsonObject, content: Workspa
   if (!object(copy.repeaty)) fail('invalid-repeaty-metadata')
   if (copy.repeaty.kind !== content.kind) fail('content-kind-mismatch')
   let body: string
+  // A front ending in bare CR cannot be framed with LF without looking like CRLF before the marker.
+  const eol = content.kind !== 'source' && content.front.endsWith('\r') ? '\r\n' : '\n'
   if (content.kind === 'source') body = content.body
   else {
     let marker =
@@ -259,9 +262,9 @@ export function createWorkspaceMarkdown(properties: JsonObject, content: Workspa
       marker = `repeaty-answer-${suffix}`
     }
     if (marker !== DEFAULT_MARKER) copy.repeaty.answerMarker = marker
-    body = `${content.front}\n${markerText(marker)}\n${content.back}`
+    body = `${content.front}${eol}${markerText(marker)}${eol}${content.back}`
   }
-  const result = `---\n${stringify(copy, { lineWidth: 0 })}---\n${body}`
+  const result = `---${eol}${stringify(copy, { lineWidth: 0 }).replace(/\r?\n/g, eol)}---${eol}${body}`
   const parsed = readWorkspaceMarkdown(result)
   if (parsed.status !== 'managed') fail(parsed.status === 'pending' ? parsed.reason : parsed.status)
   return result

@@ -2,7 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 type Listener = (event: { preventDefault(): void }) => void | Promise<void>
 const driver = vi.hoisted(() => ({ destroy: vi.fn(), onCloseRequested: vi.fn() }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => driver }))
-import { connectWindowCloseGuard, windowCloseFailed } from './window-close-guard'
+import {
+  connectWindowCloseGuard,
+  isWindowClosePending,
+  windowCloseFailed,
+} from './window-close-guard'
 
 const disposers: (() => void)[] = []
 afterEach(async () => {
@@ -184,4 +188,32 @@ it('native post-save failure leaves the existing close guard attached', async ()
   expect(canceled).toHaveBeenCalledOnce()
   expect(test.subscribed()).toBe(true)
   expect(driver.destroy).not.toHaveBeenCalled()
+})
+it('tracks pending close state and invokes finished only after pending clears for the active owner', async () => {
+  const saving = deferred<boolean>()
+  const states: boolean[] = []
+  const finished = vi.fn(() => {
+    states.push(isWindowClosePending())
+  })
+  const first = await setup(() => saving.promise, { finished })
+  expect(isWindowClosePending()).toBe(false)
+  const request = first.request()
+  expect(isWindowClosePending()).toBe(true)
+  expect(finished).not.toHaveBeenCalled()
+  saving.resolve(false)
+  await request.complete
+  expect(isWindowClosePending()).toBe(false)
+  expect(finished).toHaveBeenCalledOnce()
+  expect(states).toEqual([false])
+
+  const staleSaving = deferred<boolean>()
+  const staleFinished = vi.fn()
+  const replaced = await setup(() => staleSaving.promise, { finished: staleFinished })
+  const staleRequest = replaced.request()
+  expect(isWindowClosePending()).toBe(true)
+  await setup(async () => false)
+  expect(isWindowClosePending()).toBe(false)
+  staleSaving.resolve(false)
+  await staleRequest.complete
+  expect(staleFinished).not.toHaveBeenCalled()
 })

@@ -78,6 +78,7 @@ impl Catalog {
         db.execute_batch(
             "PRAGMA busy_timeout = 5000;
             PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = FULL;
             CREATE TABLE IF NOT EXISTS configuration (workspace TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS runs (workspace TEXT NOT NULL, target TEXT NOT NULL, attempted INTEGER NOT NULL, succeeded INTEGER, PRIMARY KEY(workspace,target));",
         )?;
@@ -160,7 +161,15 @@ impl Catalog {
                 }),
             }
         }
-        entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        entries.sort_by(|a, b| {
+            let pa = DateTime::parse_from_rfc3339(&a.created_at)
+                .map(|d| d.with_timezone(&Utc))
+                .ok();
+            let pb = DateTime::parse_from_rfc3339(&b.created_at)
+                .map(|d| d.with_timezone(&Utc))
+                .ok();
+            pb.cmp(&pa).then_with(|| b.created_at.cmp(&a.created_at))
+        });
         Ok((entries, errors))
     }
     pub fn due_targets(&self, id: &str, automatic: bool) -> Result<(Policy, Vec<String>, i64)> {
@@ -274,16 +283,28 @@ impl Catalog {
                     {
                         continue;
                     }
+                    let dir_path = checked_directory(&prepared.directory)?;
+                    if dir_path != prepared.directory {
+                        return Err(Error("working-file-changed"));
+                    }
+                    let dir = cap_std::fs::Dir::open_ambient_dir(
+                        &dir_path,
+                        cap_std::ambient_authority(),
+                    )?;
+                    let dir_identity =
+                        same_file::Handle::from_file(dir.try_clone()?.into_std_file())?;
                     let path = Path::new(&entry.archive_path);
+                    let file_name = path.file_name().ok_or(Error("invalid-path"))?;
                     // Listing reads headers only. A candidate must pass a complete
                     // inspection before deletion, and must still be the same file.
-                    let before = crate::files::regular_file(path)?;
+                    let before = crate::files::open_cap_file(&dir, Path::new(file_name))?;
                     let before_metadata = before.metadata()?;
                     let identity = same_file::Handle::from_file(before)?;
                     let verified = Sessions::inspect_backup_with_cancel(path, cancel)?;
-                    let after = crate::files::regular_file(path)?;
+                    let after = crate::files::open_cap_file(&dir, Path::new(file_name))?;
                     let after_metadata = after.metadata()?;
                     if checked_directory(&prepared.directory)? != prepared.directory
+                        || same_file::Handle::from_path(&prepared.directory)? != dir_identity
                         || !verified.verified
                         || verified.manifest_sha256 != entry.manifest_sha256
                         || verified.source_workspace_id != id
@@ -296,7 +317,7 @@ impl Catalog {
                     if cancel.load(Ordering::Acquire) {
                         return Err(Error("backup-cancelled"));
                     }
-                    std::fs::remove_file(path)?;
+                    dir.remove_file(file_name)?;
                     result.pruned += 1;
                 }
             }
@@ -354,15 +375,8 @@ impl Catalog {
 
 fn checked_directory(path: &Path) -> Result<PathBuf> {
     let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_dir() || meta.file_type().is_symlink() {
+    if !meta.is_dir() || crate::files::is_reparse_or_symlink(&meta) {
         return Err(Error("unsafe-file"));
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return Err(Error("unsafe-file"));
-        }
     }
     Ok(std::fs::canonicalize(path)?)
 }
@@ -370,8 +384,12 @@ fn managed_directory(root: &Path, id: &str, create: bool) -> Result<PathBuf> {
     uuid::Uuid::parse_str(id).map_err(|_| Error::invalid())?;
     let root = checked_directory(root)?;
     let directory = root.join(format!("repeaty-{id}"));
-    if create && !directory.exists() {
-        crate::files::create_private_dir(&directory)?;
+    if create {
+        match crate::files::create_private_dir(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
     }
     if !create && !directory.try_exists()? {
         return Ok(directory);
@@ -522,5 +540,60 @@ mod tests {
                 .targets
                 .is_empty()
         );
+    }
+    #[test]
+    fn managed_directory_ignores_already_exists_and_list_sorts_by_utc_timestamp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let library = tmp.path().join("library");
+        let target = tmp.path().join("target");
+        for dir in [&state, &library, &target] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let mut sessions = Sessions::open(&state).unwrap();
+        let epoch = sessions.status().unwrap()["epoch"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let opened = sessions.choose(&epoch, &library, true).unwrap();
+        let id = opened["active"]["id"].as_str().unwrap().to_owned();
+        let token = opened["active"]["token"].as_str().unwrap().to_owned();
+
+        // Calling managed_directory(create: true) twice is idempotent.
+        let first_dir = managed_directory(&target, &id, true).unwrap();
+        let second_dir = managed_directory(&target, &id, true).unwrap();
+        assert_eq!(first_dir, second_dir);
+
+        let catalog = Catalog::open(&state).unwrap();
+        catalog.target(&id, &library, 0, Some(&target)).unwrap();
+        let cancel = AtomicBool::new(false);
+        let run1 = catalog.run(&sessions, &token, &id, false, &cancel).unwrap();
+        let older_path = run1[0].backup.as_ref().unwrap().archive_path.clone();
+        // Retime run1 to a different day so run2 keeps both copies under retention.
+        let set_time = |path: &str, ts: &str| {
+            let bytes = std::fs::read(path).unwrap();
+            let len = u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize;
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&bytes[24..24 + len]).unwrap();
+            manifest["createdAt"] = serde_json::json!(ts);
+            let raw = serde_json::to_vec(&manifest).unwrap();
+            let mut out = bytes[..16].to_vec();
+            out.extend((raw.len() as u64).to_le_bytes());
+            out.extend(raw);
+            out.extend(&bytes[24 + len..]);
+            std::fs::write(path, out).unwrap();
+        };
+        // 2026-10-29T07:00:00+08:00 == 2026-10-28T23:00:00Z (OLDER than 2026-10-29T00:00:00Z,
+        // even though lexicographically "2026-10-29T07..." > "2026-10-29T00...").
+        set_time(&older_path, "2026-10-29T07:00:00+08:00");
+        let run2 = catalog.run(&sessions, &token, &id, false, &cancel).unwrap();
+        let newer_path = run2[0].backup.as_ref().unwrap().archive_path.clone();
+        set_time(&newer_path, "2026-10-29T00:00:00Z");
+
+        let (entries, errors) = catalog.list(&id).unwrap();
+        assert!(errors.is_empty());
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].created_at, "2026-10-29T00:00:00Z");
+        assert_eq!(entries[1].created_at, "2026-10-29T07:00:00+08:00");
     }
 }

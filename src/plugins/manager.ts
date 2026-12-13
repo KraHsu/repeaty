@@ -24,8 +24,8 @@ import {
 } from './package'
 import { assertPluginSupported } from './retired-official'
 import { PluginRuntime, type PluginModule } from './runtime'
-import { createPluginApi, evaluatePlugin, nativePluginCall } from './sdk'
-import { currentPluginWorkspace } from '@repeaty-plugin-host'
+import { createPluginApi, evaluatePlugin } from './sdk'
+import { callPluginManage, currentPluginWorkspace } from '@repeaty-plugin-host'
 import { createPluginPreferences, defaultPluginPreferences } from './preferences'
 import type { PluginStudyHostFactory } from './study'
 import type { PluginAutomationHostFactory } from './automation'
@@ -423,8 +423,8 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
         bundle: entry.bundle ? bundleSchema.parse(entry.bundle) : undefined,
       }))
     if (desktopEdition) {
-      const raw = (await nativePluginCall('', 'list', {}, scope)) as unknown[]
-      const trust = (await nativePluginCall('', 'trust-state', {}, scope)) as { hashes: string[] }
+      const raw = (await callPluginManage('', 'list', {}, scope)) as unknown[]
+      const trust = (await callPluginManage('', 'trust-state', {}, scope)) as { hashes: string[] }
       return Promise.all(
         raw.map(async (value) => {
           const result = bundleSchema.safeParse(value)
@@ -469,10 +469,10 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
         await storage.trust(bundle.manifest.id, await packageHash(bundle))
       }
     } else if (desktopEdition) {
-      await nativePluginCall(bundle.manifest.id, 'install', bundle, scope)
+      await callPluginManage(bundle.manifest.id, 'install', bundle, scope)
       if (trust) {
         await assertScope(scope, generation)
-        await nativePluginCall(
+        await callPluginManage(
           bundle.manifest.id,
           'trust',
           { hash: await packageHash(bundle) },
@@ -499,7 +499,7 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
   async function removePersisted(id: string, scope: string, generation: number) {
     await assertScope(scope, generation)
     if (storage) await storage.remove(id)
-    else if (desktopEdition) await nativePluginCall(id, 'remove', {}, scope)
+    else if (desktopEdition) await callPluginManage(id, 'remove', {}, scope)
     else {
       const db = await database()
       try {
@@ -528,7 +528,7 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
     const bundle = entry.bundle,
       scope = pluginScope.value
     let materialApi: ReturnType<typeof createPluginApi> | undefined
-    const installation = await pluginRuntime.load(
+    await pluginRuntime.load(
       bundle,
       async (code, disposers, registerSettings, registerPage, registerWidget, registrations) => {
         check(generation)
@@ -600,9 +600,14 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
         }
         return module
       },
+      {
+        onPublish(installation) {
+          check(generation)
+          if (materialApi) materialApis.set(bundle.manifest.id, { api: materialApi, installation })
+        },
+      },
     )
     check(generation)
-    if (materialApi) materialApis.set(bundle.manifest.id, { api: materialApi, installation })
     entry.error = undefined
   }
   function initializePlugins(scope?: string, requireMutable = false) {
@@ -611,75 +616,80 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
     bootScope = requested
     const generation = ++epoch
     boot = serialize(async () => {
-      check(generation)
-      if (requireMutable) mutable()
-      await pluginRuntime.close()
-      materialApis.clear()
-      check(generation)
-      pluginPackages.splice(0)
-      let resolved = requested
-      if (desktopEdition || storage) {
-        try {
-          resolved = await nativeScope()
-        } catch {
-          if (current(generation)) boot = undefined
-          return
-        }
-      }
-      check(generation)
-      pluginScope.value = resolved
-      bootScope = resolved
-      preferences.restorePluginPreferences()
-      let entries = await listPackages(resolved)
-      check(generation)
-      const seedAllowed = environment.seedOfficial ?? !storage
-      const seededKey = 'repeaty.plugins.seeded.v1'
-      let seeded = !seedAllowed || read(seededKey) === '1'
-      if (!desktopEdition && !storage) {
-        const db = await database()
-        try {
-          seeded = !seedAllowed || Boolean(await db.get('metadata', ['seeded', resolved]))
-        } finally {
-          db.close()
+      try {
+        check(generation)
+        if (requireMutable) mutable()
+        await pluginRuntime.close()
+        materialApis.clear()
+        check(generation)
+        pluginPackages.splice(0)
+        let resolved = requested
+        if (desktopEdition || storage) {
+          try {
+            resolved = await nativeScope()
+          } catch {
+            if (current(generation)) boot = undefined
+            return
+          }
         }
         check(generation)
-      }
-      if (!seeded) {
-        if (entries.length === 0) {
-          const bundles = await (environment.officialBundles ?? officialPluginBundles)({
-            defaultsOnly: true,
-          })
-          check(generation)
-          for (const bundle of bundles) {
-            if (requireMutable) mutable()
-            await persist(bundle, resolved, generation)
-          }
-          entries = await listPackages(resolved)
-          check(generation)
-        }
-        // Even a manually supplied first package establishes this workspace's initial choice.
-        if (desktopEdition || storage) write(seededKey, '1')
-        else {
+        pluginScope.value = resolved
+        bootScope = resolved
+        preferences.restorePluginPreferences()
+        let entries = await listPackages(resolved)
+        check(generation)
+        const seedAllowed = environment.seedOfficial ?? !storage
+        const seededKey = 'repeaty.plugins.seeded.v1'
+        let seeded = !seedAllowed || read(seededKey) === '1'
+        if (!desktopEdition && !storage) {
           const db = await database()
           try {
-            check(generation)
-            await db.put('metadata', true, ['seeded', resolved])
+            seeded = !seedAllowed || Boolean(await db.get('metadata', ['seeded', resolved]))
           } finally {
             db.close()
           }
+          check(generation)
         }
-        check(generation)
-      }
-      if (requireMutable) mutable()
-      pluginPackages.push(...entries)
-      for (const entry of pluginPackages) {
-        check(generation)
-        if (preferences.pluginPreferences.value[entry.id] === false) continue
-        try {
-          await activate(entry, generation, requireMutable)
-        } catch (error) {
-          if (current(generation)) entry.error = pluginIssueMessage(error)
+        if (!seeded) {
+          if (entries.length === 0) {
+            const bundles = await (environment.officialBundles ?? officialPluginBundles)({
+              defaultsOnly: true,
+            })
+            check(generation)
+            for (const bundle of bundles) {
+              if (requireMutable) mutable()
+              await persist(bundle, resolved, generation)
+            }
+            entries = await listPackages(resolved)
+            check(generation)
+          }
+          // Even a manually supplied first package establishes this workspace's initial choice.
+          if (desktopEdition || storage) write(seededKey, '1')
+          else {
+            const db = await database()
+            try {
+              check(generation)
+              await db.put('metadata', true, ['seeded', resolved])
+            } finally {
+              db.close()
+            }
+          }
+          check(generation)
         }
+        if (requireMutable) mutable()
+        pluginPackages.push(...entries)
+        for (const entry of pluginPackages) {
+          check(generation)
+          if (preferences.pluginPreferences.value[entry.id] === false) continue
+          try {
+            await activate(entry, generation, requireMutable)
+          } catch (error) {
+            if (current(generation)) entry.error = pluginIssueMessage(error)
+          }
+        }
+      } catch (error) {
+        if (current(generation)) boot = undefined
+        throw error
       }
     })
     return boot
@@ -756,7 +766,7 @@ export function createPluginManager(options: PluginManagerEnvironment = {}) {
           await assertScope(pluginScope.value, generation)
           mutable()
           if (storage?.trust) await storage.trust(id, hash)
-          else if (desktopEdition) await nativePluginCall(id, 'trust', { hash }, pluginScope.value)
+          else if (desktopEdition) await callPluginManage(id, 'trust', { hash }, pluginScope.value)
           else throw new Error('插件包无效。')
           check(generation)
           mutable()

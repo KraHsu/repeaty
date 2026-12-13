@@ -3,8 +3,11 @@ import { ref } from 'vue'
 
 type CloseEvent = { preventDefault(): void }
 type Stop = () => void | Promise<void>
-let active: { stop(): void } | undefined
+let active: { stop(): void; pending(): boolean } | undefined
 export const windowCloseFailed = ref(false)
+export function isWindowClosePending(): boolean {
+  return Boolean(active?.pending())
+}
 
 /** One owner per application window. Never bypass another session's pending save. */
 export async function connectWindowCloseGuard(
@@ -12,6 +15,7 @@ export async function connectWindowCloseGuard(
   options?: {
     afterSave?(): Promise<'close' | 'handled'>
     canceled?(): Promise<void>
+    finished?(): void
   },
 ): Promise<() => void> {
   active?.stop()
@@ -20,6 +24,7 @@ export async function connectWindowCloseGuard(
   const subscriptions = new Set<Stop>()
   let pending: Promise<void> | undefined
   const owner = {
+    pending: () => Boolean(pending),
     stop() {
       if (!alive) return
       alive = false
@@ -66,6 +71,7 @@ export async function connectWindowCloseGuard(
       })
       .finally(() => {
         pending = undefined
+        if (current()) options?.finished?.()
       })
     return pending
   }

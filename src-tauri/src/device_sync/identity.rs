@@ -7,24 +7,17 @@ use std::{
     path::Path,
 };
 
-#[cfg(windows)]
-mod windows_permissions;
-
-#[cfg(windows)]
-pub(crate) fn restrict_owner_only(path: &Path) -> std::io::Result<()> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::WRITE_DAC};
-    let handle = OpenOptions::new()
-        .read(true)
-        .custom_flags(0x00200000)
-        .access_mode(GENERIC_READ | WRITE_DAC)
-        .open(path)?;
-    windows_permissions::restrict(&handle)
-}
-
 #[derive(Clone)]
 pub(super) struct Identity {
     pub id: String,
+}
+
+fn zeroize_bytes(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        // SAFETY: `byte` is a valid, aligned, mutable reference to owned memory.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 #[derive(Clone)]
@@ -33,6 +26,14 @@ pub(crate) struct RelayGroup {
     pub relay_url: String,
     pub group_key: [u8; 32],
     pub access_token: String,
+}
+
+impl Drop for RelayGroup {
+    fn drop(&mut self) {
+        zeroize_bytes(&mut self.group_key);
+        // SAFETY: zero bytes are valid UTF-8 and the String is being dropped immediately.
+        zeroize_bytes(unsafe { self.access_token.as_bytes_mut() });
+    }
 }
 
 impl std::fmt::Debug for RelayGroup {
@@ -82,7 +83,7 @@ fn protect(file: &File) -> Result<()> {
         {
             return Err(disk(()));
         }
-        windows_permissions::restrict(file).map_err(disk)?;
+        crate::windows_permissions::restrict_file(file).map_err(disk)?;
     }
     Ok(())
 }
@@ -114,18 +115,7 @@ impl Store {
         }
         #[cfg(windows)]
         {
-            use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-            use windows_sys::Win32::{Foundation::GENERIC_READ, Storage::FileSystem::WRITE_DAC};
-            if metadata.file_attributes() & 0x400 != 0 {
-                return Err(disk(()));
-            }
-            let handle = OpenOptions::new()
-                .read(true)
-                .custom_flags(0x02000000 | 0x00200000)
-                .access_mode(GENERIC_READ | WRITE_DAC)
-                .open(&directory)
-                .map_err(disk)?;
-            windows_permissions::restrict(&handle).map_err(disk)?;
+            crate::windows_permissions::restrict_directory(&directory).map_err(disk)?;
         }
         let path = directory.join("device-sync.sqlite3");
         let mut options = OpenOptions::new();
@@ -163,14 +153,40 @@ impl Store {
                     name TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS relay_groups(
-                    group_id TEXT PRIMARY KEY,
+                    workspace_scope TEXT NOT NULL DEFAULT '',
+                    group_id TEXT NOT NULL,
                     relay_url TEXT NOT NULL,
                     group_key BLOB NOT NULL,
-                    access_token TEXT NOT NULL DEFAULT ''
+                    access_token TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (workspace_scope, group_id)
                 );",
             )
             .map_err(disk)?;
         let tx = connection.transaction().map_err(disk)?;
+        let has_workspace_scope: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('relay_groups') WHERE name='workspace_scope'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(disk)?;
+        if has_workspace_scope == 0 {
+            tx.execute_batch(
+                "CREATE TABLE relay_groups_v2(
+                    workspace_scope TEXT NOT NULL DEFAULT '',
+                    group_id TEXT NOT NULL,
+                    relay_url TEXT NOT NULL,
+                    group_key BLOB NOT NULL,
+                    access_token TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (workspace_scope, group_id)
+                );
+                INSERT INTO relay_groups_v2(workspace_scope, group_id, relay_url, group_key, access_token)
+                SELECT '', group_id, relay_url, group_key, access_token FROM relay_groups;
+                DROP TABLE relay_groups;
+                ALTER TABLE relay_groups_v2 RENAME TO relay_groups;",
+            )
+            .map_err(disk)?;
+        }
         let stored: Option<String> = tx
             .query_row(
                 "SELECT device_id FROM relay_identity WHERE slot=1",
@@ -199,16 +215,27 @@ impl Store {
         Ok((Self(connection), Identity { id }))
     }
 
-    pub fn group(&self, group_id: &str) -> Result<Option<RelayGroup>> {
-        let row: Option<(String, Vec<u8>, String)> = self
+    pub fn group(&self, workspace_scope: &str, group_id: &str) -> Result<Option<RelayGroup>> {
+        let mut row: Option<(String, Vec<u8>, String)> = self
             .0
             .query_row(
-                "SELECT relay_url, group_key, access_token FROM relay_groups WHERE group_id=?1",
-                [group_id],
+                "SELECT relay_url, group_key, access_token FROM relay_groups WHERE workspace_scope=?1 AND group_id=?2",
+                params![workspace_scope, group_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(disk)?;
+        if row.is_none() && !workspace_scope.is_empty() {
+            row = self
+                .0
+                .query_row(
+                    "SELECT relay_url, group_key, access_token FROM relay_groups WHERE workspace_scope='' AND group_id=?1",
+                    [group_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()
+                .map_err(disk)?;
+        }
         let Some((relay_url, key_bytes, access_token)) = row else {
             return Ok(None);
         };
@@ -221,16 +248,17 @@ impl Store {
         }))
     }
 
-    pub fn save_group(&self, group: &RelayGroup) -> Result<()> {
+    pub fn save_group(&self, workspace_scope: &str, group: &RelayGroup) -> Result<()> {
         self.0
             .execute(
-                "INSERT INTO relay_groups(group_id, relay_url, group_key, access_token)
-                 VALUES(?1, ?2, ?3, ?4)
-                 ON CONFLICT(group_id) DO UPDATE SET
+                "INSERT INTO relay_groups(workspace_scope, group_id, relay_url, group_key, access_token)
+                 VALUES(?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(workspace_scope, group_id) DO UPDATE SET
                    relay_url=excluded.relay_url,
                    group_key=excluded.group_key,
                    access_token=excluded.access_token",
                 params![
+                    workspace_scope,
                     group.group_id,
                     group.relay_url,
                     group.group_key.as_slice(),
@@ -241,9 +269,12 @@ impl Store {
         Ok(())
     }
 
-    pub fn remove_group(&self, group_id: &str) -> Result<()> {
+    pub fn remove_group(&self, workspace_scope: &str, group_id: &str) -> Result<()> {
         self.0
-            .execute("DELETE FROM relay_groups WHERE group_id=?1", [group_id])
+            .execute(
+                "DELETE FROM relay_groups WHERE workspace_scope=?1 AND group_id=?2",
+                params![workspace_scope, group_id],
+            )
             .map_err(disk)?;
         Ok(())
     }

@@ -112,22 +112,27 @@ describe('training snapshots', () => {
     expect(resumed.counts.excluded).toBe(3)
   })
   it.each(['UTC', 'Asia/Shanghai', 'America/New_York'])(
-    'uses scheduler UTC gaps even across DST / local boundary in %s',
+    'computes elapsedDays from local studyDay and dayStartHour across DST in %s',
     async (zone) => {
       vi.stubEnv('TZ', zone)
       const library = historyLibrary()
       library.studySettings = [studySettingsSchema.parse({ dayStartHour: 4 })]
       const first = library.reviews.find((row) => row.id === 'review-0-0')!,
         second = library.reviews.find((row) => row.id === 'review-0-1')!,
-        third = library.reviews.find((row) => row.id === 'review-0-2')!
-      first.reviewedAt = '2024-11-03T03:59:00.000Z'
-      second.reviewedAt = '2024-11-03T08:00:00.000Z'
+        third = library.reviews.find((row) => row.id === 'review-0-2')!,
+        fourth = library.reviews.find((row) => row.id === 'review-0-3')!
+      // 2024-11-03 is US autumn DST transition (25-hour local day in America/New_York).
+      // 03:59 local belongs to 2024-11-02; 04:00 and 23:30 local both belong to 2024-11-03.
+      first.reviewedAt = new Date(2024, 10, 3, 3, 59).toISOString()
+      second.reviewedAt = new Date(2024, 10, 3, 4, 0).toISOString()
+      third.reviewedAt = new Date(2024, 10, 3, 23, 30).toISOString()
       second.previous!.schedule.last_review = first.reviewedAt
       third.previous!.schedule.last_review = second.reviewedAt
+      fourth.previous!.schedule.last_review = third.reviewedAt
       const snapshot = await trainingSnapshot(library, scope)
       expect(
-        snapshot.histories.find((history) => history.cardId === 'card-0')!.elapsedDays.slice(0, 2),
-      ).toEqual([0, 0])
+        snapshot.histories.find((history) => history.cardId === 'card-0')!.elapsedDays.slice(0, 3),
+      ).toEqual([0, 1, 0])
     },
   )
   it('requires enough total, training, and held-out observations independently', async () => {

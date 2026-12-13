@@ -8,7 +8,12 @@ const markdown = new MarkdownIt({ html: true })
 export function mediaPath(url: string, documentPath: string): string | undefined {
   if (/^https?:\/\//i.test(url) || /^data:(image|audio)\//i.test(url) || url.startsWith('#'))
     return undefined
-  const path = decodeURIComponent(url.split(/[?#]/, 1)[0]!)
+  let path: string
+  try {
+    path = decodeURIComponent(url.split(/[?#]/, 1)[0]!)
+  } catch {
+    throw new Error('unsafe-media-path')
+  }
   if (!path || /[\\:\u0000-\u001f]/.test(path) || path.startsWith('/'))
     throw new Error('unsafe-media-path')
   const parts = documentPath.split('/').slice(0, -1)

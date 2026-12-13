@@ -12,8 +12,6 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 pub(crate) use identity::RelayGroup;
-#[cfg(windows)]
-pub(crate) use identity::restrict_owner_only;
 use identity::{Identity, Store};
 use relay::{
     EncryptedChunkPayload, EncryptedEventEnvelope, InitObjectRequest, PROTOCOL_VERSION, RelayClient,
@@ -32,6 +30,9 @@ pub type Result<T> = std::result::Result<T, String>;
 
 pub const CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_EVENT_BATCH: usize = 256;
+const MAX_DOCUMENT_OBJECT_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_TEXT_MEDIA_BYTES: u64 = 1024 * 1024;
+const MAX_MEDIA_OBJECT_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ERRORS: usize = 8;
 
@@ -39,6 +40,7 @@ const MAX_ERRORS: usize = 8;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Scope {
     pub token: String,
+    pub workspace_id: String,
     pub group_id: String,
 }
 
@@ -85,6 +87,13 @@ pub struct SyncService {
     outgoing: Arc<Semaphore>,
 }
 
+fn same_relay_origin(left: &str, right: &str) -> bool {
+    match (url::Url::parse(left), url::Url::parse(right)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -124,22 +133,64 @@ fn decode_group_key(encoded: &str) -> Result<[u8; 32]> {
         .map_err(|_| "sync-invalid-invitation".into())
 }
 
+fn is_allowed_media_mime(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png"
+            | "image/jpeg"
+            | "image/webp"
+            | "image/gif"
+            | "text/markdown"
+            | "text/plain"
+            | "text/html"
+            | "application/pdf"
+            | "application/epub+zip"
+            | "application/json"
+            | "application/octet-stream"
+            | "audio/mpeg"
+            | "audio/ogg"
+            | "audio/mp4"
+            | "audio/webm"
+            | "audio/flac"
+            | "audio/aac"
+            | "audio/wav"
+            | "audio/x-wav"
+    )
+}
+
 impl ObjectMeta {
     fn validate(&self) -> Result<()> {
-        if !hash_valid(&self.hash)
-            || self.id.is_empty()
-            || self.id.len() > 512
-            || self.mime.is_empty()
-            || self.mime.len() > 256
-            || self.size > MAX_OBJECT_BYTES
-        {
+        if !hash_valid(&self.hash) || self.id.is_empty() || self.id.encode_utf16().count() > 150 {
             return Err("sync-invalid-object".into());
         }
-        match self.kind.as_str() {
-            "document" if self.mime == "text/markdown" && self.id == self.hash => Ok(()),
-            "media" if self.size > 0 => Ok(()),
-            _ => Err("sync-invalid-object".into()),
+        let limit = match self.kind.as_str() {
+            "document" if self.mime == "text/markdown" && self.id == self.hash => {
+                MAX_DOCUMENT_OBJECT_BYTES
+            }
+            "media" => {
+                if self.size == 0 || !is_allowed_media_mime(&self.mime) {
+                    return Err("sync-invalid-object".into());
+                }
+                if matches!(
+                    self.mime.as_str(),
+                    "application/pdf"
+                        | "application/epub+zip"
+                        | "text/html"
+                        | "application/octet-stream"
+                ) {
+                    MAX_OBJECT_BYTES
+                } else if self.mime.starts_with("text/") {
+                    MAX_TEXT_MEDIA_BYTES
+                } else {
+                    MAX_MEDIA_OBJECT_BYTES
+                }
+            }
+            _ => return Err("sync-invalid-object".into()),
+        };
+        if self.size > limit {
+            return Err("sync-invalid-object".into());
         }
+        Ok(())
     }
 }
 
@@ -270,7 +321,12 @@ impl SyncService {
     }
 
     pub fn activate(&self, scope: Scope) -> Result<Value> {
-        if scope.token.is_empty() || scope.token.len() > 256 || !group_valid(&scope.group_id) {
+        if scope.token.is_empty()
+            || scope.token.len() > 256
+            || scope.workspace_id.is_empty()
+            || scope.workspace_id.len() > 256
+            || !group_valid(&scope.group_id)
+        {
             return Err("sync-invalid-data".into());
         }
         {
@@ -299,8 +355,8 @@ impl SyncService {
     pub fn status(&self) -> Result<Value> {
         let state = self.lock()?;
         let group_id = state.scope.as_ref().map(|s| s.group_id.clone());
-        let record = match &group_id {
-            Some(gid) => state.store.group(gid)?,
+        let record = match &state.scope {
+            Some(scope) => state.store.group(&scope.workspace_id, &scope.group_id)?,
             None => None,
         };
         let enabled = record.is_some();
@@ -326,7 +382,7 @@ impl SyncService {
     pub fn diagnostics(&self) -> Result<Value> {
         let state = self.lock()?;
         let record = match &state.scope {
-            Some(scope) => state.store.group(&scope.group_id)?,
+            Some(scope) => state.store.group(&scope.workspace_id, &scope.group_id)?,
             None => None,
         };
         let enabled = record.is_some();
@@ -371,7 +427,12 @@ impl SyncService {
         relay_url: Option<String>,
         access_token: Option<String>,
     ) -> Result<Value> {
-        if scope.token.is_empty() || scope.token.len() > 256 || !group_valid(&scope.group_id) {
+        if scope.token.is_empty()
+            || scope.token.len() > 256
+            || scope.workspace_id.is_empty()
+            || scope.workspace_id.len() > 256
+            || !group_valid(&scope.group_id)
+        {
             return Err("sync-invalid-data".into());
         }
         let validated_url = match relay_url {
@@ -387,13 +448,19 @@ impl SyncService {
         };
         {
             let mut state = self.lock()?;
-            let group = match state.store.group(&scope.group_id)? {
+            let group = match state.store.group(&scope.workspace_id, &scope.group_id)? {
                 Some(mut existing) => {
+                    let origin_changed = validated_url.as_deref().is_some_and(|url| {
+                        !existing.relay_url.is_empty()
+                            && !same_relay_origin(&existing.relay_url, url)
+                    });
                     if let Some(url) = validated_url {
                         existing.relay_url = url;
                     }
                     if let Some(token) = validated_token {
                         existing.access_token = token;
+                    } else if origin_changed {
+                        existing.access_token.clear();
                     }
                     existing
                 }
@@ -404,7 +471,7 @@ impl SyncService {
                     access_token: validated_token.unwrap_or_default(),
                 },
             };
-            state.store.save_group(&group)?;
+            state.store.save_group(&scope.workspace_id, &group)?;
             if state.scope.as_ref() != Some(&scope) {
                 state.cancel_operations();
                 state.scope = Some(scope);
@@ -452,15 +519,19 @@ impl SyncService {
             }
             let mut group = state
                 .store
-                .group(&expected.group_id)?
+                .group(&expected.workspace_id, &expected.group_id)?
                 .ok_or("sync-not-enabled")?;
+            let origin_changed =
+                !group.relay_url.is_empty() && !same_relay_origin(&group.relay_url, &validated_url);
             group.relay_url = validated_url;
             if clear_access_token {
                 group.access_token.clear();
             } else if let Some(token) = validated_token {
                 group.access_token = token;
+            } else if origin_changed {
+                group.access_token.clear();
             }
-            state.store.save_group(&group)?;
+            state.store.save_group(&expected.workspace_id, &group)?;
             state.cancel_operations();
             state.errors.clear();
         }
@@ -491,6 +562,8 @@ impl SyncService {
     pub(crate) fn join_group(&self, scope: Scope, group: RelayGroup) -> Result<Value> {
         if scope.token.is_empty()
             || scope.token.len() > 256
+            || scope.workspace_id.is_empty()
+            || scope.workspace_id.len() > 256
             || !group_valid(&scope.group_id)
             || scope.group_id != group.group_id
         {
@@ -498,7 +571,7 @@ impl SyncService {
         }
         {
             let mut state = self.lock()?;
-            state.store.save_group(&group)?;
+            state.store.save_group(&scope.workspace_id, &group)?;
             state.cancel_operations();
             state.scope = Some(scope);
             state.epoch = id();
@@ -508,9 +581,9 @@ impl SyncService {
         self.status()
     }
 
-    pub fn leave_group(&self, group_id: &str) -> Result<()> {
+    pub fn leave_group(&self, workspace_id: &str, group_id: &str) -> Result<()> {
         let mut state = self.lock()?;
-        state.store.remove_group(group_id)?;
+        state.store.remove_group(workspace_id, group_id)?;
         state.cancel_operations();
         state.scope = None;
         state.epoch = id();
@@ -527,17 +600,17 @@ impl SyncService {
         let scope = state.scope.as_ref().ok_or("sync-not-enabled")?;
         let group = state
             .store
-            .group(&scope.group_id)?
+            .group(&scope.workspace_id, &scope.group_id)?
             .ok_or("sync-not-enabled")?;
         if group.relay_url.is_empty() {
             return Err("sync-relay-required".into());
         }
         Ok(Invitation {
             version: PROTOCOL_VERSION,
-            group_id: group.group_id,
-            relay_url: group.relay_url,
+            group_id: group.group_id.clone(),
+            relay_url: group.relay_url.clone(),
             group_key: URL_SAFE_NO_PAD.encode(group.group_key),
-            access_token: (!group.access_token.is_empty()).then_some(group.access_token),
+            access_token: (!group.access_token.is_empty()).then(|| group.access_token.clone()),
         })
     }
 
@@ -564,7 +637,7 @@ impl SyncService {
         let (url, token, cancel) = {
             let state = self.lock()?;
             let stored = match &state.scope {
-                Some(scope) => state.store.group(&scope.group_id)?,
+                Some(scope) => state.store.group(&scope.workspace_id, &scope.group_id)?,
                 None => None,
             };
             let explicit_url = match relay_url {
@@ -607,9 +680,9 @@ impl SyncService {
                     } else if let Some(tok) = explicit_token {
                         tok
                     } else {
-                        group.access_token
+                        group.access_token.clone()
                     };
-                    (group.relay_url, token)
+                    (group.relay_url.clone(), token)
                 }
             };
             (url, token, state.operations.child_token())
@@ -636,7 +709,7 @@ impl SyncService {
         }
         let group = state
             .store
-            .group(&expected.group_id)?
+            .group(&expected.workspace_id, &expected.group_id)?
             .ok_or("sync-not-enabled")?;
         if group.relay_url.is_empty() {
             return Err("sync-relay-required".into());
@@ -718,7 +791,7 @@ impl SyncService {
                         .as_u64()
                         .filter(|s| *s > 0)
                         .ok_or("sync-invalid-data")?;
-                    let plaintext = crypto::canonical_json(event).into_bytes();
+                    let plaintext = crypto::canonical_json(event)?.into_bytes();
                     let aad = crypto::event_aad(&group.group_id, device_id, sequence);
                     let (nonce, ciphertext) =
                         crypto::encrypt_deterministic(enc_key, &aad, &plaintext)?;
@@ -813,7 +886,7 @@ impl SyncService {
                 let object_key =
                     crypto::derive_object_key(enc_key, &meta.kind, &meta.id, &meta.hash);
                 let meta_value = serde_json::to_value(&meta).map_err(|_| "sync-invalid-object")?;
-                let plaintext = crypto::canonical_json(&meta_value).into_bytes();
+                let plaintext = crypto::canonical_json(&meta_value)?.into_bytes();
                 let aad = crypto::object_meta_aad(&group.group_id, &object_key);
                 let (meta_nonce, meta_ciphertext) =
                     crypto::encrypt_deterministic(enc_key, &aad, &plaintext)?;

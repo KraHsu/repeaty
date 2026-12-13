@@ -8,7 +8,7 @@ import type {
 } from '@repeaty/plugin-api'
 import { cardViews, type CardView, type Library } from './model'
 import { available } from './scheduler'
-import { materialLocked } from './material-sequence'
+import { materialLocked, materialSequenceLocks } from './material-sequence'
 import { studyDay } from './study-day'
 import { studySettings } from './study-settings'
 
@@ -151,6 +151,7 @@ function* planned(library: Library, context: StudyStatisticsContext): Generator<
       dueAt: card.schedule.due,
     }
   }
+  const locks = materialSequenceLocks(library.sources)
   for (const source of library.sources) {
     if (
       seen.has(`source:${source.id}`) ||
@@ -158,7 +159,7 @@ function* planned(library: Library, context: StudyStatisticsContext): Generator<
       source.queue?.state === 'archived' ||
       source.studySequence?.completed ||
       source.document?.container ||
-      materialLocked(source, library.sources)
+      materialLocked(source, locks)
     )
       continue
     seen.add(`source:${source.id}`)

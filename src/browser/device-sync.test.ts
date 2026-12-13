@@ -1,9 +1,27 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createRepository } from '../core/storage'
 import { emptyLibrary, saveNote, type Deck, type MediaUpload } from '../core/model'
 import { createBrowserDeviceSync } from './device-sync'
-import { CHUNK_SIZE, PROTOCOL_VERSION } from './sync-crypto'
+import {
+  SYNC_EVENT_MAX_PLAINTEXT_BYTES,
+  SYNC_EVENT_SPLIT_TARGET_BYTES,
+  SYNC_LIST_BATCH_MAX_BYTES,
+  buildLocalEvent,
+  parseObjectMeta,
+  selectSyncEventsBatch,
+  splitBaselineChanges,
+  validateObjectContent,
+} from './sync-journal'
+import {
+  CHUNK_SIZE,
+  PROTOCOL_VERSION,
+  canonicalJson,
+  decryptBytes,
+  deriveEncKey,
+  encryptBytesDeterministic,
+  eventAad,
+} from './sync-crypto'
 
 function createInMemoryRelay(accessToken = 'relay-secret-token') {
   const groups = new Map<
@@ -516,5 +534,330 @@ describe('browser E2EE device sync end-to-end', () => {
       else Reflect.deleteProperty(navigator as unknown as Record<string, unknown>, 'locks')
       await repo.close()
     }
+  })
+
+  it('matches Rust RFC 8785 canonical JSON, deterministic nonce, and ciphertext for floats and non-BMP keys', async () => {
+    const groupKey = Uint8Array.from({ length: 32 }, (_, i) => i)
+    const groupId = '11111111-2222-4333-8444-555555555555'
+    const encKey = await deriveEncKey(groupKey, groupId)
+    const aad = eventAad(groupId, 'devJCS', 42)
+
+    const payload = {
+      '\uE000': 'bmp-private-use',
+      '\u{10000}': 'non-bmp-linear-b',
+      '\u{1F600}': 'non-bmp-emoji',
+      f_small: 0.000005,
+      f_e_minus_7: 1e-7,
+      f_e_minus_6: 1e-6,
+      f_1e16: 1e16,
+      f_1e20: 1e20,
+      f_1e21: 1e21,
+      f_one: 1.0,
+      f_neg_zero: -0.0,
+      f_sum: 0.1 + 0.2,
+    }
+    const canonical = canonicalJson(payload)
+    const expectedCanonical =
+      '{"f_1e16":10000000000000000,"f_1e20":100000000000000000000,"f_1e21":1e+21,"f_e_minus_6":0.000001,"f_e_minus_7":1e-7,"f_neg_zero":0,"f_one":1,"f_small":0.000005,"f_sum":0.30000000000000004,"\u{10000}":"non-bmp-linear-b","\u{1F600}":"non-bmp-emoji","\uE000":"bmp-private-use"}'
+    expect(canonical).toBe(expectedCanonical)
+
+    const bytes = new TextEncoder().encode(canonical)
+    const sealed = await encryptBytesDeterministic(encKey, aad, bytes)
+    expect(sealed.nonce).toBe('cZiDP3O3JzQBuznZ')
+    expect(sealed.ciphertext).toBe(
+      '1waJ4abaxSwIeNdOP0ZdFA9MCrOPSO5KfeMlogXXembSmVR+iq8/BxnaVAlzxj56e4BK4VI/F+U68ZkkeR+7CXaLR4a3bxxvdF5g1TIrB7D6G+15ciFCN0XWTDONWrRQ/V36070OjhcBPwEmt8LTuFty/UyDXmU9DDHRBCcaj/z0sRRuvUL2UOq11yug86LMMdaio88IgdGH0SnG8hkGHtJYmH7Ew+3r43U9KYwYg8i9oHgTXGxex81+p33yZjKMQvCuwIf0egHEkpmYFB6JLYZDwpWDhYVY4yiApocrAyC+awtBz0jQ9nnbef9xzpD7EUpQ6YUmfYRvmhffcT/pu5ot4kg9rH2IU/VN5EezfSYP9caRWA==',
+    )
+    expect(await decryptBytes(encKey, aad, sealed.nonce, sealed.ciphertext)).toEqual(bytes)
+    expect(() => canonicalJson(Number.NaN)).toThrow('sync-invalid-data')
+    expect(() => canonicalJson(Number.POSITIVE_INFINITY)).toThrow('sync-invalid-data')
+  })
+
+  it('enforces aligned 4 MiB split, 10 MiB event cap, and 8 MiB list batch limits in sync-journal', () => {
+    expect(SYNC_EVENT_SPLIT_TARGET_BYTES).toBe(4 * 1024 * 1024)
+    expect(SYNC_EVENT_MAX_PLAINTEXT_BYTES).toBe(10 * 1024 * 1024)
+    expect(SYNC_LIST_BATCH_MAX_BYTES).toBe(8 * 1024 * 1024)
+
+    const big = 'a'.repeat(1_500_000)
+    const changes = Array.from({ length: 4 }, (_, i) => ({
+      store: 'values:plugin:sample',
+      id: `k-${i}`,
+      before: null,
+      after: big,
+      position: 0,
+    }))
+    const chunks = splitBaselineChanges(changes)
+    expect(chunks).toHaveLength(2)
+    expect(chunks[0]).toHaveLength(2)
+    expect(chunks[1]).toHaveLength(2)
+
+    const groupId = '11111111-2222-4333-8444-555555555555'
+    expect(() =>
+      buildLocalEvent(groupId, 'dev1', {}, [
+        {
+          store: 'values:plugin:sample',
+          id: 'too-large',
+          before: null,
+          after: 'b'.repeat(SYNC_EVENT_MAX_PLAINTEXT_BYTES + 1024),
+        },
+      ]),
+    ).toThrow('sync-event-limit')
+
+    const ev1 = buildLocalEvent(groupId, 'dev1', {}, chunks[0]!).event
+    const ev2 = buildLocalEvent(groupId, 'dev1', { dev1: 1 }, chunks[1]!).event
+    const ev3 = buildLocalEvent(groupId, 'dev1', { dev1: 2 }, chunks[0]!).event
+    // 3 * ~3 MiB = ~9 MiB > 8 MiB list cap -> first batch must hold 2 events
+    expect(selectSyncEventsBatch([ev1, ev2, ev3], 128)).toHaveLength(2)
+    // Single 9 MiB event still returned (always at least 1 event)
+    const evNineMib = buildLocalEvent(groupId, 'dev1', { dev1: 3 }, [
+      {
+        store: 'values:plugin:sample',
+        id: 'nine',
+        before: null,
+        after: 'c'.repeat(9 * 1024 * 1024),
+      },
+    ]).event
+    expect(selectSyncEventsBatch([evNineMib], 128)).toHaveLength(1)
+  })
+
+  it('never leaks stored Bearer token on check to a different relay URL and clears token on origin change', async () => {
+    const observedAuthByOrigin: Array<{ origin: string; auth: string | null }> = []
+    const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = new URL(String(input))
+      const headers = new Headers(init?.headers)
+      observedAuthByOrigin.push({ origin: url.origin, auth: headers.get('Authorization') })
+      return new Response(JSON.stringify({ protocol: PROTOCOL_VERSION, status: 'ok' }), {
+        status: 200,
+      })
+    }
+
+    const repo = createRepository(`sync-tok-leak-${crypto.randomUUID()}`)
+    await repo.load()
+    const sync = await createBrowserDeviceSync(
+      {
+        scope: repo.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async () => {},
+      },
+      repo,
+      fetchImpl as unknown as typeof fetch,
+    )
+    await sync.run({
+      type: 'configure',
+      relayUrl: 'https://relay-a.example.com',
+      accessToken: 'relay-a-secret',
+    })
+    await sync.run({ type: 'start' })
+    expect(sync.state.value.hasAccessToken).toBe(true)
+
+    // Checking the SAME URL reuses stored token
+    await sync.run({ type: 'check', relayUrl: 'https://relay-a.example.com/' })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://relay-a.example.com',
+      auth: 'Bearer relay-a-secret',
+    })
+
+    // Checking with clearAccessToken does NOT send stored token
+    await sync.run({
+      type: 'check',
+      relayUrl: 'https://relay-a.example.com',
+      clearAccessToken: true,
+    })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://relay-a.example.com',
+      auth: null,
+    })
+
+    // Checking a DIFFERENT relay URL must NEVER send stored token
+    await sync.run({ type: 'check', relayUrl: 'https://attacker.example.com' })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://attacker.example.com',
+      auth: null,
+    })
+
+    // Updating path on SAME origin preserves stored token
+    await sync.run({ type: 'configure', relayUrl: 'https://relay-a.example.com/subpath' })
+    expect(sync.state.value.hasAccessToken).toBe(true)
+
+    // Changing relayUrl to a DIFFERENT origin without explicit accessToken clears stored token
+    await sync.run({ type: 'configure', relayUrl: 'https://relay-b.example.com' })
+    expect(sync.state.value.hasAccessToken).toBe(false)
+    await sync.run({ type: 'check' })
+    expect(observedAuthByOrigin.at(-1)).toEqual({
+      origin: 'https://relay-b.example.com',
+      auth: null,
+    })
+
+    await sync.dispose()
+    await repo.close()
+  })
+
+  it('rejects join when already grouped (even same groupId), runs leave DB-first, and rolls back start/join on saveGroup failure', async () => {
+    const relay = createInMemoryRelay('tok')
+    const repo = createRepository(`sync-atomic-${crypto.randomUUID()}`)
+    await repo.load()
+
+    const sync = await createBrowserDeviceSync(
+      {
+        scope: repo.scope(),
+        current: () => true,
+        blockedReason: () => null,
+        apply: async () => {},
+      },
+      repo,
+      relay.fetchImpl,
+    )
+    await sync.run({
+      type: 'configure',
+      relayUrl: 'https://relay.example.test',
+      accessToken: 'tok',
+    })
+    await sync.run({ type: 'start' })
+    await sync.run({ type: 'invite' })
+    const sameGroupInvite = sync.state.value.invite!
+    expect(sameGroupInvite).toBeTruthy()
+
+    // Joining ANY group (even the SAME groupId) must fail with sync-already-grouped
+    await sync.run({ type: 'join', invite: sameGroupInvite })
+    expect(sync.state.value.error).toContain('已加入其他同步组')
+
+    const parsed = JSON.parse(sameGroupInvite) as Record<string, unknown>
+    const otherGroupInvite = JSON.stringify({ ...parsed, groupId: crypto.randomUUID() })
+    await sync.run({ type: 'join', invite: otherGroupInvite })
+    expect(sync.state.value.error).toContain('已加入其他同步组')
+
+    // Verify leave runs repository.syncRequest('leave') BEFORE deleteSyncConfig
+    const order: string[] = []
+    const origSyncReq = repo.syncRequest.bind(repo)
+    const origDelCfg = repo.deleteSyncConfig.bind(repo)
+    const origWriteCfg = repo.writeSyncConfig.bind(repo)
+    const leaveSpy = vi.spyOn(repo, 'syncRequest').mockImplementation(async (method, payload) => {
+      if (method === 'leave') order.push('db:leave')
+      return origSyncReq(method, payload)
+    })
+    const delSpy = vi.spyOn(repo, 'deleteSyncConfig').mockImplementation(async (key) => {
+      order.push(`cfg:delete:${key}`)
+      return origDelCfg(key)
+    })
+    await sync.run({ type: 'leave' })
+    expect(order[0]).toBe('db:leave')
+    expect(order[1]).toMatch(/^cfg:delete:/)
+    leaveSpy.mockRestore()
+    delSpy.mockRestore()
+
+    // Now ungrouped: inject writeSyncConfig failure on start -> workspace DB must roll back to ungrouped!
+    const writeFailSpy = vi
+      .spyOn(repo, 'writeSyncConfig')
+      .mockRejectedValueOnce(new Error('quota-exceeded'))
+    await sync.run({ type: 'start' })
+    expect(sync.state.value.error).toBeTruthy()
+    const journalAfterStartFail = (await repo.syncRequest('journal/status')) as {
+      groupId: string | null
+    }
+    expect(journalAfterStartFail.groupId).toBeNull()
+    writeFailSpy.mockRestore()
+
+    // Inject writeSyncConfig failure on join -> workspace DB must roll back to ungrouped!
+    const writeFailJoinSpy = vi
+      .spyOn(repo, 'writeSyncConfig')
+      .mockRejectedValueOnce(new Error('quota-exceeded'))
+    await sync.run({ type: 'join', invite: otherGroupInvite })
+    expect(sync.state.value.error).toBeTruthy()
+    const journalAfterJoinFail = (await repo.syncRequest('journal/status')) as {
+      groupId: string | null
+    }
+    expect(journalAfterJoinFail.groupId).toBeNull()
+    writeFailJoinSpy.mockRestore()
+
+    // Restore original writeSyncConfig and verify clean join succeeds
+    vi.spyOn(repo, 'writeSyncConfig').mockImplementation(origWriteCfg)
+    await sync.run({ type: 'join', invite: otherGroupInvite })
+    expect(sync.state.value.error).toBeNull()
+    expect(sync.state.value.groupId).toBeTruthy()
+
+    await sync.dispose()
+    await repo.close()
+  })
+
+  it('aligns ObjectMeta size limits and text/* UTF-8 validation with desktop workspace-store', () => {
+    const hash = 'a'.repeat(64)
+    expect(
+      parseObjectMeta({
+        kind: 'document',
+        id: hash,
+        mime: 'text/markdown',
+        hash,
+        size: 2 * 1024 * 1024,
+      }).size,
+    ).toBe(2 * 1024 * 1024)
+    expect(() =>
+      parseObjectMeta({
+        kind: 'document',
+        id: hash,
+        mime: 'text/markdown',
+        hash,
+        size: 2 * 1024 * 1024 + 1,
+      }),
+    ).toThrow('sync-invalid-object')
+
+    expect(() =>
+      parseObjectMeta({
+        kind: 'media',
+        id: 'x'.repeat(151),
+        mime: 'image/png',
+        hash,
+        size: 16,
+      }),
+    ).toThrow('sync-invalid-object')
+    expect(() =>
+      parseObjectMeta({
+        kind: 'media',
+        id: 'txt-too-big',
+        mime: 'text/plain',
+        hash,
+        size: 1024 * 1024 + 1,
+      }),
+    ).toThrow('sync-invalid-object')
+    expect(() =>
+      parseObjectMeta({
+        kind: 'media',
+        id: 'img-too-big',
+        mime: 'image/png',
+        hash,
+        size: 10 * 1024 * 1024 + 1,
+      }),
+    ).toThrow('sync-invalid-object')
+    expect(
+      parseObjectMeta({
+        kind: 'media',
+        id: 'pdf-ok',
+        mime: 'application/pdf',
+        hash,
+        size: 64 * 1024 * 1024,
+      }).size,
+    ).toBe(64 * 1024 * 1024)
+
+    const textMeta = parseObjectMeta({
+      kind: 'media',
+      id: 'txt-ok',
+      mime: 'text/plain',
+      hash,
+      size: 3,
+    })
+    expect(() => validateObjectContent(textMeta, new Uint8Array([0x61, 0x62, 0x63]))).not.toThrow()
+    expect(() => validateObjectContent(textMeta, new Uint8Array([0xff, 0xfe, 0xfd]))).toThrow(
+      'sync-invalid-object',
+    )
+    expect(() => validateObjectContent(textMeta, new Uint8Array([0x61]))).toThrow(
+      'sync-hash-mismatch',
+    )
+    const binMeta = parseObjectMeta({
+      kind: 'media',
+      id: 'bin-ok',
+      mime: 'application/octet-stream',
+      hash,
+      size: 3,
+    })
+    expect(() => validateObjectContent(binMeta, new Uint8Array([0xff, 0xfe, 0xfd]))).not.toThrow()
   })
 })

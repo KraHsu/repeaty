@@ -50,6 +50,12 @@ const modeOptions = computed(() => [
   },
 ])
 
+const savedPasswordApplies = computed(() => {
+  const saved = status.value?.configuration
+  if (!saved?.hasPassword) return false
+  return url.value.trim() === saved.url && username.value.trim() === saved.username
+})
+
 const dirty = computed(() => {
   const saved = status.value?.configuration
   if (!saved) return false
@@ -92,7 +98,7 @@ function buildDraftInput(): ProxyConfigurationInput | null {
     mode: mode.value,
     url: trimmedUrl,
     username: username.value.trim(),
-    ...(clearPassword.value
+    ...(savedPasswordApplies.value && clearPassword.value
       ? { clearPassword: true }
       : password.value
         ? { password: password.value }
@@ -114,10 +120,12 @@ function updateMode(value: unknown) {
 function updateUrl(value: unknown) {
   url.value = String(value)
   urlError.value = ''
+  if (!savedPasswordApplies.value) clearPassword.value = false
 }
 
 function updateUsername(value: unknown) {
   username.value = String(value)
+  if (!savedPasswordApplies.value) clearPassword.value = false
 }
 
 function updatePassword(value: unknown) {
@@ -291,10 +299,8 @@ watch(feedback, (value) => {
             type="password"
             :label="t('代理密码（可选）')"
             :model-value="password"
-            :disabled="!!busy || clearPassword"
-            :placeholder="
-              status?.configuration.hasPassword ? t('已保存代理密码，留空则保持不变') : ''
-            "
+            :disabled="!!busy || (savedPasswordApplies && clearPassword)"
+            :placeholder="savedPasswordApplies ? t('已保存代理密码，留空则保持不变') : ''"
             autocomplete="off"
             :spellcheck="false"
             :description="t('代理凭据仅保存在当前设备，不会随学习库同步或出现在诊断信息中。')"
@@ -302,7 +308,7 @@ watch(feedback, (value) => {
           />
 
           <SettingField
-            v-if="status?.configuration.hasPassword"
+            v-if="savedPasswordApplies"
             id="proxy-clear-password"
             type="checkbox"
             :label="t('清除已保存的代理密码')"

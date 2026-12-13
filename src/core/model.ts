@@ -94,22 +94,45 @@ export function clozes(text: string) {
       msg('挖空格式应为 {{c1::答案}} 或 {{c1::答案::提示}}，编号为 1–99，不支持嵌套挖空。'),
     )
   const starts = /\{\{c/gi
+  const headerRe = /\{\{c([1-9]\d?)::/y
   let match: RegExpExecArray | null
   while ((match = starts.exec(text))) {
-    const header = text.slice(match.index).match(/^\{\{c([1-9]\d?)::/)
+    headerRe.lastIndex = match.index
+    const header = headerRe.exec(text)
     if (!header) throw fail()
     const start = match.index + header[0].length
     let end = start,
       depth = 0
     for (; end < text.length; end++) {
-      if (/^\{\{c/i.test(text.slice(end))) throw fail()
-      if (text.startsWith('}}', end) && depth === 0) break
-      if (text[end] === '\\' && !(depth === 0 && text.startsWith('}}', end + 1))) {
-        end++
+      const code = text.charCodeAt(end)
+      if (
+        code === 0x7b /* { */ &&
+        text.charCodeAt(end + 1) === 0x7b /* { */ &&
+        (text.charCodeAt(end + 2) === 0x63 /* c */ || text.charCodeAt(end + 2) === 0x43) /* C */
+      )
+        throw fail()
+      if (code === 0x7d /* } */ && text.charCodeAt(end + 1) === 0x7d /* } */ && depth === 0) break
+      if (code === 0x5c /* \ */) {
+        let run = 1
+        while (text.charCodeAt(end + run) === 0x5c /* \ */) run++
+        const after = end + run
+        if (
+          run % 2 === 1 &&
+          !(
+            depth === 0 &&
+            text.charCodeAt(after) === 0x7d /* } */ &&
+            text.charCodeAt(after + 1) === 0x7d /* } */ &&
+            text.charCodeAt(after + 2) !== 0x7d /* } */
+          )
+        ) {
+          end = after
+        } else {
+          end = after - 1
+        }
         continue
       }
-      if (text[end] === '{') depth++
-      if (text[end] === '}' && --depth < 0) throw fail()
+      if (code === 0x7b /* { */) depth++
+      if (code === 0x7d /* } */ && --depth < 0) throw fail()
     }
     if (end >= text.length) throw fail()
     const [answer, ...hints] = text.slice(start, end).split('::')
@@ -683,6 +706,7 @@ export function createCardViewReader() {
   }
 }
 export function pruneMedia(library: Library): Library {
+  if (!library.media.length) return library
   const used = new Set([
     ...library.notes.flatMap((note) => [...note.frontMedia, ...note.backMedia]),
     ...library.sources.flatMap((source) => [
@@ -701,7 +725,8 @@ export function pruneMedia(library: Library): Library {
       for (const resource of version.document?.resources ?? []) used.add(resource.mediaId)
       for (const ref of version.inlineMedia ?? []) used.add(ref.mediaId)
     }
-  return { ...library, media: library.media.filter((item) => used.has(item.id)) }
+  const next = library.media.filter((item) => used.has(item.id))
+  return next.length === library.media.length ? library : { ...library, media: next }
 }
 export function saveNote(
   library: Library,
@@ -730,9 +755,11 @@ export function saveNote(
   )
   if (removed.size && !allowRemove)
     throw new LocalizedError(msg('修改后部分卡片将不再生成，请确认移除这些卡片及其复习记录。'))
-  const removedPractices = new Set(
-    library.practices.filter((entry) => removed.has(entry.cardId)).map((entry) => entry.id),
-  )
+  const removedPractices = removed.size
+    ? new Set(
+        library.practices.filter((entry) => removed.has(entry.cardId)).map((entry) => entry.id),
+      )
+    : new Set<string>()
   // Existing cards keep their index; only new variants append. Editing a note must not
   // shift every later card, which would rewrite the whole library on each save.
   const existing = new Set(oldCards.map((card) => card.variant))
@@ -746,9 +773,15 @@ export function saveNote(
       added.length || removed.size
         ? [...library.cards.filter((card) => !removed.has(card.id)), ...added]
         : library.cards,
-    reviews: library.reviews.filter((review) => !removed.has(review.cardId)),
-    practices: library.practices.filter((entry) => !removed.has(entry.cardId)),
-    attempts: library.attempts.filter((entry) => !removedPractices.has(entry.practiceId)),
+    reviews: removed.size
+      ? library.reviews.filter((review) => !removed.has(review.cardId))
+      : library.reviews,
+    practices: removed.size
+      ? library.practices.filter((entry) => !removed.has(entry.cardId))
+      : library.practices,
+    attempts: removedPractices.size
+      ? library.attempts.filter((entry) => !removedPractices.has(entry.practiceId))
+      : library.attempts,
   })
 }
 export function removeNotes(library: Library, ids: Set<string>): Library {

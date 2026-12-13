@@ -84,7 +84,11 @@ struct Inner {
     session_token: String,
     operations: HashMap<String, Arc<AtomicU64>>,
 }
-pub struct Collection(Arc<Mutex<Inner>>, Arc<Mutex<()>>);
+pub struct Collection(
+    Arc<Mutex<Inner>>,
+    Arc<Mutex<()>>,
+    crate::proxy::ProxyClientCache,
+);
 struct OperationLease {
     counter: Arc<AtomicU64>,
     generation: u64,
@@ -524,36 +528,50 @@ fn connection(grant: &Grant) -> Connection {
         available: open_root(&grant.path).is_ok(),
     }
 }
+fn load_grants(config: &Dir) -> Result<Vec<Grant>> {
+    let grants: Vec<Grant> = match open_regular(config, "collection-directories.json") {
+        Ok(file) => {
+            let mut bytes = Vec::new();
+            file.take(CONFIG_LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(disk)?;
+            if bytes.len() as u64 > CONFIG_LIMIT {
+                return Err("source-config-invalid".into());
+            }
+            serde_json::from_slice(&bytes).map_err(|_| "source-config-invalid")?
+        }
+        Err(error) if error == "source-unavailable" => vec![],
+        Err(error) => return Err(error),
+    };
+    let mut ids = HashSet::new();
+    if grants.len() > CONNECTION_LIMIT
+        || grants.iter().any(|g| {
+            uuid::Uuid::parse_str(&g.id).is_err()
+                || !g.path.is_absolute()
+                || g.scope.is_empty()
+                || g.scope.len() > 256
+                || !ids.insert(&g.id)
+        })
+    {
+        return Err("source-config-invalid".into());
+    }
+    Ok(grants)
+}
 impl Collection {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(config: &Path) -> Result<Self> {
+        Self::new_with_proxy(config, crate::proxy::ProxyManager::default_in_memory())
+    }
+    pub fn new_with_proxy(config: &Path, proxy: Arc<crate::proxy::ProxyManager>) -> Result<Self> {
         let index_path = config.join("collection-index.sqlite3");
         let config = Dir::open_ambient_dir(config, cap_std::ambient_authority()).map_err(disk)?;
-        let grants: Vec<Grant> = match open_regular(&config, "collection-directories.json") {
-            Ok(file) => {
-                let mut bytes = Vec::new();
-                file.take(CONFIG_LIMIT + 1)
-                    .read_to_end(&mut bytes)
-                    .map_err(disk)?;
-                if bytes.len() as u64 > CONFIG_LIMIT {
-                    return Err("source-config-invalid".into());
-                }
-                serde_json::from_slice(&bytes).map_err(|_| "source-config-invalid")?
-            }
-            Err(error) if error == "source-unavailable" => vec![],
-            Err(error) => return Err(error),
-        };
-        let mut ids = HashSet::new();
-        if grants.len() > CONNECTION_LIMIT
-            || grants.iter().any(|g| {
-                uuid::Uuid::parse_str(&g.id).is_err()
-                    || !g.path.is_absolute()
-                    || g.scope.is_empty()
-                    || g.scope.len() > 256
-                    || !ids.insert(&g.id)
-            })
-        {
-            return Err("source-config-invalid".into());
-        }
+        let grants = load_grants(&config).unwrap_or_default();
+        let download_clients = crate::proxy::ProxyClientCache::new(proxy, |builder| {
+            builder
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .timeout(std::time::Duration::from_secs(120))
+        });
         Ok(Self(
             Arc::new(Mutex::new(Inner {
                 config,
@@ -566,7 +584,11 @@ impl Collection {
                 operations: HashMap::new(),
             })),
             Arc::new(Mutex::new(())),
+            download_clients,
         ))
+    }
+    pub(super) fn download_client(&self) -> Result<reqwest::Client> {
+        self.2.client("source-download-failed")
     }
     pub fn invalidate(&self) {
         if let Ok(mut inner) = self.0.lock() {
@@ -616,20 +638,28 @@ pub fn collection_bind_scope(
     Ok(())
 }
 #[tauri::command]
-pub fn collection_directories(
+pub async fn collection_directories(
     window: tauri::WebviewWindow,
     state: State<'_, Collection>,
     expected_scope: String,
 ) -> Result<Vec<Connection>> {
     crate::main_window(&window)?;
-    let inner = state.0.lock().map_err(|_| "source-read-failed")?;
-    inner.check(&expected_scope)?;
-    Ok(inner
-        .grants
-        .iter()
-        .filter(|grant| grant.scope == expected_scope)
-        .map(connection)
-        .collect())
+    let manager = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let grants = {
+            let inner = manager.lock().map_err(|_| "source-read-failed")?;
+            inner.check(&expected_scope)?;
+            inner
+                .grants
+                .iter()
+                .filter(|grant| grant.scope == expected_scope)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        Ok(grants.iter().map(connection).collect())
+    })
+    .await
+    .map_err(|_| "source-read-failed".to_owned())?
 }
 #[tauri::command]
 pub async fn collection_directory_choose(

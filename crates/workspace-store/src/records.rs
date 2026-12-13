@@ -1,16 +1,16 @@
 use super::error::{Error, Result};
 use crate::files;
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
-use std::{io::Write, sync::Arc};
 
 #[cfg(test)]
 #[path = "records_snapshot_tests.rs"]
@@ -49,6 +49,28 @@ pub fn media_limit(mime: &str) -> usize {
         MAX_MEDIA
     }
 }
+fn store_limit(store: &str) -> i64 {
+    match store {
+        "decks" => 1_000,
+        "notes" => 100_000,
+        "cards" => 200_000,
+        "reviews" => 500_000,
+        "practices" => 100_000,
+        "attempts" => 500_000,
+        "savedSearches" => 100,
+        "sources" => 10_000,
+        "materialReceipts" => 100_000,
+        "automationReceipts" => 100_000,
+        "materialFolders" | "materialCollections" => 10_000,
+        "sourceConnections" => 100,
+        "sourceCandidates" => 10_000,
+        "studySettings" => 1,
+        "studyEvents" | "studyActivity" => 500_000,
+        "fsrsModels" => 200,
+        "media" => 1_600_000,
+        _ => 500_000,
+    }
+}
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -81,6 +103,8 @@ pub struct Database {
     pub(crate) connection: Connection,
     pub(crate) sync_device: Option<String>,
     assets: Arc<Dir>,
+    assets_dir: PathBuf,
+    staging_dir: PathBuf,
     validators: HashMap<String, jsonschema::Validator>,
 }
 fn valid_id(id: &str) -> bool {
@@ -99,10 +123,27 @@ fn now() -> String {
 
 impl Database {
     pub fn open(path: &Path, assets: Arc<Dir>) -> Result<Self> {
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let media = parent.join("media");
+        let staging = parent.join("staging");
+        let (assets_dir, staging_dir) = if media.is_dir() && staging.is_dir() {
+            (media, staging)
+        } else {
+            (parent.to_path_buf(), parent.to_path_buf())
+        };
+        Self::open_with_dirs(path, assets, assets_dir, staging_dir)
+    }
+    pub(crate) fn open_with_dirs(
+        path: &Path,
+        assets: Arc<Dir>,
+        assets_dir: PathBuf,
+        staging_dir: PathBuf,
+    ) -> Result<Self> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "synchronous", "FULL")?;
         let version: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > 18 {
             return Err(Error::invalid());
@@ -112,8 +153,21 @@ impl Database {
             CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS checkpoints (id TEXT PRIMARY KEY, revision INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, reason TEXT NOT NULL, cards INTEGER NOT NULL, notes INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS history (revision INTEGER NOT NULL, store TEXT NOT NULL, id TEXT NOT NULL, position INTEGER, data TEXT, PRIMARY KEY(revision,store,id));
-            CREATE INDEX IF NOT EXISTS history_store ON history(store,id);
             CREATE TABLE IF NOT EXISTS operation_history (id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);")?;
+        let history_index_sql: Option<String> = tx
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND name='history_store'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if history_index_sql
+            .as_deref()
+            .is_some_and(|sql| !sql.contains("revision"))
+        {
+            tx.execute_batch("DROP INDEX history_store;")?;
+        }
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS history_store ON history(store,revision);")?;
         for store in STORES {
             let relation = match store {
                 "notes" => {
@@ -142,7 +196,23 @@ impl Database {
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS source_drafts(id TEXT PRIMARY KEY,data TEXT NOT NULL);",
         )?;
-        tx.execute_batch("CREATE INDEX IF NOT EXISTS notes_deck ON notes(deck_id); CREATE INDEX IF NOT EXISTS cards_note ON cards(note_id); CREATE INDEX IF NOT EXISTS reviews_card ON reviews(card_id); CREATE INDEX IF NOT EXISTS practices_card ON practices(card_id); CREATE INDEX IF NOT EXISTS attempts_practice ON attempts(practice_id);")?;
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS notes_deck ON notes(deck_id);
+             CREATE INDEX IF NOT EXISTS cards_note ON cards(note_id);
+             CREATE INDEX IF NOT EXISTS reviews_card ON reviews(card_id);
+             CREATE INDEX IF NOT EXISTS practices_card ON practices(card_id);
+             CREATE INDEX IF NOT EXISTS attempts_practice ON attempts(practice_id);
+             CREATE INDEX IF NOT EXISTS sources_media ON sources(media_id);
+             CREATE INDEX IF NOT EXISTS reviews_practice ON reviews(json_extract(data,'$.practiceId'));
+             CREATE INDEX IF NOT EXISTS practices_review ON practices(json_extract(data,'$.reviewId'));
+             CREATE INDEX IF NOT EXISTS sources_origin ON sources(json_extract(data,'$.origin.sourceId'));
+             CREATE INDEX IF NOT EXISTS sources_parent ON sources(json_extract(data,'$.parentSourceId'));
+             CREATE INDEX IF NOT EXISTS sources_folder ON sources(json_extract(data,'$.folderId'));
+             CREATE INDEX IF NOT EXISTS notes_excerpt_source ON notes(json_extract(data,'$.excerpt.sourceId'));
+             CREATE INDEX IF NOT EXISTS material_folders_parent ON materialFolders(json_extract(data,'$.parentId'));
+             CREATE INDEX IF NOT EXISTS material_receipts_op ON materialReceipts(json_extract(data,'$.pluginId'),json_extract(data,'$.kind'),json_extract(data,'$.operationId'));
+             CREATE INDEX IF NOT EXISTS automation_receipts_req ON automationReceipts(json_extract(data,'$.actorId'),json_extract(data,'$.requestId'));",
+        )?;
         tx.execute_batch("CREATE INDEX IF NOT EXISTS sources_connection ON sources(json_extract(data,'$.binding.connectionId'),json_extract(data,'$.binding.key')); CREATE INDEX IF NOT EXISTS candidates_connection ON sourceCandidates(json_extract(data,'$.connectionId'),json_extract(data,'$.key')); CREATE INDEX IF NOT EXISTS candidates_source ON sourceCandidates(json_extract(data,'$.sourceId'));")?;
         tx.pragma_update(None, "user_version", version.max(10))?;
         tx.commit()?;
@@ -177,6 +247,8 @@ impl Database {
             sync_device: None,
             validators,
             assets,
+            assets_dir,
+            staging_dir,
         })
     }
     pub fn load(&mut self) -> Result<Value> {
@@ -301,11 +373,12 @@ impl Database {
             {
                 return Err(Error::invalid());
             }
+            let max_position = store_limit(&patch.store) - 1;
             if patch.position_only {
                 if patch.value.is_some()
                     || patch
                         .position
-                        .is_none_or(|position| !(0..=500000).contains(&position))
+                        .is_none_or(|position| !(0..=max_position).contains(&position))
                 {
                     return Err(Error::invalid());
                 }
@@ -313,8 +386,9 @@ impl Database {
             }
             if let Some(value) = &patch.value {
                 if value["id"] != patch.id
-                    || patch.position.is_none()
-                    || patch.position.unwrap() > 500_000
+                    || patch
+                        .position
+                        .is_none_or(|position| !(0..=max_position).contains(&position))
                     || !self.validators[&patch.store].is_valid(value)
                 {
                     return Err(Error::invalid());
@@ -368,13 +442,57 @@ impl Database {
         let retain: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM checkpoints)", [], |row| {
             row.get(0)
         })?;
+        #[derive(Default)]
+        struct PositionDelta {
+            old_max: Option<i64>,
+            inserts: i64,
+            deletes: i64,
+            vacated: HashSet<i64>,
+            filled: HashSet<i64>,
+            duplicate_pos: bool,
+        }
+        let mut position_deltas: HashMap<&str, PositionDelta> = HashMap::new();
         // Remember what each patched row looked like before, so validation can skip records
         // whose content did not change (reading-position saves are the common case).
         let mut changed: Vec<(&Patch, Option<Value>)> = Vec::new();
         begin(&tx)?;
         for patch in &commit.patches {
             let store = &patch.store;
+            if !position_deltas.contains_key(store.as_str()) {
+                // O(log N) lookup via `{store}_position` index before applying patches to `store`.
+                let old_max: Option<i64> =
+                    tx.query_row(&format!("SELECT MAX(position) FROM {store}"), [], |r| {
+                        r.get(0)
+                    })?;
+                position_deltas.insert(
+                    store.as_str(),
+                    PositionDelta {
+                        old_max,
+                        ..PositionDelta::default()
+                    },
+                );
+            }
+            let delta = position_deltas.get_mut(store.as_str()).unwrap();
             if patch.position_only {
+                let previous_pos: Option<i64> = tx
+                    .query_row(
+                        &format!("SELECT position FROM {store} WHERE id=?1"),
+                        [&patch.id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let Some(old_pos) = previous_pos else {
+                    return Err(Error::conflict());
+                };
+                let new_pos = patch.position.ok_or_else(Error::invalid)?;
+                if old_pos != new_pos {
+                    if !delta.vacated.insert(old_pos) {
+                        delta.duplicate_pos = true;
+                    }
+                    if !delta.filled.insert(new_pos) {
+                        delta.duplicate_pos = true;
+                    }
+                }
                 if retain {
                     tx.execute(&format!("INSERT INTO history SELECT ?1,'{store}',id,position,data FROM {store} WHERE id=?2"),params![current+1,patch.id])?;
                 }
@@ -395,6 +513,7 @@ impl Database {
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
+            let previous_pos = previous.as_ref().map(|p| p.0);
             let previous_value = previous
                 .as_ref()
                 .map(|(_, data)| serde_json::from_str::<Value>(data))
@@ -406,15 +525,36 @@ impl Database {
                         current + 1,
                         store,
                         patch.id,
-                        previous.as_ref().map(|p| p.0),
+                        previous_pos,
                         previous.as_ref().map(|p| &p.1)
                     ],
                 )?;
             }
-            let touched = match (&patch.value, &previous_value) {
-                (Some(value), Some(before)) => {
-                    before != value || previous.as_ref().map(|p| p.0) != patch.position
+            match (previous_pos, patch.position) {
+                (None, Some(new_pos)) => {
+                    delta.inserts += 1;
+                    if !delta.filled.insert(new_pos) {
+                        delta.duplicate_pos = true;
+                    }
                 }
+                (Some(old_pos), None) => {
+                    delta.deletes += 1;
+                    if !delta.vacated.insert(old_pos) {
+                        delta.duplicate_pos = true;
+                    }
+                }
+                (Some(old_pos), Some(new_pos)) if old_pos != new_pos => {
+                    if !delta.vacated.insert(old_pos) {
+                        delta.duplicate_pos = true;
+                    }
+                    if !delta.filled.insert(new_pos) {
+                        delta.duplicate_pos = true;
+                    }
+                }
+                _ => {}
+            }
+            let touched = match (&patch.value, &previous_value) {
+                (Some(value), Some(before)) => before != value || previous_pos != patch.position,
                 _ => true,
             };
             if let Some(value) = &patch.value {
@@ -426,8 +566,8 @@ impl Database {
                 changed.push((patch, previous_value));
             }
         }
-        // Unchanged stores were validated when they were last written; re-checking all of
-        // them on every commit made position saves scale with the whole library.
+        // Unchanged stores were validated when they were last written; verify position
+        // contiguity incrementally via indexed O(log N) checks instead of full table scans.
         let touched_stores: HashSet<&str> = changed
             .iter()
             .map(|(patch, _)| patch.store.as_str())
@@ -436,32 +576,65 @@ impl Database {
             if !touched_stores.contains(store) {
                 continue;
             }
-            let (count, distinct, max): (i64, i64, Option<i64>) = tx.query_row(
-                &format!("SELECT COUNT(*),COUNT(DISTINCT position),MAX(position) FROM {store}"),
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            let limit = match store {
-                "decks" => 1000,
-                "notes" => 100000,
-                "cards" => 200000,
-                "reviews" => 500000,
-                "practices" => 100000,
-                "attempts" => 500000,
-                "savedSearches" => 100,
-                "sources" => 10000,
-                "materialReceipts" => 100000,
-                "automationReceipts" => 100000,
-                "materialFolders" | "materialCollections" => 10000,
-                "sourceConnections" => 100,
-                "sourceCandidates" => 10000,
-                "studySettings" => 1,
-                "studyEvents" | "studyActivity" => 500000,
-                "fsrsModels" => 200,
-                _ => 1600000,
+            let Some(delta) = position_deltas.get(store) else {
+                continue;
             };
-            if count > limit || distinct != count || (count > 0 && max != Some(count - 1)) {
+            if delta.inserts == 0
+                && delta.deletes == 0
+                && delta.vacated.is_empty()
+                && delta.filled.is_empty()
+            {
+                continue;
+            }
+            if delta.duplicate_pos {
                 return Err(Error::invalid());
+            }
+            let limit = store_limit(store);
+            let old_count = delta.old_max.map(|m| m + 1).unwrap_or(0);
+            let new_count = old_count + delta.inserts - delta.deletes;
+            if new_count < 0 || new_count > limit {
+                return Err(Error::invalid());
+            }
+            if new_count >= old_count {
+                if delta
+                    .filled
+                    .iter()
+                    .any(|p| !delta.vacated.contains(p) && !(old_count..new_count).contains(p))
+                {
+                    return Err(Error::invalid());
+                }
+            } else {
+                if delta
+                    .filled
+                    .iter()
+                    .any(|p| *p >= new_count || !delta.vacated.contains(p))
+                    || delta
+                        .vacated
+                        .iter()
+                        .any(|p| !delta.filled.contains(p) && !(new_count..old_count).contains(p))
+                {
+                    return Err(Error::invalid());
+                }
+            }
+            let expected_max = if new_count == 0 {
+                None
+            } else {
+                Some(new_count - 1)
+            };
+            let new_max: Option<i64> =
+                tx.query_row(&format!("SELECT MAX(position) FROM {store}"), [], |r| {
+                    r.get(0)
+                })?;
+            if new_max != expected_max {
+                return Err(Error::invalid());
+            }
+            let mut pos_stmt =
+                tx.prepare(&format!("SELECT COUNT(*) FROM {store} WHERE position=?1"))?;
+            for &pos in &delta.filled {
+                let at_pos: i64 = pos_stmt.query_row([pos], |r| r.get(0))?;
+                if at_pos != 1 {
+                    return Err(Error::invalid());
+                }
             }
         }
         if touched_stores.contains("materialFolders") {
@@ -608,7 +781,6 @@ impl Database {
             tx.pragma_update(None, "user_version", version.max(17))?;
         }
         tx.execute("UPDATE workspace SET revision=?1 WHERE id=1", [current + 1])?;
-        Self::collect_assets(&tx)?;
         crate::sync::flush(&tx, self.sync_device.as_deref())?;
         tx.commit()?;
         Ok(current + 1)
@@ -880,32 +1052,14 @@ impl Database {
         Ok(())
     }
     fn validate_folder(tx: &Transaction<'_>, patch: &Patch) -> Result<()> {
-        let Some(value) = &patch.value else {
-            if Self::exists(
+        if patch.value.is_none()
+            && Self::exists(
                 tx,
                 "SELECT EXISTS(SELECT 1 FROM materialFolders WHERE json_extract(data,'$.parentId')=?1) OR EXISTS(SELECT 1 FROM sources WHERE json_extract(data,'$.folderId')=?1)",
                 &patch.id,
-            )? {
-                return Err(Error::invalid());
-            }
-            return Ok(());
-        };
-        let mut seen = HashSet::from([patch.id.clone()]);
-        let mut parent = value["parentId"].as_str().map(str::to_owned);
-        while let Some(id) = parent {
-            if seen.len() >= 32 || !seen.insert(id.clone()) {
-                return Err(Error::invalid());
-            }
-            let data: String = tx
-                .query_row(
-                    "SELECT data FROM materialFolders WHERE id=?1",
-                    [&id],
-                    |row| row.get(0),
-                )
-                .map_err(|_| Error::invalid())?;
-            parent = serde_json::from_str::<Value>(&data)?["parentId"]
-                .as_str()
-                .map(str::to_owned);
+            )?
+        {
+            return Err(Error::invalid());
         }
         Ok(())
     }
@@ -1167,25 +1321,6 @@ impl Database {
             {
                 return Err(Error::invalid());
             }
-            let mut seen = HashSet::from([patch.id.clone()]);
-            let mut current = origin["sourceId"].as_str().unwrap_or("").to_owned();
-            let mut depth = 0;
-            loop {
-                depth += 1;
-                if depth > 32 || !seen.insert(current.clone()) {
-                    return Err(Error::invalid());
-                }
-                let row: String = tx
-                    .query_row("SELECT data FROM sources WHERE id=?1", [&current], |row| {
-                        row.get(0)
-                    })
-                    .map_err(|_| Error::invalid())?;
-                let next: Value = serde_json::from_str(&row)?;
-                match next["origin"]["sourceId"].as_str() {
-                    Some(parent) => current = parent.to_owned(),
-                    None => break,
-                }
-            }
             let row: String = tx
                 .query_row(
                     "SELECT data FROM sources WHERE id=?1",
@@ -1315,6 +1450,7 @@ impl Database {
             before["plugin"]["variantLocators"] != value["plugin"]["variantLocators"]
                 || before["excerpt"] != value["excerpt"]
         }) && let Some(locators) = value["plugin"]["variantLocators"].as_object()
+            && !locators.is_empty()
         {
             let excerpt = &value["excerpt"];
             let raw: String = tx
@@ -1421,11 +1557,6 @@ impl Database {
         )?;
         Ok(())
     }
-    fn collect_assets(_tx: &Transaction<'_>) -> Result<()> {
-        // Deletion is an explicit attachment-management operation. Ordinary grading
-        // must neither load plugin/private JSON nor discard media kept by durable undo.
-        Ok(())
-    }
     pub fn backup_now(&mut self, force: bool) -> Result<()> {
         let tx = self.connection.transaction()?;
         Self::checkpoint(
@@ -1437,7 +1568,6 @@ impl Database {
             },
             force,
         )?;
-        Self::collect_assets(&tx)?;
         tx.commit()?;
         Ok(())
     }
@@ -1447,8 +1577,8 @@ impl Database {
         Ok(Value::Array(rows))
     }
     pub fn backup(&self, id: &str) -> Result<Value> {
-        let target: i64 = self
-            .connection
+        let tx = self.connection.unchecked_transaction()?;
+        let target: i64 = tx
             .query_row("SELECT revision FROM checkpoints WHERE id=?1", [id], |r| {
                 r.get(0)
             })
@@ -1457,9 +1587,7 @@ impl Database {
         let mut library = json!({"version":19});
         for store in STORES {
             let mut rows = BTreeMap::<String, (i64, Value)>::new();
-            let mut stmt = self
-                .connection
-                .prepare(&format!("SELECT id,position,data FROM {store}"))?;
+            let mut stmt = tx.prepare(&format!("SELECT id,position,data FROM {store}"))?;
             for row in stmt.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -1470,7 +1598,7 @@ impl Database {
                 let (id, pos, data) = row?;
                 rows.insert(id, (pos, serde_json::from_str(&data)?));
             }
-            let mut history = self.connection.prepare("SELECT id,position,data FROM history WHERE store=?1 AND revision>?2 ORDER BY revision DESC")?;
+            let mut history = tx.prepare("SELECT id,position,data FROM history WHERE store=?1 AND revision>?2 ORDER BY revision DESC")?;
             for row in history.query_map(params![store, target], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -1489,6 +1617,7 @@ impl Database {
             values.sort_by_key(|(position, _)| *position);
             library[store] = Value::Array(values.into_iter().map(|(_, data)| data).collect());
         }
+        tx.commit()?;
         Ok(library)
     }
     pub fn put_media(&mut self, id: &str, mime: &str, bytes: &[u8]) -> Result<()> {
@@ -1563,27 +1692,30 @@ impl Database {
             _ => "wav",
         };
         let path = format!("{hash}.{extension}");
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        match self.assets.open_with(&path, &options) {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                file.sync_all()?;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                if read_asset(&self.assets, &path)? != bytes {
+        match read_asset(&self.assets, &path) {
+            Ok(existing) => {
+                if existing != bytes {
                     return Err(Error::invalid());
                 }
             }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                files::write_atomic_new(
+                    &self.staging_dir,
+                    &self.assets_dir.join(&path),
+                    "media",
+                    bytes,
+                    Some(media_limit(mime) as u64),
+                )
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::InvalidData {
+                        Error::invalid()
+                    } else {
+                        error.into()
+                    }
+                })?;
+            }
             Err(error) => return Err(error.into()),
         }
-        #[cfg(unix)]
-        self.assets.open(".")?.sync_all()?;
         self.connection.execute(
             "INSERT INTO assets VALUES(?1,?2,?3,?4,unixepoch())",
             params![id, mime, path, bytes.len() as i64],
@@ -1606,34 +1738,15 @@ fn read_asset(dir: &Dir, path: &str) -> std::io::Result<Vec<u8>> {
     let (hash, extension) = path
         .split_once('.')
         .ok_or(std::io::ErrorKind::InvalidInput)?;
-    if hash.len() != 64
-        || !hash
-            .bytes()
-            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    if !files::is_sha256_hex(hash)
         || extension.is_empty()
         || !extension.bytes().all(|c| c.is_ascii_alphanumeric())
     {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
     let bytes = files::read_stable_file(
-        dir.open_with(path, &options)?.into_std(),
-        if matches!(extension, "pdf" | "epub" | "html" | "bin") {
-            MAX_DOCUMENT
-        } else {
-            MAX_MEDIA
-        } as u64,
+        files::open_cap_file(dir, Path::new(path))?,
+        files::media_size_limit_for_path(path),
     )?;
     if files::digest(&bytes) != hash {
         return Err(std::io::ErrorKind::InvalidData.into());

@@ -1,6 +1,6 @@
 import type { MaterialSearchHit, MaterialSearchPage } from '@repeaty/plugin-api'
 import { characterBoundary } from './source-data'
-import { parseWikiLinks, resolveWikiTarget, type WikiLink } from './wiki-links'
+import { createWikiTargetResolver, parseWikiLinks, type WikiLink } from './wiki-links'
 
 export type SynonymGroups = string[][]
 export const MAX_INDEX_CHARACTERS = 32_000_000
@@ -39,8 +39,8 @@ export function searchTerms(query: string, groups: SynonymGroups, expand: boolea
   )
 }
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-function match(text: string, variants: string[]) {
-  return new RegExp(variants.map(escaped).join('|'), 'iu').exec(text)
+function compileTermPattern(variants: string[]) {
+  return new RegExp(variants.map(escaped).join('|'), 'iu')
 }
 export interface IndexedMaterial {
   id: string
@@ -138,7 +138,9 @@ export class MaterialKnowledgeIndex {
       return source ? this.hit(source, doc?.text) : undefined
     }
     if (request.type === 'context') return this.context(request.sourceId)
-    const terms = searchTerms(request.text, request.groups, request.expand)
+    const patterns = searchTerms(request.text, request.groups, request.expand).map(
+      compileTermPattern,
+    )
     const hits: { hit: MaterialSearchHit; score: number }[] = []
     for (const source of this.metadata.values()) {
       const text = this.documents.get(source.id)?.text
@@ -146,9 +148,9 @@ export class MaterialKnowledgeIndex {
       let first: RegExpExecArray | null = null,
         score = 0,
         eligible = true
-      for (const term of terms) {
-        const heading = match(source.title, term),
-          body = match(text, term)
+      for (const pattern of patterns) {
+        const heading = pattern.exec(source.title),
+          body = pattern.exec(text)
         if (!heading && !body) {
           eligible = false
           break
@@ -173,10 +175,10 @@ export class MaterialKnowledgeIndex {
     } satisfies MaterialSearchPage
   }
   private context(id: string): WikiContext {
-    const sources = [...this.metadata.values()]
+    const resolve = createWikiTargetResolver([...this.metadata.values()])
     const outgoing = (this.links.get(id) ?? []).map((link) => ({
       link,
-      candidates: resolveWikiTarget(link.target, sources).map((source) =>
+      candidates: resolve(link.target).map((source) =>
         this.hit(source, this.documents.get(source.id)?.text),
       ),
     }))
@@ -184,7 +186,7 @@ export class MaterialKnowledgeIndex {
     for (const [sourceId, links] of this.links) {
       const source = this.metadata.get(sourceId)!
       for (const link of links) {
-        const targets = resolveWikiTarget(link.target, sources)
+        const targets = resolve(link.target)
         if (targets.some((target) => target.id === id))
           incoming.push({
             source: this.hit(

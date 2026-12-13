@@ -122,11 +122,18 @@ export async function loadWorkspaceStatus() {
   return workspaceStatus.value
 }
 export function initializeWorkspaces() {
-  return (boot ??= loadWorkspaceStatus()
+  if (boot) return boot
+  const attempt: Promise<void> = loadWorkspaceStatus()
     .then(hydrateSettings)
+    .catch((error) => {
+      if (boot === attempt) boot = undefined
+      throw error
+    })
     .finally(() => {
       workspaceLoading.value = false
-    }))
+    })
+  boot = attempt
+  return attempt
 }
 export async function currentWorkspace() {
   await initializeWorkspaces()
@@ -152,6 +159,7 @@ export const workspaceApi: NativeApi = async <T>(
     return result
   }
   await pending
+  if (frozen) throw nativeError('stale-workspace-session')
   return execute()
 }
 export async function changeWorkspace(action: () => Promise<unknown>) {

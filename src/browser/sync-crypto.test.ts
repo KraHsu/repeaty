@@ -8,7 +8,6 @@ import {
   deriveEncKey,
   deriveObjectKey,
   encodeGroupKey,
-  encryptBytes,
   encryptBytesDeterministic,
   eventAad,
   generateDeviceId,
@@ -55,7 +54,7 @@ describe('browser E2EE sync crypto', () => {
     const aad = eventAad(groupId, 'dev1', 1)
     const plaintext = new TextEncoder().encode(JSON.stringify({ hello: '你好，Repeaty' }))
 
-    const sealed = await encryptBytes(encKey, aad, plaintext)
+    const sealed = await encryptBytesDeterministic(encKey, aad, plaintext)
     const opened = await decryptBytes(encKey, aad, sealed.nonce, sealed.ciphertext)
     expect(opened).toEqual(plaintext)
 
@@ -125,7 +124,7 @@ describe('browser E2EE sync crypto', () => {
     expect(Buffer.from(openedByWeb)).toEqual(plain)
 
     // And encrypt with Web Crypto, verify Node/Rust opens it with exact 16-byte appended tag
-    const webSealed = await encryptBytes(encKey, eventAad(groupId, 'devA', 8), plain)
+    const webSealed = await encryptBytesDeterministic(encKey, eventAad(groupId, 'devA', 8), plain)
     const webNonce = Buffer.from(webSealed.nonce, 'base64')
     const webCombined = Buffer.from(webSealed.ciphertext, 'base64')
     const decipher = createDecipheriv('aes-256-gcm', expectedEnc, webNonce)

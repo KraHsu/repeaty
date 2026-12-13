@@ -26,7 +26,7 @@ export function decompressAnki(bytes: Uint8Array, limit: number): Uint8Array<Arr
   const sizeBytes = sizeFlag ? 2 ** sizeFlag : single ? 1 : 0
   const declared = uint(sizeBytes) + (sizeFlag === 1 ? 256 : 0)
   if (single) window = declared
-  if (declared > limit || window > Math.min(limit, 32 * 1024 * 1024))
+  if (declared > limit || (!single && window > Math.min(limit, 32 * 1024 * 1024)))
     throw new Error('Zstd frame exceeds import limits')
   // Exports use one frame per file. Do not hand unchecked concatenated frames to
   // the decoder: a later frame could request an unbounded allocation.

@@ -189,6 +189,7 @@ export function replaceSourceContent(
     acceptedAt: now.toISOString(),
     reading: undefined,
     document: undefined,
+    inlineMedia: undefined,
   })
   // Scheduling belongs to the source identity, never to a body version.
   Object.assign(source, {
@@ -288,11 +289,16 @@ export async function validateSourceOrigins(
   for (const [id, children] of groups) {
     const parent = sources.get(id)
     if (!parent) throw invalid()
+    const parentTexts = new Map<string, string>()
     for (const child of children) {
       const origin = child.origin!
       const snapshot = referencedSource(parent, origin)
       if (!snapshot) throw invalid()
-      const original = await readSource(snapshot, library, getMedia)
+      let original = parentTexts.get(snapshot.mediaId)
+      if (original === undefined) {
+        original = await readSource(snapshot, library, getMedia)
+        parentTexts.set(snapshot.mediaId, original)
+      }
       if (
         origin.locator?.kind === 'text' &&
         original.slice(origin.start, origin.end) !== origin.locator.quote

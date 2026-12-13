@@ -95,7 +95,6 @@ fn verify(bytes: &[u8], format: DownloadFormat, mime: &str) -> Result<&'static s
 pub async fn collection_download(
     window: tauri::WebviewWindow,
     state: State<'_, Collection>,
-    proxy: State<'_, std::sync::Arc<crate::proxy::ProxyManager>>,
     expected_scope: String,
     url: String,
     filename: String,
@@ -132,16 +131,7 @@ pub async fn collection_download(
         Ok(())
     };
     check()?;
-    let client = proxy
-        .apply_to_builder(
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(std::time::Duration::from_secs(15))
-                .timeout(std::time::Duration::from_secs(120)),
-        )
-        .map_err(|_| "source-download-failed")?
-        .build()
-        .map_err(|_| "source-download-failed")?;
+    let client = state.download_client()?;
     // Intentionally no caller headers, cookie jar, or plugin-secret API is involved.
     let mut response = client
         .get(target)

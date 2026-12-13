@@ -8,17 +8,23 @@ mod plugins;
 mod proxy;
 mod sync_host;
 mod window_frame;
+#[cfg(windows)]
+mod windows_permissions;
 mod workspace_backups;
 mod workspaces;
 use plugins::Plugins;
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::Mutex;
 
 struct Desktop {
     plugins: Plugins,
-    exports: Mutex<exports::Exporter>,
+    exports: Arc<Mutex<exports::Exporter>>,
+    export_generation: Arc<AtomicU64>,
     mcp: Arc<mcp::Mcp>,
 }
 fn main_window(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -102,14 +108,6 @@ fn mcp_stop(
     Ok(state.mcp.stop())
 }
 #[tauri::command]
-fn mcp_configuration(
-    window: tauri::WebviewWindow,
-    state: State<'_, Desktop>,
-) -> Result<serde_json::Value, String> {
-    main_window(&window)?;
-    state.mcp.configuration().map_err(str::to_owned)
-}
-#[tauri::command]
 fn mcp_client_configuration(
     window: tauri::WebviewWindow,
     state: State<'_, Desktop>,
@@ -138,7 +136,23 @@ async fn plugin_host(
         .call(&workspaces, token, id, operation, payload)
         .await
 }
-fn external(url: &str) -> Result<(), String> {
+#[tauri::command]
+async fn plugin_manage(
+    window: tauri::WebviewWindow,
+    state: State<'_, Desktop>,
+    workspaces: State<'_, workspaces::Workspaces>,
+    token: String,
+    id: String,
+    operation: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    main_window(&window)?;
+    state
+        .plugins
+        .manage(&workspaces, token, id, operation, payload)
+        .await
+}
+fn parse_external(url: &str) -> Result<String, String> {
     let parsed = reqwest::Url::parse(url).map_err(|_| "invalid-url")?;
     if !matches!(parsed.scheme(), "http" | "https")
         || parsed.host_str().is_none()
@@ -147,11 +161,24 @@ fn external(url: &str) -> Result<(), String> {
     {
         return Err("invalid-url".into());
     }
-    open::that_detached(parsed.as_str()).map_err(|_| "open-failed".into())
+    Ok(parsed.into())
+}
+fn open_external_detached(url: &str) {
+    if let Ok(parsed) = parse_external(url) {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = open::that_detached(parsed);
+        });
+    }
 }
 #[tauri::command]
-fn open_external(url: String) -> Result<(), String> {
-    external(&url)
+async fn open_external(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    main_window(&window)?;
+    let parsed = parse_external(&url)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        open::that_detached(parsed).map_err(|_| "open-failed".to_owned())
+    })
+    .await
+    .map_err(|_| "open-failed".to_owned())?
 }
 #[tauri::command]
 fn desktop_proxy_status(
@@ -162,13 +189,16 @@ fn desktop_proxy_status(
     state.status()
 }
 #[tauri::command]
-fn desktop_proxy_configure(
+async fn desktop_proxy_configure(
     window: tauri::WebviewWindow,
     state: State<'_, Arc<proxy::ProxyManager>>,
     configuration: proxy::ProxyConfigurationInput,
 ) -> Result<proxy::ProxyStatus, String> {
     main_window(&window)?;
-    state.configure(configuration)
+    let manager = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.configure(configuration))
+        .await
+        .map_err(|_| "desktop-proxy-unavailable".to_owned())?
 }
 #[tauri::command]
 async fn desktop_proxy_test(
@@ -181,10 +211,12 @@ async fn desktop_proxy_test(
 }
 #[tauri::command]
 async fn export_begin(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: State<'_, Desktop>,
     filename: String,
 ) -> Result<Option<String>, String> {
+    main_window(&window)?;
     if filename.len() > 128
         || !filename
             .bytes()
@@ -192,7 +224,13 @@ async fn export_begin(
     {
         return Err("invalid-data".into());
     }
-    let mut exports = state.exports.try_lock().map_err(|_| "export-busy")?;
+    let generation = state.export_generation.load(Ordering::Acquire);
+    let mut exports = state
+        .exports
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| "export-busy")?;
+    exports.clear_before(generation);
     if exports.active() {
         return Err("export-busy".into());
     }
@@ -204,25 +242,54 @@ async fn export_begin(
     })
     .await
     .map_err(|_| "export-failed")?;
-    chosen
-        .map(|file| exports.begin(file.into_path().map_err(|_| "invalid-path")?))
-        .transpose()
+    if state.export_generation.load(Ordering::Acquire) != generation {
+        return Err("export-failed".into());
+    }
+    let Some(file) = chosen else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(|_| "invalid-path")?;
+    tauri::async_runtime::spawn_blocking(move || exports.begin_for_generation(path, generation))
+        .await
+        .map_err(|_| "export-failed".to_owned())?
+        .map(Some)
 }
 #[tauri::command]
 async fn export_write(
+    window: tauri::WebviewWindow,
     state: State<'_, Desktop>,
     token: String,
     chunk: String,
 ) -> Result<(), String> {
-    state.exports.lock().await.write(&token, &chunk)
+    main_window(&window)?;
+    let mut exports = state.exports.clone().lock_owned().await;
+    tauri::async_runtime::spawn_blocking(move || exports.write(&token, &chunk))
+        .await
+        .map_err(|_| "export-failed".to_owned())?
 }
 #[tauri::command]
-async fn export_finish(state: State<'_, Desktop>, token: String) -> Result<(), String> {
-    state.exports.lock().await.finish(&token)
+async fn export_finish(
+    window: tauri::WebviewWindow,
+    state: State<'_, Desktop>,
+    token: String,
+) -> Result<(), String> {
+    main_window(&window)?;
+    let mut exports = state.exports.clone().lock_owned().await;
+    tauri::async_runtime::spawn_blocking(move || exports.finish(&token))
+        .await
+        .map_err(|_| "export-failed".to_owned())?
 }
 #[tauri::command]
-async fn export_cancel(state: State<'_, Desktop>, token: String) -> Result<(), String> {
-    state.exports.lock().await.cancel(&token)
+async fn export_cancel(
+    window: tauri::WebviewWindow,
+    state: State<'_, Desktop>,
+    token: String,
+) -> Result<(), String> {
+    main_window(&window)?;
+    let mut exports = state.exports.clone().lock_owned().await;
+    tauri::async_runtime::spawn_blocking(move || exports.cancel(&token))
+        .await
+        .map_err(|_| "export-failed".to_owned())?
 }
 fn main() {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--cli") {
@@ -263,24 +330,29 @@ fn main() {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
             }
+            #[cfg(windows)]
+            {
+                windows_permissions::restrict_directory(&directory)?;
+            }
             let proxy = proxy::ProxyManager::new(&directory);
             app.manage(proxy.clone());
             app.manage(Desktop {
-                exports: Mutex::new(exports::Exporter::default()),
+                exports: Arc::new(Mutex::new(exports::Exporter::default())),
+                export_generation: Arc::new(AtomicU64::new(0)),
                 mcp: Arc::new(mcp::Mcp::with_connection_file(
                     directory.join("mcp.connection.json"),
                 )),
                 plugins: Plugins::new_with_proxy(&directory, proxy.clone())?,
             });
             app.manage(workspaces::Workspaces::new(&directory));
-            let sync = device_sync::SyncService::new_with_proxy(&directory, proxy)
+            let sync = device_sync::SyncService::new_with_proxy(&directory, proxy.clone())
                 .map_err(std::io::Error::other)?;
             app.state::<workspaces::Workspaces>()
                 .attach_sync(&sync)
                 .map_err(std::io::Error::other)?;
             app.manage(sync);
             app.manage(workspace_backups::Backups::new(&directory));
-            let collection = collection::Collection::new(&directory)?;
+            let collection = collection::Collection::new_with_proxy(&directory, proxy)?;
             collection.attach_workspace(app.state::<workspaces::Workspaces>().active_identity());
             app.manage(collection);
             app.manage(collection::Capture::new(&directory)?);
@@ -324,16 +396,27 @@ fn main() {
                         bundled || development
                     })
                     .on_new_window(|url, _| {
-                        let _ = external(url.as_str());
+                        open_external_detached(url.as_str());
                         tauri::webview::NewWindowResponse::Deny
                     })
                     .on_page_load(|window, payload| {
                         if payload.event() == tauri::webview::PageLoadEvent::Started {
-                            window
-                                .state::<desktop_experience::Experience>()
-                                .cancel_transfer();
+                            let experience = window.state::<desktop_experience::Experience>();
+                            experience.cancel_transfer();
+                            experience.reset_quit();
                             window_frame::page_started(&window);
-                            window.state::<Desktop>().mcp.detach();
+                            let desktop = window.state::<Desktop>();
+                            desktop.mcp.detach();
+                            let generation =
+                                desktop.export_generation.fetch_add(1, Ordering::AcqRel) + 1;
+                            let exports = desktop.exports.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let mut guard = exports.lock_owned().await;
+                                let _ = tauri::async_runtime::spawn_blocking(move || {
+                                    guard.clear_before(generation);
+                                })
+                                .await;
+                            });
                             window.state::<workspace_backups::Backups>().cancel_all();
                             window.state::<collection::Collection>().invalidate();
                             window.state::<collection::Capture>().invalidate();
@@ -355,13 +438,13 @@ fn main() {
             mcp_status,
             mcp_start,
             mcp_stop,
-            mcp_configuration,
             mcp_client_configuration,
             export_begin,
             export_write,
             export_finish,
             export_cancel,
             plugin_host,
+            plugin_manage,
             window_snap_epoch,
             window_snap_region,
             desktop_experience::desktop_experience_status,

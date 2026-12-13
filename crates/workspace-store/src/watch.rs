@@ -4,7 +4,7 @@ use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watche
 use serde::Serialize;
 use std::{
     collections::BTreeSet,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -12,6 +12,7 @@ use std::{
 const QUIET: Duration = Duration::from_millis(300);
 const MAX_WAIT: Duration = Duration::from_secs(2);
 const MAX_PATHS: usize = 512;
+const WATCH_FOLDERS: [&str; 3] = ["notes", "sources", "assets"];
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +24,7 @@ pub struct Changes {
 #[derive(Default)]
 struct Pending {
     paths: BTreeSet<String>,
+    reattach: BTreeSet<&'static str>,
     full: bool,
     first: Option<Instant>,
     last: Option<Instant>,
@@ -44,11 +46,23 @@ impl Pending {
             self.full = true;
             self.touch(now);
         }
+        let structural = matches!(
+            event.kind,
+            EventKind::Create(_)
+                | EventKind::Remove(_)
+                | EventKind::Modify(notify::event::ModifyKind::Name(_))
+                | EventKind::Any
+        );
         for path in event.paths {
             let Ok(path) = path.strip_prefix(root) else {
                 continue;
             };
             if path.as_os_str().is_empty() {
+                if structural {
+                    for folder in WATCH_FOLDERS {
+                        self.reattach.insert(folder);
+                    }
+                }
                 self.full = true;
                 self.touch(now);
                 continue;
@@ -72,18 +86,27 @@ impl Pending {
                 }
                 parts.push(part);
             }
-            if !safe
-                || !parts
-                    .first()
-                    .is_some_and(|part| ["notes", "sources", "assets"].contains(part))
-            {
+            let Some(&top) = parts.first() else {
+                continue;
+            };
+            let Some(&folder) = WATCH_FOLDERS.iter().find(|&&folder| folder == top) else {
+                continue;
+            };
+            if !safe {
+                continue;
+            }
+            if parts.len() == 1 && structural {
+                self.reattach.insert(folder);
+                self.full = true;
+                self.touch(now);
                 continue;
             }
             let name = parts.last().copied().unwrap_or("");
-            if name.ends_with('~')
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with('~')
                 || [".tmp", ".swp", ".swx", ".bak", ".part"]
                     .iter()
-                    .any(|suffix| name.ends_with(suffix))
+                    .any(|suffix| lower.ends_with(suffix))
             {
                 continue;
             }
@@ -113,13 +136,20 @@ impl Pending {
             full: self.full,
             available,
         };
-        *self = Self::default();
+        self.full = false;
+        self.first = None;
+        self.last = None;
         Some(result)
     }
 }
+struct WatchState {
+    watcher: RecommendedWatcher,
+    root: PathBuf,
+    watched: BTreeSet<&'static str>,
+}
 pub struct DirectoryWatch {
     pending: Arc<Mutex<Pending>>,
-    watcher: Option<RecommendedWatcher>,
+    watcher: Option<Mutex<WatchState>>,
 }
 impl DirectoryWatch {
     pub fn new(root: &Path) -> Self {
@@ -135,14 +165,37 @@ impl DirectoryWatch {
             },
             Config::default().with_follow_symlinks(false),
         )
+        .ok()
         .and_then(|mut watcher| {
-            watcher.watch(&root, RecursiveMode::NonRecursive)?;
-            for folder in ["notes", "sources", "assets"] {
-                watcher.watch(&root.join(folder), RecursiveMode::Recursive)?;
+            let root_watched = watcher.watch(&root, RecursiveMode::NonRecursive).is_ok();
+            let mut watched = BTreeSet::new();
+            let mut missing = Vec::new();
+            for folder in WATCH_FOLDERS {
+                let path = root.join(folder);
+                if watcher.watch(&path, RecursiveMode::Recursive).is_ok() {
+                    watched.insert(folder);
+                } else {
+                    missing.push(folder);
+                }
             }
-            Ok(watcher)
-        })
-        .ok();
+            if !root_watched && watched.is_empty() {
+                return None;
+            }
+            if !missing.is_empty()
+                && let Ok(mut queue) = pending.lock()
+            {
+                for folder in missing {
+                    queue.reattach.insert(folder);
+                }
+                queue.full = true;
+                queue.touch(Instant::now());
+            }
+            Some(Mutex::new(WatchState {
+                watcher,
+                root,
+                watched,
+            }))
+        });
         if watcher.is_none()
             && let Ok(mut queue) = pending.lock()
         {
@@ -151,7 +204,34 @@ impl DirectoryWatch {
         }
         Self { pending, watcher }
     }
+    fn process_reattach(&self, folders: BTreeSet<&'static str>) {
+        let Some(state_lock) = &self.watcher else {
+            return;
+        };
+        let Ok(mut state) = state_lock.lock() else {
+            return;
+        };
+        for folder in folders {
+            let path = state.root.join(folder);
+            let valid_dir = std::fs::symlink_metadata(&path)
+                .ok()
+                .is_some_and(|meta| meta.is_dir() && !crate::files::is_reparse_or_symlink(&meta));
+            if state.watched.remove(folder) {
+                let _ = state.watcher.unwatch(&path);
+            }
+            if valid_dir && state.watcher.watch(&path, RecursiveMode::Recursive).is_ok() {
+                state.watched.insert(folder);
+            }
+        }
+    }
     pub fn take(&self) -> Option<Changes> {
+        let reattach = {
+            let mut queue = self.pending.lock().ok()?;
+            std::mem::take(&mut queue.reattach)
+        };
+        if !reattach.is_empty() {
+            self.process_reattach(reattach);
+        }
         self.pending
             .lock()
             .ok()?
@@ -180,6 +260,9 @@ mod tests {
             "notes/.swap.md",
             "notes/card.md~",
             "notes/tmp.swp",
+            "notes/UPPER.TMP",
+            "notes/UPPER.BAK",
+            "assets/FILE.PART",
             "assets/file.part",
         ] {
             queue.add(changed(&root.join(path)), root, start);
@@ -253,6 +336,62 @@ mod tests {
                 break;
             }
             assert!(Instant::now() < deadline, "missing OS notification");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    #[test]
+    fn resilient_per_folder_attach_and_reattach_on_recreation() {
+        let temp = tempfile::tempdir().unwrap();
+        // Start with only `notes` and `assets`; `sources` is missing initially.
+        std::fs::create_dir(temp.path().join("notes")).unwrap();
+        std::fs::create_dir(temp.path().join("assets")).unwrap();
+        let watcher = DirectoryWatch::new(temp.path());
+        assert!(watcher.watcher.is_some());
+
+        // Drain initial full reconciliation request caused by missing `sources`.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while watcher.take().is_none() {
+            assert!(Instant::now() < deadline, "expected initial full hint");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        // Now create `sources`, let watcher re-attach, and write a file inside `sources`.
+        std::fs::create_dir(temp.path().join("sources")).unwrap();
+        let attach_deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let _ = watcher.take();
+            if watcher
+                .watcher
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .watched
+                .contains("sources")
+            {
+                break;
+            }
+            assert!(Instant::now() < attach_deadline, "sources failed to attach");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // Drain any pending batch from directory creation.
+        let quiet_end = Instant::now() + QUIET + Duration::from_millis(100);
+        while Instant::now() < quiet_end {
+            let _ = watcher.take();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::write(temp.path().join("sources/new.md"), "source text").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            if let Some(batch) = watcher.take() {
+                assert!(batch.available);
+                assert!(batch.full || batch.paths.contains(&"sources/new.md".into()));
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "missing notification after re-attach"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }

@@ -9,7 +9,8 @@ use crate::{
 use axum::{
     Json, Router,
     extract::{
-        DefaultBodyLimit, FromRequest, Path as AxumPath, Request, State, rejection::JsonRejection,
+        ConnectInfo, DefaultBodyLimit, FromRequest, Path as AxumPath, Query, Request, State,
+        rejection::JsonRejection,
     },
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
@@ -19,6 +20,7 @@ use axum::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashMap},
+    net::SocketAddr,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -29,20 +31,59 @@ const HEADER_GROUP_AUTH: &str = "X-Repeaty-Group-Auth";
 const HEADER_DEVICE_ID: &str = "X-Repeaty-Device-Id";
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 
+#[derive(Clone, Copy)]
+struct ValidatedGroupAuth([u8; 32]);
+
 pub struct AppState {
     store: Arc<Store>,
     config: Config,
-    rate_limiter: RateLimiter,
+    health_limiter: Mutex<WindowBucket>,
+    ip_limiter: RateLimiter,
+    group_limiter: RateLimiter,
 }
 
 impl AppState {
     pub fn new(store: Store, config: Config) -> Arc<Self> {
-        let max_buckets = config.max_groups.saturating_mul(2).saturating_add(64);
+        let max_group_buckets = config.max_groups.saturating_mul(2).saturating_add(64);
+        let max_ip_buckets = config.max_groups.saturating_mul(2).saturating_add(256);
+        let ip_limit_per_min = config.rate_limit_per_min.saturating_mul(4);
         Arc::new(Self {
             store: Arc::new(store),
-            rate_limiter: RateLimiter::new(config.rate_limit_per_min, max_buckets),
+            health_limiter: Mutex::new(WindowBucket {
+                started: Instant::now(),
+                count: 0,
+                last_seen_seq: 0,
+            }),
+            ip_limiter: RateLimiter::new(ip_limit_per_min, max_ip_buckets),
+            group_limiter: RateLimiter::new(config.rate_limit_per_min, max_group_buckets),
             config,
         })
+    }
+
+    fn check_health_rate_limit(&self) -> Result<(), ApiError> {
+        if self.config.rate_limit_per_min == 0 {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let mut bucket = self
+            .health_limiter
+            .lock()
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "rate_limit_error"))?;
+        let elapsed = now.duration_since(bucket.started);
+        if elapsed >= RATE_WINDOW {
+            bucket.started = now;
+            bucket.count = 1;
+            return Ok(());
+        }
+        if bucket.count >= self.config.rate_limit_per_min {
+            let remaining = RATE_WINDOW
+                .saturating_sub(elapsed)
+                .as_secs()
+                .saturating_add(1);
+            return Err(ApiError::rate_limited(remaining));
+        }
+        bucket.count += 1;
+        Ok(())
     }
 }
 
@@ -70,6 +111,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(handle_finish_object),
         )
         .layer(DefaultBodyLimit::max(max_body))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_and_rate_limit_middleware,
+        ))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             cors_middleware,
@@ -124,6 +169,10 @@ async fn cors_middleware(State(state): State<Arc<AppState>>, req: Request, next:
                 ),
             );
             headers.insert(
+                header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                HeaderValue::from_static("Retry-After"),
+            );
+            headers.insert(
                 header::ACCESS_CONTROL_MAX_AGE,
                 HeaderValue::from_static("600"),
             );
@@ -138,8 +187,68 @@ async fn cors_middleware(State(state): State<Arc<AppState>>, req: Request, next:
         && let Ok(val) = HeaderValue::from_str(allowed_origin)
     {
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, val);
+        headers.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("Retry-After"),
+        );
     }
     resp
+}
+
+/// Validates protocol version, Bearer authentication, group headers, group auth, and rate limits
+/// BEFORE `DefaultBodyLimit` and `RelayJson` body extraction run.
+async fn auth_and_rate_limit_middleware(
+    State(state): State<Arc<AppState>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    if let Err(err) = check_common_headers(req.headers(), &state.config) {
+        return err.into_response();
+    }
+
+    let path = req.uri().path().to_owned();
+    if path == "/v1/health" {
+        if let Err(err) = state.check_health_rate_limit() {
+            return err.into_response();
+        }
+        return next.run(req).await;
+    }
+
+    if let Some(rest) = path.strip_prefix("/v1/groups/") {
+        let group_id = rest.split('/').next().unwrap_or("");
+        let auth_hash = match validate_group_headers(req.headers(), group_id) {
+            Ok(hash) => hash,
+            Err(err) => return err.into_response(),
+        };
+
+        let ip_key = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ci| format!("ip:{}", ci.0.ip()))
+            .unwrap_or_else(|| "ip:global".to_owned());
+        if let Err(err) = state.ip_limiter.check(&ip_key) {
+            return err.into_response();
+        }
+
+        // Validate group auth BEFORE consuming per-group rate-limit budget so spoofed group_auth
+        // cannot exhaust a legitimate group's quota or trigger large body parsing.
+        let gid = group_id.to_owned();
+        if let Err(err) = run_store(&state.store, move |store| {
+            store.verify_group_auth_if_exists(&gid, &auth_hash)
+        })
+        .await
+        {
+            return err.into_response();
+        }
+
+        if let Err(err) = state.group_limiter.check(&format!("group:{group_id}")) {
+            return err.into_response();
+        }
+
+        req.extensions_mut().insert(ValidatedGroupAuth(auth_hash));
+    }
+
+    next.run(req).await
 }
 
 #[derive(Serialize)]
@@ -228,20 +337,31 @@ where
 struct WindowBucket {
     started: Instant,
     count: u32,
+    last_seen_seq: u64,
+}
+
+struct RateLimiterInner {
+    buckets: HashMap<String, WindowBucket>,
+    lru: BTreeMap<u64, String>,
+    seq: u64,
 }
 
 struct RateLimiter {
     limit_per_min: u32,
     max_buckets: usize,
-    buckets: Mutex<HashMap<String, WindowBucket>>,
+    inner: Mutex<RateLimiterInner>,
 }
 
 impl RateLimiter {
     fn new(limit_per_min: u32, max_buckets: usize) -> Self {
         Self {
             limit_per_min,
-            max_buckets,
-            buckets: Mutex::new(HashMap::new()),
+            max_buckets: max_buckets.max(1),
+            inner: Mutex::new(RateLimiterInner {
+                buckets: HashMap::new(),
+                lru: BTreeMap::new(),
+                seq: 0,
+            }),
         }
     }
 
@@ -251,36 +371,71 @@ impl RateLimiter {
         }
         let now = Instant::now();
         let mut guard = self
-            .buckets
+            .inner
             .lock()
             .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "rate_limit_error"))?;
 
-        if guard.len() >= self.max_buckets && !guard.contains_key(key) {
-            guard.retain(|_, bucket| now.duration_since(bucket.started) < RATE_WINDOW);
-            if guard.len() >= self.max_buckets {
-                return Err(ApiError::rate_limited(60));
+        if !guard.buckets.contains_key(key) && guard.buckets.len() >= self.max_buckets {
+            // First drop expired windows.
+            let expired: Vec<(String, u64)> = guard
+                .buckets
+                .iter()
+                .filter(|(_, bucket)| now.duration_since(bucket.started) >= RATE_WINDOW)
+                .map(|(k, b)| (k.clone(), b.last_seen_seq))
+                .collect();
+            for (k, seq) in expired {
+                guard.buckets.remove(&k);
+                guard.lru.remove(&seq);
+            }
+            // If still at capacity, evict least-recently-used buckets so random-key floods
+            // cannot permanently lock out legitimate active groups.
+            while guard.buckets.len() >= self.max_buckets {
+                let Some((&oldest_seq, _)) = guard.lru.first_key_value() else {
+                    break;
+                };
+                if let Some(oldest_key) = guard.lru.remove(&oldest_seq) {
+                    guard.buckets.remove(&oldest_key);
+                }
             }
         }
 
-        let bucket = guard.entry(key.to_owned()).or_insert_with(|| WindowBucket {
-            started: now,
-            count: 0,
-        });
-        let elapsed = now.duration_since(bucket.started);
-        if elapsed >= RATE_WINDOW {
-            bucket.started = now;
-            bucket.count = 1;
-            return Ok(());
+        guard.seq = guard.seq.wrapping_add(1);
+        let next_seq = guard.seq;
+
+        let prev_seq = guard.buckets.get(key).map(|b| b.last_seen_seq);
+        if let Some(old_seq) = prev_seq {
+            guard.lru.remove(&old_seq);
         }
-        if bucket.count >= self.limit_per_min {
-            let remaining = RATE_WINDOW
-                .saturating_sub(elapsed)
-                .as_secs()
-                .saturating_add(1);
-            return Err(ApiError::rate_limited(remaining));
-        }
-        bucket.count += 1;
-        Ok(())
+
+        let bucket = guard
+            .buckets
+            .entry(key.to_owned())
+            .or_insert_with(|| WindowBucket {
+                started: now,
+                count: 0,
+                last_seen_seq: next_seq,
+            });
+        bucket.last_seen_seq = next_seq;
+
+        let result = {
+            let elapsed = now.duration_since(bucket.started);
+            if elapsed >= RATE_WINDOW {
+                bucket.started = now;
+                bucket.count = 1;
+                Ok(())
+            } else if bucket.count >= self.limit_per_min {
+                let remaining = RATE_WINDOW
+                    .saturating_sub(elapsed)
+                    .as_secs()
+                    .saturating_add(1);
+                Err(ApiError::rate_limited(remaining))
+            } else {
+                bucket.count += 1;
+                Ok(())
+            }
+        };
+        guard.lru.insert(next_seq, key.to_owned());
+        result
     }
 }
 
@@ -288,8 +443,9 @@ fn check_common_headers(headers: &HeaderMap, config: &Config) -> Result<(), ApiE
     let protocol = headers
         .get(HEADER_PROTOCOL)
         .and_then(|v| v.to_str().ok())
-        .map(str::trim);
-    if protocol != Some("2") {
+        .map(str::trim)
+        .and_then(|s| s.parse::<u32>().ok());
+    if protocol != Some(PROTOCOL_VERSION) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_protocol"));
     }
 
@@ -313,12 +469,7 @@ fn check_common_headers(headers: &HeaderMap, config: &Config) -> Result<(), ApiE
     Ok(())
 }
 
-fn validate_group_request(
-    state: &AppState,
-    headers: &HeaderMap,
-    group_id: &str,
-) -> Result<[u8; 32], ApiError> {
-    check_common_headers(headers, &state.config)?;
+fn validate_group_headers(headers: &HeaderMap, group_id: &str) -> Result<[u8; 32], ApiError> {
     if !is_valid_group_id(group_id) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_group_id"));
     }
@@ -337,8 +488,6 @@ fn validate_group_request(
     if !is_valid_hex_64(group_auth) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_group_auth"));
     }
-
-    state.rate_limiter.check(&format!("group:{group_id}"))?;
     Ok(hash_secret(group_auth))
 }
 
@@ -371,12 +520,7 @@ struct HealthResponse {
     status: &'static str,
 }
 
-async fn handle_health(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Json<HealthResponse>, ApiError> {
-    check_common_headers(&headers, &state.config)?;
-    state.rate_limiter.check("__health__")?;
+async fn handle_health() -> Result<Json<HealthResponse>, ApiError> {
     Ok(Json(HealthResponse {
         protocol: PROTOCOL_VERSION,
         status: "ok",
@@ -394,9 +538,8 @@ struct GroupStatusResponse {
 async fn handle_group_status(
     State(state): State<Arc<AppState>>,
     AxumPath(group_id): AxumPath<String>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
 ) -> Result<Json<GroupStatusResponse>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     let gid = group_id.clone();
     let clock = run_store(&state.store, move |store| {
         store.group_status(&gid, &auth_hash)
@@ -424,10 +567,9 @@ struct PushEventsResponse {
 async fn handle_push_events(
     State(state): State<Arc<AppState>>,
     AxumPath(group_id): AxumPath<String>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
     RelayJson(body): RelayJson<PushEventsRequest>,
 ) -> Result<Json<PushEventsResponse>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     let clock = run_store(&state.store, move |store| {
         store.push_events(&group_id, &auth_hash, &body.events)
     })
@@ -458,10 +600,9 @@ struct PullEventsResponse {
 async fn handle_pull_events(
     State(state): State<Arc<AppState>>,
     AxumPath(group_id): AxumPath<String>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
     RelayJson(body): RelayJson<PullEventsRequest>,
 ) -> Result<Json<PullEventsResponse>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     let events = run_store(&state.store, move |store| {
         store.pull_events(&group_id, &auth_hash, &body.clock, body.limit)
     })
@@ -469,26 +610,35 @@ async fn handle_pull_events(
     Ok(Json(PullEventsResponse { events }))
 }
 
+#[derive(Deserialize, Default)]
+struct ListObjectsQuery {
+    cursor: Option<String>,
+    limit: Option<usize>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ObjectListResponse {
     chunk_size: u64,
     objects: Vec<RelayObjectEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<String>,
 }
 
 async fn handle_list_objects(
     State(state): State<Arc<AppState>>,
     AxumPath(group_id): AxumPath<String>,
-    headers: HeaderMap,
+    Query(query): Query<ListObjectsQuery>,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
 ) -> Result<Json<ObjectListResponse>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
-    let objects = run_store(&state.store, move |store| {
-        store.list_objects(&group_id, &auth_hash)
+    let (objects, next_cursor) = run_store(&state.store, move |store| {
+        store.list_objects_page(&group_id, &auth_hash, query.cursor.as_deref(), query.limit)
     })
     .await?;
     Ok(Json(ObjectListResponse {
         chunk_size: CHUNK_SIZE,
         objects,
+        next_cursor,
     }))
 }
 
@@ -503,10 +653,9 @@ struct InitObjectRequest {
 async fn handle_init_object(
     State(state): State<Arc<AppState>>,
     AxumPath((group_id, object_key)): AxumPath<(String, String)>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
     RelayJson(body): RelayJson<InitObjectRequest>,
 ) -> Result<Json<ObjectProgress>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     if !is_valid_hex_64(&object_key) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_object_key"));
     }
@@ -527,10 +676,9 @@ async fn handle_init_object(
 async fn handle_put_chunk(
     State(state): State<Arc<AppState>>,
     AxumPath((group_id, object_key, offset_raw)): AxumPath<(String, String, String)>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
     RelayJson(body): RelayJson<EncryptedChunkPayload>,
 ) -> Result<Json<ObjectProgress>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     if !is_valid_hex_64(&object_key) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_object_key"));
     }
@@ -555,9 +703,8 @@ async fn handle_put_chunk(
 async fn handle_get_chunk(
     State(state): State<Arc<AppState>>,
     AxumPath((group_id, object_key, offset_raw)): AxumPath<(String, String, String)>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
 ) -> Result<Json<EncryptedChunkPayload>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     if !is_valid_hex_64(&object_key) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_object_key"));
     }
@@ -584,10 +731,9 @@ struct FinishObjectResponse {
 async fn handle_finish_object(
     State(state): State<Arc<AppState>>,
     AxumPath((group_id, object_key)): AxumPath<(String, String)>,
-    headers: HeaderMap,
+    axum::Extension(ValidatedGroupAuth(auth_hash)): axum::Extension<ValidatedGroupAuth>,
     RelayJson(body): RelayJson<FinishObjectRequest>,
 ) -> Result<Json<FinishObjectResponse>, ApiError> {
-    let auth_hash = validate_group_request(&state, &headers, &group_id)?;
     if !is_valid_hex_64(&object_key) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_object_key"));
     }

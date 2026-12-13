@@ -3,6 +3,9 @@ export const workspaceAvailable = ref(true)
 import { createRepository } from '../core/storage'
 import type { LearningReader } from '../core/learning-reader'
 import { createBrowserDeviceSync } from '../browser/device-sync'
+import { registerBrowserSyncValues } from '../plugins/platform-browser'
+import { useSettingsStore } from '../settings-store'
+import { restorePluginPreferences } from '../plugins/preferences'
 export const PlatformSettings: Component | undefined = undefined
 export const SyncSettingsPanel: Component | undefined = defineAsyncComponent(
   () => import('../sync/SyncSettings.vue'),
@@ -37,7 +40,33 @@ export function connectWorkspaceLeaveGuard(
   return () => {}
 }
 export async function createWorkspaceRepository(onBlocked: () => void) {
-  return createRepository('repeaty', onBlocked, { compactHistory: true })
+  const repository = await createRepository('repeaty', onBlocked, { compactHistory: true })
+  const scope = 'local:repeaty'
+  registerBrowserSyncValues(scope, repository)
+  const hydrateBrowserSettings = async () => {
+    if (typeof localStorage === 'undefined') return
+    const values = await repository.listSyncValues('settings')
+    for (const [key, value] of Object.entries(values)) {
+      if (key.startsWith('plugin:') && typeof value === 'string') localStorage.setItem(key, value)
+    }
+    restorePluginPreferences()
+  }
+  if (typeof localStorage !== 'undefined') {
+    useSettingsStore({
+      getItem: (key) => localStorage.getItem(key),
+      setItem: (key, value) => {
+        localStorage.setItem(key, value)
+        if (key.startsWith('plugin:')) return repository.writeSyncValue('settings', key, value)
+      },
+    })
+    void hydrateBrowserSettings().catch(() => {})
+  }
+  const originalClose = repository.close.bind(repository)
+  repository.close = async () => {
+    registerBrowserSyncValues(scope, undefined)
+    await originalClose()
+  }
+  return repository
 }
 
 export const createExportFile:

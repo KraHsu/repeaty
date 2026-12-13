@@ -36,8 +36,22 @@ impl Lease {
             _ => "mcp-connection-file-failed",
         })?;
         let parent = path.parent().ok_or("mcp-connection-file-failed")?;
-        let mut temporary =
-            tempfile::NamedTempFile::new_in(parent).map_err(|_| "mcp-connection-file-failed")?;
+        #[cfg(windows)]
+        let mut temporary = crate::windows_permissions::create_restricted_temp(parent)
+            .map_err(|_| "mcp-connection-file-failed")?;
+        #[cfg(not(windows))]
+        let mut temporary = {
+            let file = tempfile::NamedTempFile::new_in(parent)
+                .map_err(|_| "mcp-connection-file-failed")?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.as_file()
+                    .set_permissions(std::fs::Permissions::from_mode(0o600))
+                    .map_err(|_| "mcp-connection-file-failed")?;
+            }
+            file
+        };
         let connection = Connection {
             version: 1,
             url: url.into(),

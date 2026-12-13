@@ -7,6 +7,9 @@ import { prepareMedia } from './media'
 import { fixture, input, legacyFixture, now } from './test-fixtures'
 import { reviewCard, undoReview } from './scheduler'
 import { createRepository, MAX_AUTO_BACKUPS } from './storage'
+import { CHUNK_SIZE, encodeBase64, sha256Hex } from '../browser/sync-crypto'
+import type { SyncEvent, SyncSnapshot } from '../sync/protocol'
+import { noteLifecycle } from '../desktop/retirement'
 
 function image(): MediaUpload {
   return prepareMedia(new File(['png-data'], 'picture.png', { type: 'image/png' }))
@@ -47,10 +50,10 @@ describe('portable backups', () => {
     await expect(exportBackup(library, async () => undefined)).rejects.toThrow('缺失或损坏')
     const raw = JSON.parse(await exportBackup(library, async () => asset.blob))
     const missing = { ...raw, assets: [] }
-    expect(() => parseBackup(JSON.stringify(missing))).toThrow('媒体不完整')
+    expect(() => parseBackup(JSON.stringify(missing))).toThrow('媒体数量不匹配')
     raw.assets[0].data = btoa('wrong-size')
-    expect(() => parseBackup(JSON.stringify(raw))).toThrow('媒体不完整')
-    expect(() => parseBackup(JSON.stringify(library))).toThrow('媒体不完整')
+    expect(() => parseBackup(JSON.stringify(raw))).toThrow('媒体大小不匹配')
+    expect(() => parseBackup(JSON.stringify(library))).toThrow('完整备份缺少媒体')
   })
   it('rejects invalid references, schedule dates and duplicate generated cards', () => {
     const library = fixture()
@@ -485,5 +488,387 @@ it('rejects objects/write and objects/finish after leave without leaving orphane
   expect(await db.getAll('syncChunks')).toHaveLength(0)
   expect(await db.getAll('syncMediaBlobs')).toHaveLength(0)
   db.close()
+  await repo.close()
+})
+
+it('upgrades v25 cleanly to v26 with retiredMedia store and recovers after blocking versionchange', async () => {
+  const name = `repeaty-v25-${crypto.randomUUID()}`
+  const v25 = await openDB(name, 25, {
+    upgrade(db) {
+      db.createObjectStore('meta')
+      db.createObjectStore('assets')
+      const decks = db.createObjectStore('decks')
+      decks.createIndex('position', 'position')
+      decks.createIndex('deckId', ['deckId', 'position'])
+    },
+  })
+  v25.close()
+  const repo = createRepository(name)
+  const initial = await repo.load()
+  expect(initial.revision).toBe(0)
+  const inspect = await openDB(name)
+  expect(inspect.version).toBe(26)
+  expect(inspect.objectStoreNames.contains('retiredMedia')).toBe(true)
+  inspect.close()
+  // Trigger blocking() on `repo` by deleting or upgrading from another connection;
+  // deleting a database triggers a `versionchange` event that invokes `blocking()`.
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(name)
+    req.onsuccess = () => resolve()
+    req.onerror = () => reject(req.error)
+  })
+  // After blocking() cleared the cached database promise, repo must reopen cleanly instead of throwing InvalidStateError.
+  const reopened = await repo.load()
+  expect(reopened.revision).toBe(0)
+  await repo.close()
+})
+
+it('preserves standalone retired:media across sync apply, snapshot, objects/info, and asset GC while cleaning promoted syncMediaBlobs', async () => {
+  const name = `sync-retired-media-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  const initial = await repo.load()
+  const groupId = '11111111-2222-4333-8444-555555555555'
+  const deviceId = 'a'.repeat(64)
+  const peerId = 'b'.repeat(64)
+  await repo.syncRequest('start', { groupId, deviceId })
+
+  // Stage a multi-chunk media blob (> 256 KiB) via objects/write + objects/finish
+  const bytes = new Uint8Array(CHUNK_SIZE + 17)
+  bytes.fill(0x5a)
+  bytes[0] = 0x89
+  bytes[bytes.length - 1] = 0x42
+  const hash = await sha256Hex(bytes)
+  const standaloneMeta = {
+    id: 'standalone-retired-media-1',
+    name: 'archived.png',
+    type: 'image/png' as const,
+    size: bytes.byteLength,
+    createdAt: now.toISOString(),
+  }
+  const object = {
+    kind: 'media' as const,
+    id: standaloneMeta.id,
+    mime: standaloneMeta.type,
+    hash,
+    size: bytes.byteLength,
+  }
+  const chunk0 = bytes.subarray(0, CHUNK_SIZE)
+  const chunk1 = bytes.subarray(CHUNK_SIZE)
+  const w0 = (await repo.syncRequest('objects/write', {
+    object,
+    offset: 0,
+    data: encodeBase64(chunk0),
+    chunkHash: await sha256Hex(chunk0),
+  })) as { received: number[] }
+  expect(w0.received).toEqual([0])
+  const infoPartial = (await repo.syncRequest('objects/info', { object })) as {
+    complete: boolean
+    received: number[]
+  }
+  expect(infoPartial).toMatchObject({ complete: false, received: [0] })
+  await repo.syncRequest('objects/write', {
+    object,
+    offset: CHUNK_SIZE,
+    data: encodeBase64(chunk1),
+    chunkHash: await sha256Hex(chunk1),
+  })
+  await repo.syncRequest('objects/finish', { object })
+
+  // Verify objects/read slices staged chunks accurately
+  const readChunk1 = (await repo.syncRequest('objects/read', {
+    object,
+    offset: CHUNK_SIZE,
+  })) as { offset: number; data: string; chunkHash: string }
+  expect(readChunk1.offset).toBe(CHUNK_SIZE)
+  expect(readChunk1.chunkHash).toBe(await sha256Hex(chunk1))
+
+  // Receive remote event with standalone retired:media and apply it
+  const remoteEvent: SyncEvent = {
+    protocol: 1,
+    groupId,
+    id: `${peerId}:1`,
+    deviceId: peerId,
+    sequence: 1,
+    clock: { [peerId]: 0 },
+    changes: [
+      {
+        store: 'retired:media',
+        id: standaloneMeta.id,
+        before: null,
+        after: standaloneMeta,
+        position: 0,
+      },
+    ],
+  }
+  const received = (await repo.syncRequest('journal/receive', {
+    events: [remoteEvent],
+  })) as { receivedClock: Record<string, number> }
+  expect(received.receivedClock[peerId]).toBe(1)
+
+  const statusBefore = (await repo.syncRequest('journal/status')) as {
+    clock: Record<string, number>
+    pending: number
+  }
+  expect(statusBefore.pending).toBe(1)
+
+  await repo.save(initial.library, initial.revision, {
+    retired: [],
+    sync: {
+      expectedClock: statusBefore.clock,
+      clock: { ...statusBefore.clock, [peerId]: 1 },
+      appliedIds: [remoteEvent.id],
+      values: {},
+      resolutions: [],
+      retiredMedia: { [standaloneMeta.id]: standaloneMeta },
+    },
+  })
+
+  // Promoted blob must be in `assets`, removed from `syncMediaBlobs`, preserved in `retiredMedia`,
+  // included in sync snapshot & objects/info, and protected from asset GC.
+  const db = await openDB(name)
+  expect(await db.get('syncMediaBlobs', standaloneMeta.id)).toBeUndefined()
+  expect(await db.get('retiredMedia', standaloneMeta.id)).toEqual(standaloneMeta)
+  db.close()
+
+  const snapResult = (await repo.syncRequest('snapshot')) as { snapshot: SyncSnapshot }
+  expect(snapResult.snapshot.retired.media?.[standaloneMeta.id]?.value).toEqual(standaloneMeta)
+
+  const inventory = (await repo.syncRequest('objects/info')) as {
+    objects: { kind: string; id: string; hash: string }[]
+  }
+  expect(
+    inventory.objects.some((item) => item.kind === 'media' && item.id === standaloneMeta.id),
+  ).toBe(true)
+
+  await repo.backupNow(true, now)
+  const assetAfterGc = await repo.getMedia(standaloneMeta.id)
+  expect(assetAfterGc).toBeDefined()
+  expect(new Uint8Array(await assetAfterGc!.arrayBuffer())).toEqual(bytes)
+
+  // Verify leave() also clears syncDocuments
+  const docBytes = new TextEncoder().encode('---\nrepeaty: {}\n---\nbody')
+  const docHash = await sha256Hex(docBytes)
+  const docObj = {
+    kind: 'document' as const,
+    id: docHash,
+    mime: 'text/markdown',
+    hash: docHash,
+    size: docBytes.byteLength,
+  }
+  await repo.syncRequest('objects/write', {
+    object: docObj,
+    offset: 0,
+    data: encodeBase64(docBytes),
+    chunkHash: docHash,
+  })
+  await repo.syncRequest('objects/finish', { object: docObj })
+  await repo.syncRequest('leave')
+  const afterLeave = await openDB(name)
+  expect(await afterLeave.getAll('syncDocuments')).toHaveLength(0)
+  afterLeave.close()
+  await repo.close()
+})
+
+it('diffs retired:media across the aggregate union of retired notes without dropping shared media', async () => {
+  const name = `sync-shared-retired-media-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  const asset = image()
+  let library = fixture({ type: 'reversed' })
+  library.media.push(asset.meta)
+  library.notes[0]!.frontMedia = [asset.meta.id]
+  library = saveNote(
+    library,
+    { ...input, type: 'reversed', front: 'Second note sharing media', frontMedia: [asset.meta.id] },
+    undefined,
+    false,
+    now,
+  )
+  const note1 = library.notes[0]!
+  const note2 = library.notes[1]!
+  let snap = await repo.save(library, 0, { assets: [asset] })
+
+  const groupId = '22222222-3333-4444-8555-666666666666'
+  const deviceId = 'c'.repeat(64)
+  await repo.syncRequest('start', { groupId, deviceId })
+
+  // Retire the reverse card on both notes so both retiredNotes entries share `asset.meta.id`
+  let retiredBoth = saveNote(snap.library, { ...note1, type: 'basic' }, note1.id, true, now)
+  retiredBoth = saveNote(retiredBoth, { ...note2, type: 'basic' }, note2.id, true, now)
+  snap = await repo.save(retiredBoth, snap.revision)
+  const eventsAfterRetire = (await repo.syncRequest('journal/list', {
+    clock: {},
+  })) as SyncEvent[]
+  const retireEvent = eventsAfterRetire.at(-1)!
+  expect(
+    retireEvent.changes.some(
+      (change) => change.store === 'retired:media' && change.id === asset.meta.id && change.after,
+    ),
+  ).toBe(true)
+
+  // Restore ONLY note1's reverse card while note2 remains retired with the same shared media
+  const retired1 = await repo.retiredNote(note1.id)
+  const restoredOne = noteLifecycle(
+    snap.library,
+    { ...note1, type: 'reversed' },
+    note1.id,
+    retired1,
+    false,
+    now,
+  ).library
+  snap = await repo.save(restoredOne, snap.revision)
+  const eventsAfterPartialRestore = (await repo.syncRequest('journal/list', {
+    clock: { [deviceId]: retireEvent.sequence },
+  })) as SyncEvent[]
+  const partialRestoreEvent = eventsAfterPartialRestore.at(-1)!
+  expect(
+    partialRestoreEvent.changes.some(
+      (change) => change.store === 'retired:media' && change.id === asset.meta.id,
+    ),
+  ).toBe(false)
+  expect(
+    partialRestoreEvent.changes.some((change) => change.before === null && change.after === null),
+  ).toBe(false)
+
+  // Now restore note2's reverse card as well -> retired:media must finally be deleted
+  const retired2 = await repo.retiredNote(note2.id)
+  const restoredTwo = noteLifecycle(
+    snap.library,
+    { ...note2, type: 'reversed' },
+    note2.id,
+    retired2,
+    false,
+    now,
+  ).library
+  await repo.save(restoredTwo, snap.revision)
+  const eventsAfterFullRestore = (await repo.syncRequest('journal/list', {
+    clock: { [deviceId]: partialRestoreEvent.sequence },
+  })) as SyncEvent[]
+  const fullRestoreEvent = eventsAfterFullRestore.at(-1)!
+  expect(
+    fullRestoreEvent.changes.some(
+      (change) =>
+        change.store === 'retired:media' && change.id === asset.meta.id && change.after === null,
+    ),
+  ).toBe(true)
+  await repo.close()
+})
+
+it('bridges plugin syncValues via readSyncValue/writeSyncValue and enforces 8 MiB list / 10 MiB receive limits', async () => {
+  const name = `sync-values-limits-${crypto.randomUUID()}`
+  const repo = createRepository(name)
+  await repo.load()
+  await expect(repo.writeSyncValue('auth', 'token', 'secret')).rejects.toThrow('sync-invalid-data')
+  await expect(repo.writeSyncValue('settings', 'theme', 'dark')).rejects.toThrow(
+    'sync-invalid-data',
+  )
+  await repo.writeSyncValue('plugin:reader', 'prefs', { fontSize: 16 })
+  expect(await repo.readSyncValue('plugin:reader', 'prefs')).toEqual({ fontSize: 16 })
+
+  const groupId = '33333333-4444-4555-8666-777777777777'
+  const deviceId = 'd'.repeat(64)
+  await repo.syncRequest('start', { groupId, deviceId })
+
+  const snap0 = (await repo.syncRequest('snapshot')) as {
+    snapshot: SyncSnapshot
+    status: { clock: Record<string, number> }
+  }
+  expect(snap0.snapshot.values['plugin:reader']?.prefs?.value).toEqual({ fontSize: 16 })
+  const seq0 = snap0.status.clock[deviceId] ?? 0
+
+  // Identical write is a no-op (does not advance clock)
+  await repo.writeSyncValue('plugin:reader', 'prefs', { fontSize: 16 })
+  const statusAfterNoop = (await repo.syncRequest('journal/status')) as {
+    clock: Record<string, number>
+  }
+  expect(statusAfterNoop.clock[deviceId]).toBe(seq0)
+
+  // Updating and deleting emit valid local sync events
+  await repo.writeSyncValue('plugin:reader', 'prefs', { fontSize: 18 })
+  await repo.writeSyncValue('settings', 'plugin:heatmap', { enabled: true })
+  await repo.writeSyncValue('plugin:reader', 'prefs', null)
+  expect(await repo.readSyncValue('plugin:reader', 'prefs')).toBeUndefined()
+  expect(await repo.readSyncValue('settings', 'plugin:heatmap')).toEqual({ enabled: true })
+
+  const emitted = (await repo.syncRequest('journal/list', {
+    clock: { [deviceId]: seq0 },
+  })) as SyncEvent[]
+  expect(emitted).toHaveLength(3)
+  expect(emitted[0]!.changes[0]).toEqual({
+    store: 'values:plugin:reader',
+    id: 'prefs',
+    before: { fontSize: 16 },
+    after: { fontSize: 18 },
+    position: 0,
+  })
+  expect(emitted[1]!.changes[0]).toEqual({
+    store: 'values:settings',
+    id: 'plugin:heatmap',
+    before: null,
+    after: { enabled: true },
+    position: 0,
+  })
+  expect(emitted[2]!.changes[0]).toEqual({
+    store: 'values:plugin:reader',
+    id: 'prefs',
+    before: { fontSize: 18 },
+    after: null,
+  })
+
+  // journal/list caps batch plaintext at 8 MiB while still returning at least one event
+  const peerId = 'e'.repeat(64)
+  const chunkPayload = 'x'.repeat(5 * 1024 * 1024)
+  const big1: SyncEvent = {
+    protocol: 1,
+    groupId,
+    id: `${peerId}:1`,
+    deviceId: peerId,
+    sequence: 1,
+    clock: { [peerId]: 0 },
+    changes: [
+      { store: 'values:plugin:big', id: 'a', before: null, after: chunkPayload, position: 0 },
+    ],
+  }
+  const big2: SyncEvent = {
+    protocol: 1,
+    groupId,
+    id: `${peerId}:2`,
+    deviceId: peerId,
+    sequence: 2,
+    clock: { [peerId]: 1 },
+    changes: [
+      { store: 'values:plugin:big', id: 'b', before: null, after: chunkPayload, position: 0 },
+    ],
+  }
+  await repo.syncRequest('journal/receive', { events: [big1, big2] })
+  const listed = (await repo.syncRequest('journal/list', {
+    clock: {
+      [deviceId]: ((await repo.syncRequest('journal/status')) as { clock: Record<string, number> })
+        .clock[deviceId]!,
+    },
+  })) as SyncEvent[]
+  // Two 5 MiB events exceed 8 MiB, so journal/list returns only the first one.
+  expect(listed.map((ev) => ev.id)).toEqual([`${peerId}:1`])
+
+  // Single event > 10 MiB must be rejected by journal/receive
+  const oversized: SyncEvent = {
+    protocol: 1,
+    groupId,
+    id: `${peerId}:3`,
+    deviceId: peerId,
+    sequence: 3,
+    clock: { [peerId]: 2 },
+    changes: [
+      {
+        store: 'values:plugin:big',
+        id: 'c',
+        before: null,
+        after: 'y'.repeat(10 * 1024 * 1024 + 1024),
+        position: 0,
+      },
+    ],
+  }
+  await expect(repo.syncRequest('journal/receive', { events: [oversized] })).rejects.toThrow(
+    'sync-event-limit',
+  )
   await repo.close()
 })

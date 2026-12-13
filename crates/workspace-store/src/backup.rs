@@ -8,13 +8,13 @@ use crate::{
     library::{Library, Marker},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::Dir;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs::{self, File},
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -156,10 +156,7 @@ fn path_text(path: &Path) -> Result<String> {
     Ok(path.to_str().ok_or(Error("invalid-path"))?.to_owned())
 }
 fn hash_valid(hash: &str) -> bool {
-    hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    files::is_sha256_hex(hash)
 }
 fn allowed(path: &str, directory: bool) -> bool {
     if path.len() > 4096
@@ -193,76 +190,32 @@ fn allowed(path: &str, directory: bool) -> bool {
                     .is_some_and(|rest| rest.starts_with('/'))
         })
 }
-fn link(metadata: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_type().is_symlink() || metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.file_type().is_symlink()
-    }
-}
 fn regular(file: &File) -> Result<()> {
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || link(&metadata) {
-        return Err(Error("unsafe-backup-file"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if metadata.nlink() != 1 {
-            return Err(Error("unsafe-backup-file"));
+    files::verify_regular_handle(file).map_err(|error| {
+        if files::is_unsafe_open_error(&error) {
+            Error("unsafe-backup-file")
+        } else {
+            error.into()
         }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
-        };
-        // SAFETY: a live file handle and initialized output structure are supplied.
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-            return Err(Error::internal());
-        }
-        if info.nNumberOfLinks != 1 {
-            return Err(Error("unsafe-backup-file"));
-        }
-    }
-    Ok(())
+    })
 }
 fn directory(parent: &Dir, name: &str) -> Result<Dir> {
-    let held = parent.try_clone()?.into_std_file();
-    let file = cap_primitives::fs::open_dir_nofollow(&held, Path::new(name))?;
-    if link(&file.metadata()?) {
-        return Err(Error("unsafe-backup-file"));
-    }
-    Ok(Dir::from_std_file(file))
+    files::open_cap_dir(parent, Path::new(name)).map_err(|error| {
+        if files::is_unsafe_open_error(&error) {
+            Error("unsafe-backup-file")
+        } else {
+            error.into()
+        }
+    })
 }
 fn open_file(root: &Dir, path: &str) -> Result<File> {
-    let mut parts = path.split('/').collect::<Vec<_>>();
-    let name = parts.pop().ok_or_else(corrupt)?;
-    let mut parent = root.try_clone()?;
-    for part in parts {
-        parent = directory(&parent, part)?;
-    }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000);
-    }
-    let file = parent.open_with(name, &options)?.into_std();
-    regular(&file)?;
-    Ok(file)
+    files::open_cap_regular(root, path).map_err(|error| {
+        if files::is_unsafe_open_error(&error) {
+            Error("unsafe-backup-file")
+        } else {
+            error.into()
+        }
+    })
 }
 fn transfer(
     input: &mut impl Read,
@@ -307,10 +260,35 @@ fn file_entry(root: &Dir, path: &str, cancel: &AtomicBool) -> Result<Entry> {
         sha256: hash,
     })
 }
+fn is_done_retained_file(db: &Connection, file_name: &str) -> Result<bool> {
+    let Some(stem) = file_name.strip_suffix(".md") else {
+        return Ok(false);
+    };
+    if stem.len() != 101 || stem.as_bytes()[36] != b'-' {
+        return Ok(false);
+    }
+    let op = &stem[..36];
+    let path_hash = &stem[37..];
+    if Uuid::parse_str(op).is_err() || !hash_valid(path_hash) {
+        return Ok(false);
+    }
+    let mut stmt = db.prepare("SELECT path,status FROM publications WHERE operation=?1")?;
+    let rows = stmt.query_map([op], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (path, status) = row?;
+        if files::digest(path.as_bytes()) == path_hash {
+            return Ok(status == "done");
+        }
+    }
+    Ok(false)
+}
 fn walk(
     root: &Dir,
     dir: &Dir,
     prefix: &str,
+    db: &Connection,
     entries: &mut Vec<Entry>,
     dirs: &mut Vec<String>,
     cancel: &AtomicBool,
@@ -329,8 +307,11 @@ fn walk(
         let path = format!("{prefix}/{name}");
         if entry.file_type()?.is_dir() {
             let child = directory(dir, &name)?;
-            walk(root, &child, &path, entries, dirs, cancel)?;
+            walk(root, &child, &path, db, entries, dirs, cancel)?;
         } else {
+            if prefix == ".repeaty/retained" && is_done_retained_file(db, &name)? {
+                continue;
+            }
             if !allowed(&path, false) {
                 return Err(Error("unsafe-backup-file"));
             }
@@ -342,7 +323,11 @@ fn walk(
     }
     Ok(())
 }
-fn inventory(root: &Dir, cancel: &AtomicBool) -> Result<(Vec<Entry>, Vec<String>)> {
+fn inventory(
+    root: &Dir,
+    db: &Connection,
+    cancel: &AtomicBool,
+) -> Result<(Vec<Entry>, Vec<String>)> {
     let mut entries = vec![file_entry(root, "workspace.json", cancel)?];
     let mut dirs = vec![".repeaty".into()];
     for prefix in ROOTS {
@@ -355,7 +340,7 @@ fn inventory(root: &Dir, cancel: &AtomicBool) -> Result<(Vec<Entry>, Vec<String>
         match base.symlink_metadata(name) {
             Ok(_) => {
                 let child = directory(&base, name)?;
-                walk(root, &child, prefix, &mut entries, &mut dirs, cancel)?;
+                walk(root, &child, prefix, db, &mut entries, &mut dirs, cancel)?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -365,11 +350,27 @@ fn inventory(root: &Dir, cancel: &AtomicBool) -> Result<(Vec<Entry>, Vec<String>
     dirs.sort();
     Ok((entries, dirs))
 }
+fn create_scratch_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(path)
+    }
+}
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(parent: &Path) -> Result<Self> {
         let path = parent.join(format!(".repeaty-backup-{}", Uuid::new_v4()));
         files::create_private_dir(&path)?;
+        Ok(Self(path))
+    }
+    fn new_unsynced(parent: &Path) -> Result<Self> {
+        let path = parent.join(format!(".repeaty-backup-{}", Uuid::new_v4()));
+        create_scratch_dir(&path)?;
         Ok(Self(path))
     }
 }
@@ -403,6 +404,11 @@ fn summary(path: &Path, manifest: &Manifest, digest: String) -> Result<Summary> 
     })
 }
 fn counts(db: &Connection) -> Result<BTreeMap<String, u64>> {
+    let existing: HashSet<String> = {
+        let mut stmt = db.prepare("SELECT name FROM sqlite_master WHERE type='table'")?;
+        stmt.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<_, _>>()?
+    };
     let mut result = BTreeMap::new();
     for table in crate::records::STORES.into_iter().chain([
         "retired_notes",
@@ -413,19 +419,7 @@ fn counts(db: &Connection) -> Result<BTreeMap<String, u64>> {
         "values_store",
         "assets",
     ]) {
-        if [
-            "source_drafts",
-            "materialFolders",
-            "materialCollections",
-            "automationReceipts",
-        ]
-        .contains(&table)
-            && !db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [table],
-                |r| r.get::<_, bool>(0),
-            )?
-        {
+        if !existing.contains(table) {
             continue;
         }
         result.insert(
@@ -436,6 +430,20 @@ fn counts(db: &Connection) -> Result<BTreeMap<String, u64>> {
         );
     }
     Ok(result)
+}
+struct HashWriter<W> {
+    inner: W,
+    hash: Sha256,
+}
+impl<W: Write> Write for HashWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let size = self.inner.write(buf)?;
+        self.hash.update(&buf[..size]);
+        Ok(size)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
 }
 pub fn create(library: &Library, target: &Path, cancel: &AtomicBool) -> Result<Summary> {
     create_with_hook(library, target, cancel, |_| Ok(()))
@@ -462,7 +470,7 @@ fn create_with_hook(
     }
     let scratch = Scratch::new(target.parent().ok_or(Error("invalid-path"))?)?;
     let snapshot = scratch.0.join("state.sqlite3");
-    let (original, dirs) = inventory(&library.anchor, cancel)?;
+    let (original, dirs) = inventory(&library.anchor, &library.db.connection, cancel)?;
     library
         .db
         .connection
@@ -507,10 +515,17 @@ fn create_with_hook(
         return Err(Error("backup-limit"));
     }
     let archive = scratch.0.join("archive");
-    let mut output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&archive)?;
+    let mut archive_options = fs::OpenOptions::new();
+    archive_options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        archive_options.mode(0o600);
+    }
+    let mut output = HashWriter {
+        inner: archive_options.open(&archive)?,
+        hash: Sha256::new(),
+    };
     output.write_all(MAGIC)?;
     output.write_all(&(raw.len() as u64).to_le_bytes())?;
     output.write_all(&raw)?;
@@ -526,14 +541,14 @@ fn create_with_hook(
             return Err(Error("backup-files-changed"));
         }
     }
-    output.sync_all()?;
-    drop(output);
+    output.inner.sync_all()?;
+    let digest = format!("{:x}", output.hash.finalize());
+    drop(output.inner);
     checkpoint("streamed")?;
-    if inventory(&library.anchor, cancel)? != (original, dirs) {
+    if inventory(&library.anchor, &library.db.connection, cancel)? != (original, dirs) {
         return Err(Error("backup-files-changed"));
     }
     library.guard(&library.token)?;
-    let digest = file_entry(&scratch_dir, "archive", cancel)?.sha256;
     checkpoint("verified")?;
     cancelled(cancel)?;
     atomic::publish_new(&archive, &target)?;
@@ -603,7 +618,62 @@ impl<R: Read> Read for HashReader<R> {
         Ok(size)
     }
 }
-fn unpack(path: &Path, destination: &Path, cancel: &AtomicBool) -> Result<(Manifest, String)> {
+fn open_new_output(path: &Path) -> std::io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+/// Stream-verifies every entry in the archive, hashing non-metadata payloads directly
+/// to `std::io::sink()` and extracting only `workspace.json` + `.repeaty/state.sqlite3`
+/// to disposable scratch without `sync_all()`.
+fn verify_streaming(path: &Path, cancel: &AtomicBool) -> Result<(Manifest, String)> {
+    cancelled(cancel)?;
+    let file = files::regular_file(path)?;
+    regular(&file)?;
+    let before = file.metadata()?;
+    let mut input = HashReader {
+        inner: file,
+        hash: Sha256::new(),
+    };
+    let manifest = read_manifest(&mut input, before.len())?;
+    let scratch = Scratch::new_unsynced(&std::env::temp_dir())?;
+    create_scratch_dir(&scratch.0.join(".repeaty"))?;
+    for entry in &manifest.files {
+        cancelled(cancel)?;
+        let digest = if matches!(
+            entry.path.as_str(),
+            "workspace.json" | ".repeaty/state.sqlite3"
+        ) {
+            let mut file = open_new_output(&scratch.0.join(&entry.path))?;
+            transfer(&mut input, &mut file, entry.size, cancel)?
+        } else {
+            transfer(&mut input, &mut std::io::sink(), entry.size, cancel)?
+        };
+        if digest != entry.sha256 {
+            return Err(corrupt());
+        }
+    }
+    let mut extra = [0u8; 1];
+    if input.read(&mut extra)? != 0
+        || input.inner.metadata()?.len() != before.len()
+        || input.inner.metadata()?.modified().ok() != before.modified().ok()
+    {
+        return Err(Error("backup-files-changed"));
+    }
+    validate_database(&scratch.0, &manifest)?;
+    Ok((manifest, format!("{:x}", input.hash.finalize())))
+}
+fn unpack(
+    path: &Path,
+    destination: &Path,
+    cancel: &AtomicBool,
+    durable: bool,
+) -> Result<(Manifest, String)> {
     cancelled(cancel)?;
     let file = files::regular_file(path)?;
     regular(&file)?;
@@ -616,18 +686,21 @@ fn unpack(path: &Path, destination: &Path, cancel: &AtomicBool) -> Result<(Manif
     let mut dirs = manifest.directories.clone();
     dirs.sort_by_key(|dir| dir.split('/').count());
     for dir in dirs {
-        files::create_private_dir(&destination.join(dir))?;
+        if durable {
+            files::create_private_dir(&destination.join(dir))?;
+        } else {
+            create_scratch_dir(&destination.join(dir))?;
+        }
     }
     for entry in &manifest.files {
         cancelled(cancel)?;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(destination.join(&entry.path))?;
+        let mut file = open_new_output(&destination.join(&entry.path))?;
         if transfer(&mut input, &mut file, entry.size, cancel)? != entry.sha256 {
             return Err(corrupt());
         }
-        file.sync_all()?;
+        if durable {
+            file.sync_all()?;
+        }
     }
     let mut extra = [0u8; 1];
     if input.read(&mut extra)? != 0
@@ -707,8 +780,7 @@ pub fn inspect(path: &Path) -> Result<Summary> {
     inspect_with_cancel(path, &AtomicBool::new(false))
 }
 pub fn inspect_with_cancel(path: &Path, cancel: &AtomicBool) -> Result<Summary> {
-    let scratch = Scratch::new(&std::env::temp_dir())?;
-    let (manifest, digest) = unpack(path, &scratch.0, cancel)?;
+    let (manifest, digest) = verify_streaming(path, cancel)?;
     summary(path, &manifest, digest)
 }
 fn read_manifest(input: &mut impl Read, total_length: u64) -> Result<Manifest> {
@@ -753,7 +825,7 @@ pub fn restore(
     }
     let target = target_path(target)?;
     let scratch = Scratch::new(target.parent().unwrap())?;
-    let (_, digest) = unpack(archive, &scratch.0, cancel)?;
+    let (_, digest) = unpack(archive, &scratch.0, cancel, true)?;
     if digest != expected {
         return Err(Error("backup-files-changed"));
     }
@@ -851,8 +923,8 @@ pub fn search_checked_with_cancel(
     if query.len() > 1000 || !(1..=100).contains(&limit) {
         return Err(Error::invalid());
     }
-    let scratch = Scratch::new(&std::env::temp_dir())?;
-    let (_, digest) = unpack(path, &scratch.0, cancel)?;
+    let scratch = Scratch::new_unsynced(&std::env::temp_dir())?;
+    let (_, digest) = unpack(path, &scratch.0, cancel, false)?;
     if expected.is_some_and(|expected| expected != digest) {
         return Err(Error("backup-files-changed"));
     }
@@ -969,18 +1041,25 @@ pub fn restore_items_with_cancel(
         return Err(Error::invalid());
     }
     let target = target_path(target)?;
-    let source = Scratch::new(target.parent().unwrap())?;
+    let source = Scratch::new_unsynced(target.parent().unwrap())?;
     let output = Scratch::new(target.parent().unwrap())?;
-    let (manifest, digest) = unpack(archive, &source.0, cancel)?;
+    let (manifest, digest) = unpack(archive, &source.0, cancel, false)?;
     if digest != expected {
         return Err(Error("backup-files-changed"));
     }
+    let manifest_entries: BTreeMap<&str, &Entry> = manifest
+        .files
+        .iter()
+        .map(|entry| (entry.path.as_str(), entry))
+        .collect();
     let database = Connection::open_with_flags(
         source.0.join(".repeaty/state.sqlite3"),
         OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
-    let mut selected = BTreeMap::new();
+    let mut selected = BTreeMap::<String, String>::new();
+    let mut selected_lower = HashSet::<String>::new();
     let mut accepted_assets = BTreeMap::<String, (String, String)>::new();
+    let mut referenced_media_ids = BTreeSet::<String>::new();
     for key in paths {
         let document = if let Some(encoded) = key.strip_prefix("resource:") {
             let requested: Resource = serde_json::from_slice(
@@ -1031,60 +1110,149 @@ pub fn restore_items_with_cancel(
                 |r| r.get(0),
             )?;
             let data: Value = serde_json::from_str(&raw)?;
-            for binding in data["inlineMedia"].as_array().into_iter().flatten() {
-                let path = binding["path"].as_str().ok_or_else(corrupt)?;
-                let hash = binding["hash"].as_str().ok_or_else(corrupt)?;
-                let media = binding["mediaId"].as_str().ok_or_else(corrupt)?;
-                if !allowed(path, false) || !path.starts_with("assets/") || !hash_valid(hash) {
-                    return Err(corrupt());
+            for snapshot in
+                std::iter::once(&data).chain(data["versions"].as_array().into_iter().flatten())
+            {
+                for binding in snapshot["inlineMedia"].as_array().into_iter().flatten() {
+                    let asset_path = binding["path"].as_str().ok_or_else(corrupt)?;
+                    let hash = binding["hash"].as_str().ok_or_else(corrupt)?;
+                    let media = binding["mediaId"].as_str().ok_or_else(corrupt)?;
+                    if !allowed(asset_path, false)
+                        || !asset_path.starts_with("assets/")
+                        || !hash_valid(hash)
+                    {
+                        return Err(corrupt());
+                    }
+                    let asset: String = database.query_row(
+                        "SELECT path FROM assets WHERE id=?1",
+                        [media],
+                        |r| r.get(0),
+                    )?;
+                    let origin = format!(".repeaty/media/{asset}");
+                    if manifest_entries
+                        .get(origin.as_str())
+                        .is_none_or(|entry| entry.sha256 != hash)
+                    {
+                        return Err(corrupt());
+                    }
+                    if let Some((_, existing)) = accepted_assets.get(asset_path)
+                        && existing != hash
+                    {
+                        return Err(Error("backup-resource-asset-conflict"));
+                    }
+                    let lower = asset_path.to_lowercase();
+                    // Reject cross-platform casing collisions in accepted bindings and against selected paths.
+                    if selected_lower.contains(&lower)
+                        || accepted_assets.iter().any(|(prior, (_, existing))| {
+                            prior.to_lowercase() == lower
+                                && (prior != asset_path || existing != hash)
+                        })
+                    {
+                        return Err(Error("backup-resource-asset-conflict"));
+                    }
+                    accepted_assets.insert(asset_path.into(), (origin, hash.into()));
                 }
-                let asset: String =
-                    database
-                        .query_row("SELECT path FROM assets WHERE id=?1", [media], |r| r.get(0))?;
-                let origin = format!(".repeaty/media/{asset}");
-                if !manifest
-                    .files
-                    .iter()
-                    .any(|entry| entry.path == origin && entry.sha256 == hash)
+                for field in ["frontMedia", "backMedia"] {
+                    for id in snapshot[field]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                    {
+                        referenced_media_ids.insert(id.to_owned());
+                    }
+                }
+                if let Some(id) = snapshot["mediaId"].as_str() {
+                    referenced_media_ids.insert(id.to_owned());
+                }
+                if let Some(id) = snapshot["document"]["originalMediaId"].as_str() {
+                    referenced_media_ids.insert(id.to_owned());
+                }
+                for resource_item in snapshot["document"]["resources"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
                 {
-                    return Err(corrupt());
+                    if let Some(id) = resource_item["mediaId"].as_str() {
+                        referenced_media_ids.insert(id.to_owned());
+                    }
                 }
-                if let Some((_, existing)) = accepted_assets.get(path)
-                    && existing != hash
-                {
-                    return Err(Error("backup-resource-asset-conflict"));
-                }
-                // Also reject cross-platform casing collisions in accepted bindings.
-                if accepted_assets.iter().any(|(prior, (_, existing))| {
-                    prior.to_lowercase() == path.to_lowercase()
-                        && (prior != path || existing != hash)
-                }) {
-                    return Err(Error("backup-resource-asset-conflict"));
-                }
-                accepted_assets.insert(path.into(), (origin, hash.into()));
             }
             (document.path, format!(".repeaty/objects/{}", document.hash))
-        } else if manifest.files.iter().any(|entry| entry.path == *key) {
+        } else if manifest_entries.contains_key(key.as_str()) {
             (key.clone(), key.clone())
         } else {
             return Err(Error::missing());
         };
-        if selected.contains_key(&path) {
+        let path_lower = path.to_lowercase();
+        if !selected_lower.insert(path_lower.clone())
+            || accepted_assets
+                .keys()
+                .any(|asset_path| asset_path.to_lowercase() == path_lower)
+        {
             return Err(Error("backup-resource-path-conflict"));
         }
         selected.insert(path, origin);
     }
+    // Resolve referenced managed media objects in `.repeaty/media/`.
+    let mut referenced_media = BTreeSet::<String>::new();
+    for id in &referenced_media_ids {
+        let asset: Option<String> = database
+            .query_row("SELECT path FROM assets WHERE id=?1", [id], |r| r.get(0))
+            .optional()?;
+        if let Some(asset) = asset {
+            let media_path = format!(".repeaty/media/{asset}");
+            if manifest_entries.contains_key(media_path.as_str()) {
+                referenced_media.insert(media_path);
+            }
+        }
+    }
     drop(database);
-    let mut copied = 0;
-    for entry in manifest
-        .files
-        .iter()
-        .filter(|e| e.path.starts_with("assets/") || e.path.starts_with(".repeaty/media/"))
-    {
+    // Scan selected document text for relative `assets/...` links present in the archive.
+    let accepted_lower: HashSet<String> = accepted_assets
+        .keys()
+        .map(|path| path.to_lowercase())
+        .collect();
+    let mut referenced_working_assets = BTreeSet::<String>::new();
+    let mut working_assets_lower = HashSet::<String>::new();
+    for origin in selected.values() {
+        if let Ok(raw) =
+            files::read_stable_with_limit(&source.0.join(origin), files::MAX_TEXT_BYTES)
+            && let Ok(text) = std::str::from_utf8(&raw)
+        {
+            for token in text.split(|c: char| !c.is_alphanumeric() && !"-_./%".contains(c)) {
+                let candidate = token.trim_start_matches("../");
+                if candidate.starts_with("assets/") && manifest_entries.contains_key(candidate) {
+                    let lower = candidate.to_lowercase();
+                    if accepted_lower.contains(&lower) {
+                        continue;
+                    }
+                    if selected_lower.contains(&lower)
+                        || (working_assets_lower.contains(&lower)
+                            && !referenced_working_assets.contains(candidate))
+                    {
+                        return Err(Error("backup-resource-asset-conflict"));
+                    }
+                    working_assets_lower.insert(lower);
+                    referenced_working_assets.insert(candidate.to_owned());
+                }
+            }
+        }
+    }
+    let mut copied = 0usize;
+    for media_path in referenced_media {
         cancelled(cancel)?;
-        let destination = output.0.join(&entry.path);
+        let destination = output.0.join(&media_path);
         fs::create_dir_all(destination.parent().unwrap())?;
-        fs::copy(source.0.join(&entry.path), &destination)?;
+        fs::copy(source.0.join(&media_path), &destination)?;
+        files::sync_regular_file(&destination)?;
+        copied += 1;
+    }
+    for asset_path in referenced_working_assets {
+        cancelled(cancel)?;
+        let destination = output.0.join(&asset_path);
+        fs::create_dir_all(destination.parent().unwrap())?;
+        fs::copy(source.0.join(&asset_path), &destination)?;
         files::sync_regular_file(&destination)?;
         copied += 1;
     }
@@ -1104,6 +1272,7 @@ pub fn restore_items_with_cancel(
         fs::create_dir_all(destination.parent().unwrap())?;
         fs::copy(source.0.join(origin), &destination)?;
         files::sync_regular_file(&destination)?;
+        copied += 1;
     }
     cancelled(cancel)?;
     atomic::publish_new(&output.0, &target)?;
@@ -1518,7 +1687,9 @@ mod tests {
             fs::read(target.join("notes/retired.md")).unwrap(),
             b"# Accepted content\nSearchable question\n"
         );
-        assert!(target.join("assets/pictures/cover.png").exists());
+        // Unreferenced external assets and unrelated media are not dumped into item restores.
+        assert!(!target.join("assets/pictures/cover.png").exists());
+        assert!(!target.join(".repeaty/media").exists());
         assert!(!target.join("workspace.json").exists());
         assert_eq!(fs::read(&archive).unwrap(), before);
     }
@@ -1872,5 +2043,173 @@ mod tests {
         );
         assert!(!target.exists());
         assert_eq!(inspect(&archive).unwrap().sha256, info.sha256);
+    }
+
+    #[test]
+    fn counts_and_inspect_support_v10_to_v15_archives_missing_newer_tables() {
+        let (parent, library) = fixture();
+        for table in [
+            "materialReceipts",
+            "automationReceipts",
+            "materialFolders",
+            "materialCollections",
+            "sourceConnections",
+            "sourceCandidates",
+            "studySettings",
+            "studyEvents",
+            "studyActivity",
+            "fsrsModels",
+            "source_drafts",
+        ] {
+            library
+                .db
+                .connection
+                .execute_batch(&format!("DROP TABLE IF EXISTS {table};"))
+                .unwrap();
+        }
+        library
+            .db
+            .connection
+            .pragma_update(None, "user_version", 10)
+            .unwrap();
+        let (archive, info) = saved(&library, parent.path());
+        assert!(!info.counts.contains_key("studySettings"));
+        assert!(!info.counts.contains_key("sourceConnections"));
+        let inspected = inspect(&archive).unwrap();
+        assert_eq!(inspected.sha256, info.sha256);
+        assert_eq!(inspected.counts, info.counts);
+        let restored_dir = parent.path().join("restored-v10");
+        restore(
+            &archive,
+            &restored_dir,
+            &info.sha256,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(restored_dir.join("workspace.json").exists());
+    }
+
+    #[test]
+    fn restore_items_copies_only_referenced_assets_and_rejects_case_collisions() {
+        let (parent, library) = fixture();
+        // Add an unrelated working asset that must NOT be copied.
+        files::write_new(&library.path().join("assets/unrelated.png"), b"unrelated").unwrap();
+        // Update note markdown to link assets/pictures/cover.png and reference frontMedia `image`.
+        let md = b"# Note with image\n![cover](../assets/pictures/cover.png)\n";
+        let md_hash = files::digest(md);
+        files::write_new(
+            &library.path().join(format!(".repeaty/objects/{md_hash}")),
+            md,
+        )
+        .unwrap();
+        library
+            .db
+            .connection
+            .execute(
+                "UPDATE documents SET hash=?1 WHERE kind='note' AND id='note'",
+                [&md_hash],
+            )
+            .unwrap();
+        library
+            .db
+            .connection
+            .execute(
+                "UPDATE notes SET data=json_set(data,'$.frontMedia',json('[\"image\"]')) WHERE id='note'",
+                [],
+            )
+            .unwrap();
+        // Add a retired note at a path colliding only in ASCII casing with `notes/note.md`.
+        library
+            .db
+            .connection
+            .execute(
+                "UPDATE retired_documents SET path='notes/NOTE.md' WHERE id='retired'",
+                [],
+            )
+            .unwrap();
+        let (archive, info) = saved(&library, parent.path());
+
+        let single = parent.path().join("only-referenced");
+        restore_items(&archive, &single, &info.sha256, &["notes/note.md".into()]).unwrap();
+        assert!(single.join("notes/note.md").exists());
+        assert!(single.join("assets/pictures/cover.png").exists());
+        assert!(!single.join("assets/unrelated.png").exists());
+        let image_asset: String = library
+            .db
+            .connection
+            .query_row("SELECT path FROM assets WHERE id='image'", [], |r| r.get(0))
+            .unwrap();
+        let pdf_asset: String = library
+            .db
+            .connection
+            .query_row("SELECT path FROM assets WHERE id='new-original'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(single.join(".repeaty/media").join(image_asset).exists());
+        assert!(!single.join(".repeaty/media").join(pdf_asset).exists());
+
+        // Case-insensitive collision between `notes/note.md` and `notes/NOTE.md` must be rejected.
+        let collide = parent.path().join("case-collide");
+        assert_eq!(
+            restore_items(
+                &archive,
+                &collide,
+                &info.sha256,
+                &["notes/note.md".into(), "notes/NOTE.md".into()]
+            )
+            .unwrap_err()
+            .0,
+            "backup-resource-path-conflict"
+        );
+        assert!(!collide.exists());
+    }
+
+    #[test]
+    fn backup_excludes_done_retained_residue_while_preserving_conflict_retained_files() {
+        let (parent, library) = fixture();
+        let done_op = Uuid::new_v4().to_string();
+        let conflict_op = Uuid::new_v4().to_string();
+        let path_hash = files::digest(b"notes/note.md");
+        let done_slot = format!("{done_op}-{path_hash}.md");
+        let conflict_slot = format!("{conflict_op}-{path_hash}.md");
+        library
+            .db
+            .connection
+            .execute(
+                "INSERT INTO publications VALUES(?1,'notes/note.md',NULL,NULL,'done')",
+                [&done_op],
+            )
+            .unwrap();
+        library
+            .db
+            .connection
+            .execute(
+                "INSERT INTO publications VALUES(?1,'notes/note.md',NULL,NULL,'conflict')",
+                [&conflict_op],
+            )
+            .unwrap();
+        files::write_new(
+            &library.path().join(".repeaty/retained").join(&done_slot),
+            b"done residue",
+        )
+        .unwrap();
+        files::write_new(
+            &library
+                .path()
+                .join(".repeaty/retained")
+                .join(&conflict_slot),
+            b"conflict editor bytes",
+        )
+        .unwrap();
+
+        let (archive, info) = saved(&library, parent.path());
+        let restored = parent.path().join("restored-retained");
+        restore(&archive, &restored, &info.sha256, &AtomicBool::new(false)).unwrap();
+        assert!(!restored.join(".repeaty/retained").join(&done_slot).exists());
+        assert_eq!(
+            fs::read(restored.join(".repeaty/retained").join(&conflict_slot)).unwrap(),
+            b"conflict editor bytes"
+        );
     }
 }

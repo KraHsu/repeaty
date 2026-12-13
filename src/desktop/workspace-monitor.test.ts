@@ -132,3 +132,48 @@ it('ignores late reads after closing the workspace and settles pending refreshes
   expect(monitor.snapshot.value).toBeUndefined()
   expect(inspector.dispose).toHaveBeenCalledOnce()
 })
+it('escalates to a full check after incremental observe or asset inspection fails', async () => {
+  const { monitor, native, doc, scan } = example()
+  scan.bindings = [{ kind: 'note', id: doc.id, media: [{ path: 'assets/a.png', hash: 'asset' }] }]
+  await monitor.refresh()
+  await vi.waitFor(() => expect(native.mock.calls.length).toBe(2))
+  await idle(monitor)
+
+  native.mockRejectedValueOnce(Error('transient-observe'))
+  monitor.receive({ paths: ['notes/missed.md'], full: false, available: true })
+  await vi.waitFor(() => expect(monitor.error.value).toBeInstanceOf(Error))
+  await idle(monitor)
+
+  const beforeObserveRecovery = native.mock.calls.length
+  monitor.receive({ paths: ['notes/other.md'], full: false, available: true })
+  await vi.waitFor(() =>
+    expect(native.mock.calls.length).toBeGreaterThanOrEqual(beforeObserveRecovery + 2),
+  )
+  await idle(monitor)
+  expect(native.mock.calls[beforeObserveRecovery]![1]!.request).toEqual({
+    type: 'observe',
+    full: true,
+  })
+  expect(monitor.error.value).toBe('')
+
+  native.mockRejectedValueOnce(Error('transient-asset'))
+  monitor.receive({ paths: ['assets/a.png'], full: false, available: true })
+  await vi.waitFor(() => expect(monitor.error.value).toBeInstanceOf(Error))
+  await idle(monitor)
+
+  const beforeAssetRecovery = native.mock.calls.length
+  monitor.receive({ paths: ['notes/other.md'], full: false, available: true })
+  await vi.waitFor(() =>
+    expect(native.mock.calls.length).toBeGreaterThanOrEqual(beforeAssetRecovery + 2),
+  )
+  await idle(monitor)
+  expect(native.mock.calls[beforeAssetRecovery]![1]!.request).toEqual({
+    type: 'observe',
+    full: true,
+  })
+  expect(native.mock.calls[beforeAssetRecovery + 1]![1]!.request).toEqual({
+    type: 'inspect-assets',
+    paths: ['assets/a.png'],
+  })
+  expect(monitor.error.value).toBe('')
+})

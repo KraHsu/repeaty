@@ -22,6 +22,16 @@ export function wikiAt(text: string, start: number): WikiLink | undefined {
   return { start, end: end + 2, target, label }
 }
 
+const htmlCloseTag = /<\/[a-zA-Z][a-zA-Z0-9-]*\s*>/y
+const htmlOpenTag =
+  /<([a-zA-Z][a-zA-Z0-9-]*)(?:\s+[a-zA-Z_:][a-zA-Z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*(\/?)>/y
+const rawHtmlClosers: Record<string, RegExp> = {
+  script: /<\/script\s*>/gi,
+  style: /<\/style\s*>/gi,
+  pre: /<\/pre\s*>/gi,
+  code: /<\/code\s*>/gi,
+}
+
 /** Keep code, escaped brackets and HTML markup out of the backlink index. */
 export function parseWikiLinks(text: string): WikiLink[] {
   const result: WikiLink[] = []
@@ -44,36 +54,51 @@ export function parseWikiLinks(text: string): WikiLink[] {
         continue
       }
     }
-    if (text[index] === '\\') {
+    const ch = text.charCodeAt(index)
+    if (ch === 0x5c /* \ */) {
       index += 2
       continue
     }
-    if (text[index] === '`') {
-      const run = /^`+/.exec(text.slice(index))![0]
+    if (ch === 0x60 /* ` */) {
+      let end = index + 1
+      while (end < text.length && text.charCodeAt(end) === 0x60) end++
+      const run = text.slice(index, end)
       if (inline === run) inline = ''
-      else if (!inline && text.indexOf(run, index + run.length) >= 0) inline = run
-      index += run.length
+      else if (!inline && text.indexOf(run, end) >= 0) inline = run
+      index = end
       continue
     }
     if (inline) {
       index++
       continue
     }
-    if (text.startsWith('<!--', index)) {
-      const end = text.indexOf('-->', index + 4)
-      index = end < 0 ? text.length : end + 3
-      continue
-    }
-    if (text[index] === '<' && /^<\/?[a-zA-Z]/.test(text.slice(index))) {
-      const tag = /^<\s*(script|style|pre|code)\b[^>]*>/i.exec(text.slice(index))
-      if (tag) {
-        const end = text.toLowerCase().indexOf(`</${tag[1]!.toLowerCase()}>`, index + tag[0].length)
-        index = end < 0 ? text.length : end + tag[1]!.length + 3
-      } else {
-        const end = text.indexOf('>', index + 1)
-        index = end < 0 ? text.length : end + 1
+    if (ch === 0x3c /* < */) {
+      if (text.startsWith('<!--', index)) {
+        const end = text.indexOf('-->', index + 4)
+        index = end < 0 ? text.length : end + 3
+        continue
       }
-      continue
+      htmlCloseTag.lastIndex = index
+      const closeMatch = htmlCloseTag.exec(text)
+      if (closeMatch) {
+        index += closeMatch[0].length
+        continue
+      }
+      htmlOpenTag.lastIndex = index
+      const openMatch = htmlOpenTag.exec(text)
+      if (openMatch) {
+        const tagName = openMatch[1]!.toLowerCase()
+        const selfClosing = openMatch[2] === '/'
+        const closer = !selfClosing ? rawHtmlClosers[tagName] : undefined
+        if (closer) {
+          closer.lastIndex = index + openMatch[0].length
+          const closed = closer.exec(text)
+          index = closed ? closed.index + closed[0].length : text.length
+        } else {
+          index += openMatch[0].length
+        }
+        continue
+      }
     }
     const link = text[index - 1] === '!' ? undefined : wikiAt(text, index)
     if (link) {
@@ -85,6 +110,31 @@ export function parseWikiLinks(text: string): WikiLink[] {
 }
 
 const fold = (text: string) => text.trim().normalize('NFKC').toLocaleLowerCase()
+export function createWikiTargetResolver<T extends Pick<Source, 'id' | 'title'>>(
+  sources: readonly T[],
+): (target: string) => T[] {
+  const byId = new Map<string, T[]>()
+  const byTitle = new Map<string, T[]>()
+  for (const source of sources) {
+    const idList = byId.get(source.id)
+    if (idList) idList.push(source)
+    else byId.set(source.id, [source])
+    const key = fold(source.title)
+    const titleList = byTitle.get(key)
+    if (titleList) titleList.push(source)
+    else byTitle.set(key, [source])
+  }
+  return (target: string) => {
+    if (target.startsWith('source:')) {
+      try {
+        return byId.get(decodeURIComponent(target.slice(7))) ?? []
+      } catch {
+        return []
+      }
+    }
+    return byTitle.get(fold(target)) ?? []
+  }
+}
 export function resolveWikiTarget<T extends Pick<Source, 'id' | 'title'>>(
   target: string,
   sources: readonly T[],
@@ -97,7 +147,8 @@ export function resolveWikiTarget<T extends Pick<Source, 'id' | 'title'>>(
       return []
     }
   }
-  return sources.filter((source) => fold(source.title) === fold(target))
+  const folded = fold(target)
+  return sources.filter((source) => fold(source.title) === folded)
 }
 export function stableWikiLink(source: Pick<Source, 'id' | 'title'>) {
   const title = source.title.replace(/[\r\n|\[\]]/g, ' ').trim() || source.id

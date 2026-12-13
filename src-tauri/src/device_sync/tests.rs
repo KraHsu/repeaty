@@ -428,12 +428,18 @@ fn relay_url_and_token_validation_enforces_https_and_rejects_unsafe_inputs() {
         "http://relay.example.com",
         "http://192.168.1.10:8080",
         "http://10.0.0.1:8080",
+        "http://127.0.0.2:8080",
         "ftp://127.0.0.1:8080",
         "ws://localhost:8080",
         "https://user:pass@relay.example.com",
         "https://user@relay.example.com",
+        "https://:@relay.example.com",
+        "https:relay.example.com",
         "https://relay.example.com?token=1",
+        "https://relay.example.com?",
         "https://relay.example.com#section",
+        "https://relay.example.com#",
+        "https://relay.example.com/with space",
         &format!("https://relay.example.com/{}", "a".repeat(2048)),
     ] {
         assert_eq!(
@@ -459,6 +465,92 @@ fn relay_url_and_token_validation_enforces_https_and_rejects_unsafe_inputs() {
     assert_eq!(
         relay::validate_access_token(&"x".repeat(513)).unwrap_err(),
         "sync-invalid-token"
+    );
+    assert_eq!(
+        relay::validate_access_token("tok\u{00e9}").unwrap_err(),
+        "sync-invalid-token"
+    );
+    assert_eq!(
+        relay::validate_access_token("tok中文").unwrap_err(),
+        "sync-invalid-token"
+    );
+
+    // ObjectMeta validation parity with workspace-store & browser sync-journal
+    let hash = "a".repeat(64);
+    assert!(
+        parse_object_meta(&json!({
+            "kind": "document",
+            "id": hash,
+            "mime": "text/markdown",
+            "hash": hash,
+            "size": 2 * 1024 * 1024
+        }))
+        .is_ok()
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "document",
+            "id": hash,
+            "mime": "text/markdown",
+            "hash": hash,
+            "size": 2 * 1024 * 1024 + 1
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "a".repeat(151),
+            "mime": "image/png",
+            "hash": hash,
+            "size": 16
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "txt",
+            "mime": "text/plain",
+            "hash": hash,
+            "size": 1024 * 1024 + 1
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "img",
+            "mime": "image/png",
+            "hash": hash,
+            "size": 10 * 1024 * 1024 + 1
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert_eq!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "bad-mime",
+            "mime": "application/x-executable",
+            "hash": hash,
+            "size": 16
+        }))
+        .unwrap_err(),
+        "sync-invalid-object"
+    );
+    assert!(
+        parse_object_meta(&json!({
+            "kind": "media",
+            "id": "pdf",
+            "mime": "application/pdf",
+            "hash": hash,
+            "size": 64 * 1024 * 1024
+        }))
+        .is_ok()
     );
 }
 
@@ -519,7 +611,8 @@ fn crypto_e2ee_roundtrip_domain_separation_and_tamper_rejection() {
         "z": 1,
         "nested": { "b": true, "a": null },
         "a": "你好"
-    }));
+    }))
+    .unwrap();
     assert_eq!(
         canonical,
         "{\"a\":\"你好\",\"nested\":{\"a\":null,\"b\":true},\"z\":1}"
@@ -543,11 +636,109 @@ fn crypto_e2ee_roundtrip_domain_separation_and_tamper_rejection() {
         "z": 2,
         "nested": { "b": true, "a": null },
         "a": "你好"
-    }));
+    }))
+    .unwrap();
     let (diff_nonce, diff_ct) =
         crypto::encrypt_deterministic(&vec_enc, &vec_aad, diff_canonical.as_bytes()).unwrap();
     assert_ne!(diff_nonce, det_nonce_1);
     assert_ne!(diff_ct, det_ct_1);
+}
+
+#[test]
+fn canonical_json_rfc8785_floats_and_non_bmp_keys_match_browser_golden_vectors() {
+    // Reject non-finite values
+    assert_eq!(
+        crypto::format_jcs_f64(f64::NAN).unwrap_err(),
+        "sync-invalid-data"
+    );
+    assert_eq!(
+        crypto::format_jcs_f64(f64::INFINITY).unwrap_err(),
+        "sync-invalid-data"
+    );
+    assert_eq!(
+        crypto::format_jcs_f64(f64::NEG_INFINITY).unwrap_err(),
+        "sync-invalid-data"
+    );
+
+    // Exhaustive RFC 8785 / ECMAScript Number::toString boundary cases
+    let cases: &[(f64, &str)] = &[
+        (0.0, "0"),
+        (-0.0, "0"),
+        (1.0, "1"),
+        (-1.0, "-1"),
+        (0.000005, "0.000005"),
+        (-0.000005, "-0.000005"),
+        (1e-7, "1e-7"),
+        (-1e-7, "-1e-7"),
+        (1e-6, "0.000001"),
+        (1e16, "10000000000000000"),
+        (1e20, "100000000000000000000"),
+        (1e21, "1e+21"),
+        (-1e21, "-1e+21"),
+        (1e22, "1e+22"),
+        (1e23, "1e+23"),
+        (0.1 + 0.2, "0.30000000000000004"),
+        (5e-324, "5e-324"),
+        (2.225073858507201e-308, "2.225073858507201e-308"),
+        (2.2250738585072014e-308, "2.2250738585072014e-308"),
+        (1.7976931348623157e+308, "1.7976931348623157e+308"),
+        (-1.7976931348623157e+308, "-1.7976931348623157e+308"),
+        (333333333.33333329, "333333333.3333333"),
+        (1e30, "1e+30"),
+        (4.50, "4.5"),
+        (2e-3, "0.002"),
+        (1e-27, "1e-27"),
+        (9007199254740991.0, "9007199254740991"),
+        (9007199254740992.0, "9007199254740992"),
+        (999999999999999900000.0, "999999999999999900000"),
+        (123.456, "123.456"),
+    ];
+    for &(num, expected) in cases {
+        assert_eq!(
+            crypto::format_jcs_f64(num).unwrap(),
+            expected,
+            "mismatch for {num:?}"
+        );
+    }
+
+    // Shared golden cross-language vector with src/browser/device-sync.test.ts
+    let mut vec_key = [0u8; 32];
+    for (i, slot) in vec_key.iter_mut().enumerate() {
+        *slot = i as u8;
+    }
+    let vec_group = "11111111-2222-4333-8444-555555555555";
+    let vec_enc = crypto::derive_enc_key(&vec_key, vec_group);
+    let vec_aad = crypto::event_aad(vec_group, "devJCS", 42);
+
+    let payload = json!({
+        "\u{E000}": "bmp-private-use",
+        "\u{10000}": "non-bmp-linear-b",
+        "\u{1F600}": "non-bmp-emoji",
+        "f_small": 0.000005,
+        "f_e_minus_7": 1e-7,
+        "f_e_minus_6": 1e-6,
+        "f_1e16": 1e16,
+        "f_1e20": 1e20,
+        "f_1e21": 1e21,
+        "f_one": 1.0,
+        "f_neg_zero": -0.0,
+        "f_sum": 0.1 + 0.2,
+    });
+    let canonical = crypto::canonical_json(&payload).unwrap();
+    let expected_canonical = "{\"f_1e16\":10000000000000000,\"f_1e20\":100000000000000000000,\"f_1e21\":1e+21,\"f_e_minus_6\":0.000001,\"f_e_minus_7\":1e-7,\"f_neg_zero\":0,\"f_one\":1,\"f_small\":0.000005,\"f_sum\":0.30000000000000004,\"\u{10000}\":\"non-bmp-linear-b\",\"\u{1F600}\":\"non-bmp-emoji\",\"\u{E000}\":\"bmp-private-use\"}";
+    assert_eq!(canonical, expected_canonical);
+
+    let (nonce, ciphertext) =
+        crypto::encrypt_deterministic(&vec_enc, &vec_aad, canonical.as_bytes()).unwrap();
+    assert_eq!(nonce, "cZiDP3O3JzQBuznZ");
+    assert_eq!(
+        ciphertext,
+        "1waJ4abaxSwIeNdOP0ZdFA9MCrOPSO5KfeMlogXXembSmVR+iq8/BxnaVAlzxj56e4BK4VI/F+U68ZkkeR+7CXaLR4a3bxxvdF5g1TIrB7D6G+15ciFCN0XWTDONWrRQ/V36070OjhcBPwEmt8LTuFty/UyDXmU9DDHRBCcaj/z0sRRuvUL2UOq11yug86LMMdaio88IgdGH0SnG8hkGHtJYmH7Ew+3r43U9KYwYg8i9oHgTXGxex81+p33yZjKMQvCuwIf0egHEkpmYFB6JLYZDwpWDhYVY4yiApocrAyC+awtBz0jQ9nnbef9xzpD7EUpQ6YUmfYRvmhffcT/pu5ot4kg9rH2IU/VN5EezfSYP9caRWA=="
+    );
+    assert_eq!(
+        crypto::decrypt(&vec_enc, &vec_aad, &nonce, &ciphertext).unwrap(),
+        canonical.as_bytes()
+    );
 }
 
 #[tokio::test]
@@ -569,6 +760,7 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope = Scope {
         token: id(),
+        workspace_id: "ws-main".into(),
         group_id: group_id.clone(),
     };
 
@@ -625,9 +817,31 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
         json!({ "protocol": 2, "status": "ok" })
     );
 
-    // Updating relayUrl without accessToken preserves existing accessToken
+    // Updating relayUrl on same origin without accessToken preserves existing accessToken
     let st = svc
         .configure_group(scope.clone(), &format!("{}/", relay.url), None, false)
+        .unwrap();
+    assert_eq!(st["relayUrl"], relay.url);
+    assert_eq!(st["hasAccessToken"], true);
+
+    // Changing relayUrl to a DIFFERENT origin without explicit accessToken clears stored accessToken
+    let st = svc
+        .configure_group(scope.clone(), &other_relay.url, None, false)
+        .unwrap();
+    assert_eq!(st["relayUrl"], other_relay.url);
+    assert_eq!(st["hasAccessToken"], false);
+    assert_eq!(
+        svc.check_relay(None, None, false).await.unwrap_err(),
+        "sync-authentication-failed"
+    );
+    // Re-configure original relay + token for subsequent invite/diagnostics assertions
+    let st = svc
+        .configure_group(
+            scope.clone(),
+            &relay.url,
+            Some("secret-bearer-token"),
+            false,
+        )
         .unwrap();
     assert_eq!(st["relayUrl"], relay.url);
     assert_eq!(st["hasAccessToken"], true);
@@ -681,6 +895,7 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
     // Activating a different group without local key shows enabled=false
     let other_scope = Scope {
         token: id(),
+        workspace_id: "ws-main".into(),
         group_id: uuid::Uuid::new_v4().to_string(),
     };
     reopened.activate(other_scope).unwrap();
@@ -689,7 +904,9 @@ async fn lifecycle_configure_check_invite_persistence_diagnostics_and_leave() {
 
     // Leave removes group persistently
     reopened.activate(scope.clone()).unwrap();
-    reopened.leave_group(&group_id).unwrap();
+    reopened
+        .leave_group(&scope.workspace_id, &group_id)
+        .unwrap();
     assert_eq!(reopened.status().unwrap()["enabled"], false);
     assert_eq!(reopened.status().unwrap()["group"], Value::Null);
     reopened.activate(scope).unwrap();
@@ -715,10 +932,12 @@ async fn offline_async_e2ee_sync_between_two_real_libraries_and_zero_knowledge()
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope_a = Scope {
         token: lib_a.token.clone(),
+        workspace_id: lib_a.id.clone(),
         group_id: group_id.clone(),
     };
     let scope_b = Scope {
         token: lib_b.token.clone(),
+        workspace_id: lib_b.id.clone(),
         group_id: group_id.clone(),
     };
 
@@ -885,14 +1104,42 @@ async fn resumable_encrypted_chunked_objects_between_two_real_libraries() {
             "body": STANDARD.encode(&content),
         }))
         .unwrap();
+    let media_meta = json!({
+        "id": "shared-secret-media",
+        "name": "secret.bin",
+        "type": "application/octet-stream",
+        "size": content.len(),
+        "createdAt": "2026-10-30T00:00:00.000Z"
+    });
+    lib_a
+        .save(
+            serde_json::from_value(json!({
+                "operationId": uuid::Uuid::new_v4().to_string(),
+                "expectedRevision": 0,
+                "patches": [{
+                    "store": "media",
+                    "id": "shared-secret-media",
+                    "value": media_meta,
+                    "position": 0
+                }],
+                "documents": [],
+                "reason": null,
+                "sync": null,
+                "consumeCardDraft": null
+            }))
+            .unwrap(),
+        )
+        .unwrap();
 
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope_a = Scope {
         token: lib_a.token.clone(),
+        workspace_id: lib_a.id.clone(),
         group_id: group_id.clone(),
     };
     let scope_b = Scope {
         token: lib_b.token.clone(),
+        workspace_id: lib_b.id.clone(),
         group_id: group_id.clone(),
     };
     svc_a
@@ -1077,7 +1324,7 @@ async fn resumable_encrypted_chunked_objects_between_two_real_libraries() {
     // Tampered chunk ciphertext and swapped metadata object_key fail decryption
     let enc_key = {
         let state = svc_a.lock().unwrap();
-        let group = state.store.group(&group_id).unwrap().unwrap();
+        let group = state.store.group(&lib_a.id, &group_id).unwrap().unwrap();
         crypto::derive_enc_key(&group.group_key, &group.group_id)
     };
     let object_key = crypto::derive_object_key(
@@ -1170,14 +1417,17 @@ async fn adversarial_relay_tampering_replay_wrong_key_equivocation_and_auth() {
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope_a = Scope {
         token: id(),
+        workspace_id: "ws-a".into(),
         group_id: group_id.clone(),
     };
     let scope_b = Scope {
         token: id(),
+        workspace_id: "ws-b".into(),
         group_id: group_id.clone(),
     };
     let scope_c = Scope {
         token: id(),
+        workspace_id: "ws-c".into(),
         group_id: group_id.clone(),
     };
     a.start_group(
@@ -1338,6 +1588,7 @@ async fn pause_cancel_and_workspace_switch_stop_inflight_and_reject_stale_scopes
     let group_id = uuid::Uuid::new_v4().to_string();
     let scope = Scope {
         token: id(),
+        workspace_id: "ws-cancel".into(),
         group_id: group_id.clone(),
     };
     svc.start_group(scope.clone(), Some(relay.url.clone()), None)
@@ -1373,6 +1624,7 @@ async fn pause_cancel_and_workspace_switch_stop_inflight_and_reject_stale_scopes
     tokio::time::sleep(Duration::from_millis(30)).await;
     let next_scope = Scope {
         token: id(),
+        workspace_id: "ws-next".into(),
         group_id: uuid::Uuid::new_v4().to_string(),
     };
     svc.activate(next_scope.clone()).unwrap();
@@ -1436,6 +1688,95 @@ fn invitation_validation_rejects_bad_version_group_url_key_and_token() {
     assert_eq!(
         SyncService::validate_invitation(bad_tok).unwrap_err(),
         "sync-invalid-token"
+    );
+}
+
+#[test]
+fn per_workspace_relay_groups_isolate_restored_backup_leave_and_migrate_legacy_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let svc = SyncService::new(dir.path()).unwrap();
+    let group_id = uuid::Uuid::new_v4().to_string();
+    let original_scope = Scope {
+        token: id(),
+        workspace_id: "ws-original".into(),
+        group_id: group_id.clone(),
+    };
+    let backup_scope = Scope {
+        token: id(),
+        workspace_id: "ws-restored-backup".into(),
+        group_id: group_id.clone(),
+    };
+
+    svc.start_group(
+        original_scope.clone(),
+        Some("https://relay.example.com".into()),
+        Some("orig-token".into()),
+    )
+    .unwrap();
+    let orig_invite = svc.invite().unwrap();
+
+    // Restored backup copy has a distinct workspace_id; leaving sync in the backup copy
+    // must NEVER delete the original workspace's group key or relay credentials.
+    svc.leave_group(&backup_scope.workspace_id, &group_id)
+        .unwrap();
+    svc.activate(original_scope.clone()).unwrap();
+    assert_eq!(svc.status().unwrap()["enabled"], true);
+    assert_eq!(svc.invite().unwrap().group_key, orig_invite.group_key);
+
+    // Even if backup joined the same group with its own row and then leaves, original stays intact.
+    let backup_group = SyncService::validate_invitation(orig_invite.clone()).unwrap();
+    svc.join_group(backup_scope.clone(), backup_group).unwrap();
+    svc.leave_group(&backup_scope.workspace_id, &group_id)
+        .unwrap();
+    svc.activate(original_scope).unwrap();
+    assert_eq!(svc.status().unwrap()["enabled"], true);
+    assert_eq!(svc.invite().unwrap().group_key, orig_invite.group_key);
+    assert_eq!(
+        svc.invite().unwrap().access_token.as_deref(),
+        Some("orig-token")
+    );
+    drop(svc);
+
+    // Verify legacy single-column `relay_groups(group_id PRIMARY KEY, ...)` schema migrates cleanly.
+    let legacy_dir = tempfile::tempdir().unwrap();
+    let db_dir = legacy_dir.path().join("device-sync");
+    std::fs::create_dir_all(&db_dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let db_path = db_dir.join("device-sync.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE relay_identity(slot INTEGER PRIMARY KEY CHECK(slot=1), device_id TEXT NOT NULL, name TEXT NOT NULL);
+             INSERT INTO relay_identity VALUES(1, 'legacy-device-id-1234', 'Legacy');
+             CREATE TABLE relay_groups(group_id TEXT PRIMARY KEY, relay_url TEXT NOT NULL, group_key BLOB NOT NULL, access_token TEXT NOT NULL DEFAULT '');",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO relay_groups VALUES(?1, 'https://legacy.example.com', ?2, 'legacy-tok')",
+            rusqlite::params![&group_id, [9u8; 32].as_slice()],
+        )
+        .unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let migrated = SyncService::new(legacy_dir.path()).unwrap();
+    let migrated_scope = Scope {
+        token: id(),
+        workspace_id: "ws-migrated".into(),
+        group_id: group_id.clone(),
+    };
+    migrated.activate(migrated_scope).unwrap();
+    assert_eq!(migrated.status().unwrap()["enabled"], true);
+    assert_eq!(
+        migrated.invite().unwrap().group_key,
+        URL_SAFE_NO_PAD.encode([9u8; 32])
     );
 }
 
