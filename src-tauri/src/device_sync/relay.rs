@@ -66,6 +66,8 @@ pub(super) struct RelayObjectEntry {
 pub(super) struct RelayObjectListResponse {
     pub chunk_size: u64,
     pub objects: Vec<RelayObjectEntry>,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -238,9 +240,45 @@ impl RelayClient {
         device_id: &str,
         cancel: &CancellationToken,
     ) -> Result<RelayObjectListResponse> {
-        let url = format!("{}/v1/groups/{}/objects", group.relay_url, group.group_id);
-        let req = self.group_request(Method::GET, &url, group, device_id)?;
-        self.send_json(req, MAX_BATCH_RESPONSE, cancel).await
+        let mut all_objects = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut chunk_size = None;
+        for _ in 0..200 {
+            let url = match &cursor {
+                Some(c) => format!(
+                    "{}/v1/groups/{}/objects?cursor={c}",
+                    group.relay_url, group.group_id
+                ),
+                None => format!("{}/v1/groups/{}/objects", group.relay_url, group.group_id),
+            };
+            let req = self.group_request(Method::GET, &url, group, device_id)?;
+            let page: RelayObjectListResponse =
+                self.send_json(req, MAX_BATCH_RESPONSE, cancel).await?;
+            match chunk_size {
+                None => chunk_size = Some(page.chunk_size),
+                Some(prev) if prev != page.chunk_size => {
+                    return Err("sync-invalid-message".into());
+                }
+                _ => {}
+            }
+            all_objects.extend(page.objects);
+            match page.next_cursor {
+                Some(next) if !next.is_empty() => {
+                    if cursor.as_ref().is_some_and(|prev| next <= *prev) {
+                        return Err("sync-invalid-message".into());
+                    }
+                    cursor = Some(next);
+                }
+                _ => {
+                    return Ok(RelayObjectListResponse {
+                        chunk_size: chunk_size.unwrap_or(0),
+                        objects: all_objects,
+                        next_cursor: None,
+                    });
+                }
+            }
+        }
+        Err("sync-message-limit".into())
     }
 
     pub(super) async fn init_object(

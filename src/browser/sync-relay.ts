@@ -53,6 +53,7 @@ export interface RelayObjectEntry {
 export interface RelayObjectListResponse {
   chunkSize: number
   objects: RelayObjectEntry[]
+  nextCursor?: string
 }
 
 export interface InitObjectRequest {
@@ -206,16 +207,31 @@ export class BrowserRelayClient {
     signal?: AbortSignal,
   ): Promise<RelayObjectListResponse> {
     const headers = await this.groupHeaders(group, deviceId)
-    const body = await this.sendJson<RelayObjectListResponse>(
-      `${group.relayUrl}/v1/groups/${encodeURIComponent(group.groupId)}/objects`,
-      { method: 'GET', headers },
-      MAX_BATCH_RESPONSE,
-      signal,
-    )
-    if (body?.chunkSize !== CHUNK_SIZE || !Array.isArray(body.objects)) {
-      throw new Error('sync-invalid-message')
+    const allObjects: RelayObjectEntry[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 200; page++) {
+      const base = `${group.relayUrl}/v1/groups/${encodeURIComponent(group.groupId)}/objects`
+      const url = cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base
+      const body = await this.sendJson<RelayObjectListResponse>(
+        url,
+        { method: 'GET', headers },
+        MAX_BATCH_RESPONSE,
+        signal,
+      )
+      if (body?.chunkSize !== CHUNK_SIZE || !Array.isArray(body.objects)) {
+        throw new Error('sync-invalid-message')
+      }
+      allObjects.push(...body.objects)
+      if (typeof body.nextCursor === 'string' && body.nextCursor) {
+        if (cursor && body.nextCursor <= cursor) {
+          throw new Error('sync-invalid-message')
+        }
+        cursor = body.nextCursor
+      } else {
+        return { chunkSize: CHUNK_SIZE, objects: allObjects }
+      }
     }
-    return body
+    throw new Error('sync-message-limit')
   }
 
   async initObject(

@@ -183,7 +183,7 @@ pub fn validate_access_token(raw: &str) -> Result<String, String> {
     if trimmed.len() > MAX_ACCESS_TOKEN_LEN
         || trimmed
             .bytes()
-            .any(|b| b < 0x21 || b == 0x7f || b == b'\r' || b == b'\n')
+            .any(|b| b < 0x21 || b >= 0x7f)
     {
         return Err("invalid access token format".into());
     }

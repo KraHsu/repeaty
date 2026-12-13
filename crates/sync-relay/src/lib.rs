@@ -21,8 +21,11 @@ pub async fn serve(
         .map_err(|err| format!("failed to open relay store: {err}"))?;
     let state = AppState::new(store, config);
     let app = http::router(state);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await
-        .map_err(|err| format!("relay server error: {err}"))
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
+    .map_err(|err| format!("relay server error: {err}"))
 }

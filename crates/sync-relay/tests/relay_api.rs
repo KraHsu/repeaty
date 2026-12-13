@@ -421,14 +421,22 @@ async fn full_nine_endpoints_and_persistence_across_restart() {
     .status();
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    // Verify chunk file is stored under hashed group_id path (never raw group_id)
-    let expected_chunk_file = tmp
+    // Verify chunk file is stored under hashed group_id path with immutable nonce/generation name (never raw group_id)
+    let expected_obj_dir = tmp
         .path()
         .join("objects")
         .join(hex_sha256(group_id))
-        .join(&obj_key)
-        .join("1.bin");
-    assert!(expected_chunk_file.is_file());
+        .join(&obj_key);
+    let chunk_files: Vec<String> = std::fs::read_dir(&expected_obj_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(chunk_files.len(), 1);
+    assert!(
+        chunk_files[0].starts_with("1-") && chunk_files[0].ends_with(".bin"),
+        "unexpected immutable chunk filename: {}",
+        chunk_files[0]
+    );
     assert!(!tmp.path().join("objects").join(group_id).exists());
 
     // Restart server against the SAME data_dir!
@@ -1031,12 +1039,14 @@ async fn quotas_body_limit_and_max_groups_return_413() {
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
 
     // Ensure no orphan chunk file was written on quota rejection
-    let chunk_path = Path::new(tmp.path())
+    let obj_dir = Path::new(tmp.path())
         .join("objects")
         .join(hex_sha256(g1))
-        .join(&obj_key)
-        .join("0.bin");
-    assert!(!chunk_path.exists());
+        .join(&obj_key);
+    assert!(
+        !obj_dir.exists() || std::fs::read_dir(&obj_dir).unwrap().next().is_none(),
+        "expected no orphan chunk files on quota rejection"
+    );
 
     server.stop().await;
 }
@@ -1714,6 +1724,13 @@ async fn cors_headers_are_disabled_by_default_and_restricted_to_allowlist_when_c
             .and_then(|v| v.to_str().ok()),
         Some("https://repeaty.example.com")
     );
+    assert_eq!(
+        health_ok
+            .headers()
+            .get("access-control-expose-headers")
+            .and_then(|v| v.to_str().ok()),
+        Some("Retry-After")
+    );
 
     let health_denied_origin = client
         .get(format!("{}/v1/health", server_cors.base_url))
@@ -1957,4 +1974,300 @@ async fn pull_events_respects_12_mib_byte_budget_and_always_returns_at_least_one
     assert_eq!(page3[0]["sequence"], 4);
 
     server.stop().await;
+}
+
+#[tokio::test]
+async fn middleware_validates_protocol_bearer_and_group_auth_before_body_and_rate_limit() {
+    let tmp = TempDir::new().unwrap();
+    let mut cfg = Config::for_data_dir(tmp.path())
+        .with_access_token("middleware-secret")
+        .unwrap();
+    cfg.max_body_bytes = 1024;
+    cfg.rate_limit_per_min = 3;
+    let server = TestServer::start(cfg).await;
+    let client = Client::new();
+
+    let group_id = "mw-group";
+    let valid_auth = hex_sha256("mw-valid-auth");
+    let wrong_auth = hex_sha256("mw-wrong-auth");
+    let huge_body = format!(r#"{{"events":[],"pad":"{}"}}"#, "x".repeat(4096));
+
+    // Bind the group with valid auth first (1 of 3 requests)
+    assert_eq!(
+        auth_req(
+            &client,
+            reqwest::Method::GET,
+            format!("{}/v1/groups/{group_id}/status", server.base_url),
+            &valid_auth,
+            "dev-1",
+            Some("middleware-secret"),
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+
+    // Wrong protocol with oversized body -> 400 (NOT 413)
+    assert_eq!(
+        client
+            .post(format!("{}/v1/groups/{group_id}/events", server.base_url))
+            .header("X-Repeaty-Protocol", "999")
+            .header("X-Repeaty-Group-Auth", &valid_auth)
+            .header("X-Repeaty-Device-Id", "dev-1")
+            .bearer_auth("middleware-secret")
+            .header("Content-Type", "application/json")
+            .body(huge_body.clone())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Missing/wrong Bearer token with oversized body -> 401 (NOT 413)
+    assert_eq!(
+        auth_req(
+            &client,
+            reqwest::Method::POST,
+            format!("{}/v1/groups/{group_id}/events", server.base_url),
+            &valid_auth,
+            "dev-1",
+            Some("wrong-token"),
+        )
+        .header("Content-Type", "application/json")
+        .body(huge_body.clone())
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Wrong group auth with oversized body (repeated 5 times!) -> 401 (NOT 413)
+    // AND must NOT consume the legitimate group's per-group rate limit!
+    for _ in 0..5 {
+        assert_eq!(
+            auth_req(
+                &client,
+                reqwest::Method::POST,
+                format!("{}/v1/groups/{group_id}/events", server.base_url),
+                &wrong_auth,
+                "dev-1",
+                Some("middleware-secret"),
+            )
+            .header("Content-Type", "application/json")
+            .body(huge_body.clone())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    // Legitimate group still has remaining rate-limit budget (2nd of 3 succeeds!)
+    assert_eq!(
+        auth_req(
+            &client,
+            reqwest::Method::GET,
+            format!("{}/v1/groups/{group_id}/status", server.base_url),
+            &valid_auth,
+            "dev-1",
+            Some("middleware-secret"),
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn list_objects_supports_cursor_pagination_and_backward_compatibility() {
+    let tmp = TempDir::new().unwrap();
+    let server = TestServer::start(Config::for_data_dir(tmp.path())).await;
+    let client = Client::new();
+    let group_id = "paged-objects-group";
+    let group_auth = hex_sha256("paged-objects-auth");
+
+    let mut keys: Vec<String> = (0..5)
+        .map(|i| hex_sha256(&format!("paged-obj-{i}")))
+        .collect();
+    keys.sort();
+
+    for (idx, key) in keys.iter().enumerate() {
+        let st = auth_req(
+            &client,
+            reqwest::Method::POST,
+            format!("{}/v1/groups/{group_id}/objects/{key}/init", server.base_url),
+            &group_auth,
+            "dev-1",
+            None,
+        )
+        .json(&json!({
+            "metaNonce": b64_nonce((idx + 1) as u8),
+            "metaCiphertext": b64_ciphertext(format!("meta-{idx}").as_bytes()),
+            "chunkSize": CHUNK_SIZE,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .status();
+        assert_eq!(st, StatusCode::OK);
+    }
+
+    // Without cursor/limit: returns all 5 and omits nextCursor
+    let (st, all) = json_body(
+        auth_req(
+            &client,
+            reqwest::Method::GET,
+            format!("{}/v1/groups/{group_id}/objects", server.base_url),
+            &group_auth,
+            "dev-1",
+            None,
+        )
+        .send()
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(all["objects"].as_array().unwrap().len(), 5);
+    assert!(all.get("nextCursor").is_none());
+
+    // With limit=2: walk all pages via cursor
+    let mut collected = Vec::new();
+    let mut cursor: Option<String> = None;
+    let mut pages = 0;
+    loop {
+        pages += 1;
+        let mut url = format!("{}/v1/groups/{group_id}/objects?limit=2", server.base_url);
+        if let Some(ref c) = cursor {
+            url.push_str(&format!("&cursor={c}"));
+        }
+        let (st, page) = json_body(
+            auth_req(&client, reqwest::Method::GET, url, &group_auth, "dev-1", None)
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        for item in page["objects"].as_array().unwrap() {
+            collected.push(item["objectKey"].as_str().unwrap().to_owned());
+        }
+        cursor = page.get("nextCursor").and_then(Value::as_str).map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(collected, keys);
+
+    // Invalid cursor -> 400
+    let st = auth_req(
+        &client,
+        reqwest::Method::GET,
+        format!("{}/v1/groups/{group_id}/objects?cursor=not-hex", server.base_url),
+        &group_auth,
+        "dev-1",
+        None,
+    )
+    .send()
+    .await
+    .unwrap()
+    .status();
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn health_bucket_is_isolated_from_group_floods_and_cors_exposes_retry_after_on_429() {
+    let tmp = TempDir::new().unwrap();
+    let mut cfg = Config::for_data_dir(tmp.path())
+        .with_cors_origins(["https://repeaty.example.com"])
+        .unwrap();
+    cfg.max_groups = 4;
+    cfg.rate_limit_per_min = 200;
+    let server = TestServer::start(cfg).await;
+    let client = Client::new();
+
+    // Flood many random group_ids (exceeding max_group_buckets = 4*2 + 64 = 72)
+    let auth = hex_sha256("flood-auth");
+    for i in 0..90 {
+        let _ = auth_req(
+            &client,
+            reqwest::Method::GET,
+            format!("{}/v1/groups/flood-group-{i}/status", server.base_url),
+            &auth,
+            "dev-1",
+            None,
+        )
+        .send()
+        .await
+        .unwrap();
+    }
+
+    // /v1/health uses its own dedicated bucket and still returns 200
+    let health = client
+        .get(format!("{}/v1/health", server.base_url))
+        .header("X-Repeaty-Protocol", "2")
+        .header("Origin", "https://repeaty.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+    assert_eq!(
+        health
+            .headers()
+            .get("access-control-expose-headers")
+            .and_then(|v| v.to_str().ok()),
+        Some("Retry-After")
+    );
+    server.stop().await;
+
+    // Also verify 429 response with CORS exposes Retry-After
+    let tmp2 = TempDir::new().unwrap();
+    let mut cfg2 = Config::for_data_dir(tmp2.path())
+        .with_cors_origins(["https://repeaty.example.com"])
+        .unwrap();
+    cfg2.rate_limit_per_min = 1;
+    let server2 = TestServer::start(cfg2).await;
+    let _ = client
+        .get(format!("{}/v1/health", server2.base_url))
+        .header("X-Repeaty-Protocol", "2")
+        .header("Origin", "https://repeaty.example.com")
+        .send()
+        .await
+        .unwrap();
+    let limited = client
+        .get(format!("{}/v1/health", server2.base_url))
+        .header("X-Repeaty-Protocol", "2")
+        .header("Origin", "https://repeaty.example.com")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(limited.headers().contains_key("retry-after"));
+    assert_eq!(
+        limited
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("https://repeaty.example.com")
+    );
+    assert_eq!(
+        limited
+            .headers()
+            .get("access-control-expose-headers")
+            .and_then(|v| v.to_str().ok()),
+        Some("Retry-After")
+    );
+    server2.stop().await;
 }
