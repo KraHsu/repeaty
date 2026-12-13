@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, shallowRef, ref } from 'vue'
+import { createApp, h, nextTick, ref, shallowRef } from 'vue'
 import Manager from './WorkspaceManager.vue'
 import { fixture } from '../core/test-fixtures'
 import { createWorkspaceMarkdown } from '../workspace/markdown'
@@ -19,7 +19,15 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.clearAllMocks()
 })
-async function mount(changed: string, withArchive = false) {
+async function mount(
+  changed: string,
+  withArchive = false,
+  options: {
+    focusPendingToken?: number
+    extraUnchanged?: boolean
+    activeWorkspace?: boolean
+  } = {},
+) {
   setLocale('zh-CN')
   const library = fixture({ format: 'markdown' }),
     note = library.notes[0]!
@@ -35,6 +43,20 @@ async function mount(changed: string, withArchive = false) {
       },
     },
     { kind: 'note', front: note.front, back: note.back },
+  )
+  const unchangedNoteId = 'unchanged-note'
+  const unchangedRaw = createWorkspaceMarkdown(
+    {
+      repeaty: {
+        version: 1,
+        kind: 'note',
+        id: unchangedNoteId,
+        type: 'basic',
+        deckId: 'deck',
+        format: 'markdown',
+      },
+    },
+    { kind: 'note', front: 'Unchanged front', back: 'Unchanged back' },
   )
   const archivedNote = {
     ...note,
@@ -55,18 +77,39 @@ async function mount(changed: string, withArchive = false) {
     },
     { kind: 'note', front: archivedNote.front, back: archivedNote.back },
   )
+  const isActive = options.activeWorkspace ?? true
   invoke.mockImplementation(async (command, args) =>
     command === 'workspace_status'
-      ? { epoch: crypto.randomUUID(), active, recent: [], error: null }
+      ? { epoch: crypto.randomUUID(), active: isActive ? active : null, recent: [], error: null }
       : args.request.type === 'check-media'
         ? { changed: [] }
         : args.request.type === 'settings'
           ? {}
           : {
               accepted: [
+                ...(options.extraUnchanged
+                  ? [
+                      {
+                        kind: 'note',
+                        id: unchangedNoteId,
+                        path: 'notes/a-unchanged.md',
+                        hash: 'e'.repeat(64),
+                        raw: unchangedRaw,
+                      },
+                    ]
+                  : []),
                 { kind: 'note', id: note.id, path: 'notes/card.md', hash: 'a'.repeat(64), raw },
               ],
               working: [
+                ...(options.extraUnchanged
+                  ? [
+                      {
+                        path: 'notes/a-unchanged.md',
+                        hash: 'e'.repeat(64),
+                        raw: unchangedRaw,
+                      },
+                    ]
+                  : []),
                 {
                   path: 'notes/card.md',
                   hash: 'b'.repeat(64),
@@ -111,20 +154,39 @@ async function mount(changed: string, withArchive = false) {
       media: [],
     })),
   } as unknown as ReturnType<typeof useLibrary>
+  const focusPendingToken = ref(options.focusPendingToken ?? 0)
   const host = document.createElement('div')
   document.body.append(host)
-  const app = createApp(Manager, { workspace })
+  const app = createApp({
+    render: () =>
+      h(Manager, {
+        workspace,
+        focusPendingToken: focusPendingToken.value,
+      }),
+  })
   app.mount(host)
   dispose = () => app.unmount()
-  await vi.waitFor(() => expect(host.querySelector('.workspace-raw')).not.toBeNull())
-  return { host, accepted, note }
+  if (isActive) {
+    await vi.waitFor(() =>
+      expect(host.querySelector('.workspace-raw, .workspace-diff')).not.toBeNull(),
+    )
+  } else {
+    await vi.waitFor(() => expect(host.querySelector('.workspace-welcome')).not.toBeNull())
+  }
+  return { host, accepted, note, focusPendingToken }
 }
 it('shows external bytes safely and keeps the accepted version available after identity removal', async () => {
   const { host } = await mount('<script>window.executed=true</script>')
   expect(host.querySelector('.workspace-raw')?.textContent).toContain('<script>')
   expect(host.querySelector('.workspace-raw script')).toBeNull()
+  expect(host.textContent).toContain('磁盘上的新版本')
+  expect(host.textContent).toContain('当前学习用的版本')
+  expect(host.textContent).not.toContain('工作文件')
+  expect(host.textContent).not.toContain('已接受版本')
+  expect(host.textContent).toContain('文件里缺少 Repeaty 标记，无法与原卡片对应')
+  expect(host.textContent).not.toContain('文件头')
   const accepted = [...host.querySelectorAll('button')].find((button) =>
-    button.textContent?.includes('已接受版本'),
+    button.textContent?.includes('当前学习用的版本'),
   )!
   accepted.click()
   await vi.waitFor(() =>
@@ -223,4 +285,109 @@ it('renders a safe line-by-line diff between accepted and working bytes', async 
   expect(removed?.textContent).toContain('Question')
   expect(added?.textContent).toContain('外部编辑')
   expect(host.querySelector('.workspace-diff script')).toBeNull()
+})
+
+it('opens directly in pending scope and diff view when focusPendingToken is set on mount', async () => {
+  const { host } = await mount('managed', false, {
+    focusPendingToken: 1,
+    extraUnchanged: true,
+  })
+  const pendingButton = [...host.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes('待处理'),
+  )!
+  expect(pendingButton.getAttribute('aria-pressed')).toBe('true')
+  expect(host.querySelector('.workspace-diff')).not.toBeNull()
+  expect(host.querySelector('.workspace-document-path')?.textContent).toBe('notes/card.md')
+  expect(host.querySelector('.workspace-diff-line.is-add')?.textContent).toContain('外部编辑')
+})
+
+it('switches to pending scope and diff view when focusPendingToken increments after mount', async () => {
+  const { host, focusPendingToken } = await mount('managed', false, {
+    focusPendingToken: 0,
+    extraUnchanged: true,
+  })
+  expect(host.querySelector('.workspace-raw')).not.toBeNull()
+  expect(host.querySelector('.workspace-document-path')?.textContent).toBe('notes/a-unchanged.md')
+
+  focusPendingToken.value = 1
+  await nextTick()
+  await vi.waitFor(() => expect(host.querySelector('.workspace-diff')).not.toBeNull())
+
+  const pendingButton = [...host.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes('待处理'),
+  )!
+  expect(pendingButton.getAttribute('aria-pressed')).toBe('true')
+  expect(host.querySelector('.workspace-document-path')?.textContent).toBe('notes/card.md')
+
+  // Switching to version on disk then selecting a modified file in pending scope returns to diff
+  const diskButton = [...host.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes('磁盘上的新版本'),
+  )!
+  diskButton.click()
+  await vi.waitFor(() => expect(host.querySelector('.workspace-raw')).not.toBeNull())
+
+  const fileButton = [...host.querySelectorAll<HTMLButtonElement>('button.workspace-file')].find(
+    (button) => button.textContent?.includes('notes/card.md'),
+  )!
+  fileButton.click()
+  await vi.waitFor(() => expect(host.querySelector('.workspace-diff')).not.toBeNull())
+})
+
+it('uses button semantics outside forms and replaces retired jargon with plain deactivation copy', async () => {
+  const { host } = await mount('managed', true)
+  const invalidSubmits = [
+    ...host.querySelectorAll<HTMLButtonElement>('button[type="submit"]'),
+  ].filter((button) => !button.closest('form'))
+  expect(invalidSubmits).toEqual([])
+
+  const acceptBtn = [...host.querySelectorAll('button')].find((button) =>
+    button.textContent?.includes('接受修改'),
+  )!
+  acceptBtn.click()
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
+  const dialogText = document.querySelector('[role="dialog"]')?.textContent ?? ''
+  expect(dialogText).toContain('停用（保留记录，可恢复）')
+  expect(dialogText).not.toContain('退役')
+})
+
+it('replaces workspace.json with plain language and uses neutral icon when waiting for check', async () => {
+  const { host } = await mount('managed', false, { activeWorkspace: false })
+  expect(host.textContent).toContain('之前用 Repeaty 创建过的学习库文件夹')
+  expect(host.textContent).not.toContain('workspace.json')
+
+  dispose()
+  let releaseScan!: (value: unknown) => void
+  invoke.mockImplementation((command) => {
+    if (command === 'workspace_status') {
+      return Promise.resolve({ epoch: crypto.randomUUID(), active, recent: [], error: null })
+    }
+    return new Promise((resolve) => {
+      releaseScan = resolve
+    })
+  })
+  const workspace = {
+    busy: ref(false),
+    library: shallowRef(fixture()),
+    acceptExternalNote: vi.fn(),
+  } as unknown as ReturnType<typeof useLibrary>
+  const waitingHost = document.createElement('div')
+  document.body.append(waitingHost)
+  const app = createApp(Manager, { workspace })
+  app.mount(waitingHost)
+  dispose = () => app.unmount()
+
+  await vi.waitFor(() =>
+    expect(waitingHost.querySelector('.workspace-empty.is-waiting')).not.toBeNull(),
+  )
+  const waiting = waitingHost.querySelector('.workspace-empty.is-waiting')!
+  expect(waiting.textContent).toContain('等待检查')
+  expect(waiting.querySelector('.lucide-circle-check')).toBeNull()
+  releaseScan({
+    accepted: [],
+    working: [],
+    attention: [],
+    scanHash: 'c'.repeat(64),
+    retired: [],
+    retiredCount: 0,
+  })
 })

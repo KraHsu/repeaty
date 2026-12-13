@@ -126,3 +126,24 @@ it('clears inventory and pending selection when the learning library changes', a
   expect(cancel).toHaveBeenCalled()
   expect(button('检查附件')).toBeDefined()
 })
+it('renders embedded inside advanced maintenance and labels retired refs as 已停用内容', async () => {
+  setLocale('zh-CN')
+  workspaceStatus.value = {
+    epoch: crypto.randomUUID(),
+    active: { id: crypto.randomUUID(), token: crypto.randomUUID(), path: 'D:/fixture' },
+    recent: [],
+    error: null,
+  }
+  const retiredView = view()
+  retiredView.entries[1]!.refs = { retired: 2 }
+  load.mockResolvedValue(retiredView)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp(WorkspaceAttachments, { embedded: true })
+  app.mount(host)
+  unmount = () => app.unmount()
+  expect(host.querySelector('.workspace-attachments-embedded')).not.toBeNull()
+  button('检查附件', host).click()
+  await vi.waitFor(() => expect(host.textContent).toContain('已停用内容'))
+  expect(host.textContent).not.toContain('退役内容')
+})

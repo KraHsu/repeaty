@@ -8,6 +8,7 @@ import {
   X,
   Check,
   CheckCircle2,
+  Clock,
   FileText,
   ChevronDown,
   ArchiveRestore,
@@ -54,6 +55,7 @@ import {
 } from './workspaces'
 const props = defineProps<{
   workspace: ReturnType<typeof useLibrary>
+  focusPendingToken?: number
 }>()
 const emit = defineEmits<{ changed: [] }>()
 const inspector = createInspector()
@@ -132,7 +134,7 @@ const labels: Record<ChangeStatus, string> = {
   'renamed-modified': '改名并修改',
   new: '尚未接受',
   unmanaged: '待添加 · Markdown',
-  unregistered: '缺少身份',
+  unregistered: '缺少 Repeaty 标记',
   pending: '需要检查',
   conflict: '存在冲突',
   missing: '文件缺失',
@@ -159,16 +161,64 @@ async function checkMedia(path: string) {
     if (alive && sequence === mediaCheck) error.value = issue as Error
   }
 }
+function defaultViewMode(file: FileChange | undefined): 'working' | 'diff' {
+  if (fileScope.value !== 'pending' || !file) return 'working'
+  if (file.status === 'modified' || file.status === 'renamed-modified') {
+    return file.reason === 'media-changed' ? 'working' : 'diff'
+  }
+  if (
+    file.status === 'conflict' &&
+    scan.value?.working.some((doc) => doc.path === file.path) &&
+    scan.value?.accepted.some(
+      (doc) =>
+        (doc.id === file.identity?.id && doc.kind === file.identity.kind) || doc.path === file.path,
+    )
+  ) {
+    return 'diff'
+  }
+  return 'working'
+}
+function setFileScope(scope: 'all' | 'pending') {
+  fileScope.value = scope
+  page.value = 1
+  const pool =
+    scope === 'pending' ? files.value.filter((file) => file.status !== 'unchanged') : files.value
+  if (!pool.some((file) => file.path === selected.value)) {
+    const next = pool[0]
+    selected.value = next?.path ?? ''
+    viewMode.value = defaultViewMode(next)
+    if (selected.value) void checkMedia(selected.value)
+  } else if (scope === 'pending') {
+    viewMode.value = defaultViewMode(current.value)
+  }
+}
+function focusPending() {
+  fileScope.value = 'pending'
+  page.value = 1
+  const pendingFiles = files.value.filter((file) => file.status !== 'unchanged')
+  const target = pendingFiles.find((file) => file.path === selected.value) ?? pendingFiles[0]
+  if (target) {
+    selected.value = target.path
+    viewMode.value = defaultViewMode(target)
+    void checkMedia(target.path)
+  } else {
+    selected.value = ''
+    viewMode.value = 'working'
+  }
+}
 function selectFile(path: string) {
   selected.value = path
-  viewMode.value = 'working'
+  const file = files.value.find((entry) => entry.path === path)
+  viewMode.value = defaultViewMode(file)
   void checkMedia(path)
 }
 function reasonText(reason: string) {
   const labels: Record<string, string> = {
-    'registered-identity-removed': '文件中的笔记身份已被移除，请恢复后再接受修改。',
-    'registered-identity-changed': '文件身份与原笔记不同，请检查文件头。',
-    'duplicate-id': '多个文件使用了同一个身份，请保留一份后重新扫描。',
+    'registered-identity-removed':
+      '文件里缺少 Repeaty 标记，无法与原卡片对应。请恢复第一行的标记后再接受修改。',
+    'registered-identity-changed':
+      '文件中的 Repeaty 标记与原卡片不同，无法与原卡片对应，请检查文件开头。',
+    'duplicate-id': '多个文件使用了同一个 Repeaty 标记，请保留一份后重新扫描。',
     'duplicate-path': '文件路径重复，请改名后重新扫描。',
     'confirm-stable-deletion': '磁盘上缺少文件，已接受的内容和学习记录仍保留。',
     'media-changed': '正文引用的附件已变化，接受后保存新的附件版本。',
@@ -235,7 +285,13 @@ async function applyScan(value: WorkspaceScan, changes: FileChange[], resetPage 
   if (!alive || sequence !== displaySequence) return
   files.value = changes
   workspaceAttention.value = value.attention
-  if (!changes.some((file) => file.path === selected.value)) selected.value = changes[0]?.path ?? ''
+  const pool =
+    fileScope.value === 'pending' ? changes.filter((file) => file.status !== 'unchanged') : changes
+  if (!pool.some((file) => file.path === selected.value)) {
+    const next = pool[0]
+    selected.value = next?.path ?? ''
+    viewMode.value = defaultViewMode(next)
+  }
   page.value = resetPage
     ? 1
     : Math.min(page.value, Math.max(1, Math.ceil(filtered.value.length / 50)))
@@ -486,6 +542,13 @@ async function confirmAction() {
   }
 }
 watch(
+  () => props.focusPendingToken,
+  (next, previous) => {
+    if (next && next > 0 && next !== previous) focusPending()
+  },
+  { immediate: true },
+)
+watch(
   [() => workspaceMonitor.value?.changes.value, () => locked.value, action, sourceAction],
   async () => {
     const monitor = workspaceMonitor.value
@@ -529,7 +592,6 @@ onUnmounted(() => {
     <template #actions>
       <UiButton
         variant="secondary"
-        type="submit"
         :disabled="locked || !status"
         @click="run(() => chooseWorkspace('open'))"
       >
@@ -537,7 +599,6 @@ onUnmounted(() => {
       </UiButton>
       <UiButton
         :variant="status?.active ? 'secondary' : 'primary'"
-        type="submit"
         :disabled="locked || !status"
         @click="run(() => chooseWorkspace('create'))"
       >
@@ -552,12 +613,7 @@ onUnmounted(() => {
       <p v-if="error" class="import-warning" role="alert">{{ t(error) }}</p>
       <div v-if="status?.error" class="workspace-card" role="alert">
         <p>{{ t(nativeError(status.error)) }}</p>
-        <UiButton
-          variant="secondary"
-          type="submit"
-          :disabled="locked"
-          @click="run(restoreWorkspace)"
-        >
+        <UiButton variant="secondary" :disabled="locked" @click="run(restoreWorkspace)">
           {{ t('重试') }}
         </UiButton>
       </div>
@@ -577,7 +633,7 @@ onUnmounted(() => {
       <section v-else-if="!workspaceLoading" class="workspace-card workspace-welcome">
         <h2>{{ t('打开文件夹，开始学习') }}</h2>
         <p>{{ t('首次使用请选择空文件夹创建学习库，入门卡组会自动添加。') }}</p>
-        <p>{{ t('已有学习库请选择包含 workspace.json 的文件夹。') }}</p>
+        <p>{{ t('已有学习库请选择之前用 Repeaty 创建过的学习库文件夹。') }}</p>
       </section>
       <WorkspaceRecovery v-if="status && !status.active && !workspaceLoading" standalone />
       <p v-if="workspaceAttention.length" class="import-warning" role="status">
@@ -636,12 +692,7 @@ onUnmounted(() => {
                 type="button"
                 :class="{ selected: fileScope === 'all' }"
                 :aria-pressed="fileScope === 'all'"
-                @click="
-                  () => {
-                    fileScope = 'all'
-                    page = 1
-                  }
-                "
+                @click="setFileScope('all')"
               >
                 {{ t('全部') }} <span class="workspace-scope-count">{{ files.length }}</span>
               </UiButton>
@@ -650,12 +701,7 @@ onUnmounted(() => {
                 type="button"
                 :class="{ selected: fileScope === 'pending' }"
                 :aria-pressed="fileScope === 'pending'"
-                @click="
-                  () => {
-                    fileScope = 'pending'
-                    page = 1
-                  }
-                "
+                @click="setFileScope('pending')"
               >
                 {{ t('待处理') }} <span class="workspace-scope-count">{{ pendingCount }}</span>
               </UiButton>
@@ -685,19 +731,20 @@ onUnmounted(() => {
                 </span>
               </UiButton>
               <p v-if="!visible.length" class="workspace-no-match form-note">
-                {{ t('没有匹配的文件') }}
+                {{
+                  t(
+                    fileScope === 'pending' && !query && !pendingCount
+                      ? '暂无待处理的文件'
+                      : '没有匹配的文件',
+                  )
+                }}
               </p>
             </div>
             <div v-if="pages > 1" class="workspace-actions">
-              <UiButton variant="secondary" type="submit" :disabled="page === 1" @click="page--">
+              <UiButton variant="secondary" :disabled="page === 1" @click="page--">
                 {{ t('上一页') }}</UiButton
               ><span>{{ page }} / {{ pages }}</span
-              ><UiButton
-                variant="secondary"
-                type="submit"
-                :disabled="page === pages"
-                @click="page++"
-              >
+              ><UiButton variant="secondary" :disabled="page === pages" @click="page++">
                 {{ t('下一页') }}
               </UiButton>
             </div>
@@ -716,12 +763,12 @@ onUnmounted(() => {
               <div class="workspace-versions" :aria-label="t('选择文件')">
                 <UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   :class="{ selected: viewMode === 'working' }"
                   :aria-pressed="viewMode === 'working'"
                   @click="viewMode = 'working'"
                 >
-                  {{ t('工作文件') }}</UiButton
+                  {{ t('磁盘上的新版本') }}</UiButton
                 ><UiButton
                   variant="ghost"
                   type="button"
@@ -738,18 +785,17 @@ onUnmounted(() => {
                   ></UiButton
                 ><UiButton
                   variant="ghost"
-                  type="submit"
+                  type="button"
                   :class="{ selected: viewMode === 'accepted' }"
                   :aria-pressed="viewMode === 'accepted'"
                   @click="viewMode = 'accepted'"
                 >
-                  {{ t('已接受版本') }}</UiButton
+                  {{ t('当前学习用的版本') }}</UiButton
                 >
               </div>
               <div class="workspace-actions">
                 <UiButton
                   variant="primary"
-                  type="submit"
                   v-if="canAccept"
                   :disabled="locked"
                   @click="
@@ -764,7 +810,6 @@ onUnmounted(() => {
                 </UiButton>
                 <UiButton
                   variant="danger"
-                  type="submit"
                   v-if="canRemove"
                   :disabled="locked"
                   @click="run(() => prepare('remove'))"
@@ -776,6 +821,13 @@ onUnmounted(() => {
             <div v-if="current" class="workspace-document-body">
               <p v-if="current?.reason" class="workspace-reason" role="status">
                 {{ reasonText(current.reason) }}
+              </p>
+              <p
+                v-else-if="current?.status === 'unregistered'"
+                class="workspace-reason"
+                role="status"
+              >
+                {{ t('文件里缺少 Repeaty 标记，无法与原卡片对应。接受后会为它分配新标记。') }}
               </p>
               <p
                 v-if="current?.identity?.kind === 'source' && current.status !== 'unchanged'"
@@ -816,17 +868,18 @@ onUnmounted(() => {
                 v-else
                 class="workspace-raw"
                 tabindex="0"
-                :aria-label="t(viewMode === 'accepted' ? '已接受版本' : '工作文件')"
+                :aria-label="t(viewMode === 'accepted' ? '当前学习用的版本' : '磁盘上的新版本')"
                 >{{ raw }}</pre>
             </div>
             <div v-else class="workspace-empty">
               <FileText :size="28" aria-hidden="true" />
-              <p>{{ t('选择左侧文件，查看工作文件与已接受版本。') }}</p>
+              <p>{{ t('选择左侧文件，对比磁盘上的新版本与当前学习用的版本。') }}</p>
             </div>
           </div>
         </div>
-        <div v-else class="workspace-empty">
-          <CheckCircle2 :size="28" aria-hidden="true" />
+        <div v-else class="workspace-empty" :class="{ 'is-waiting': !scan }">
+          <CheckCircle2 v-if="scan" :size="28" aria-hidden="true" />
+          <Clock v-else :size="28" aria-hidden="true" />
           <p>{{ t(scan ? '目录中暂无可检查的文件' : '等待检查') }}</p>
         </div>
       </section>
@@ -874,7 +927,6 @@ onUnmounted(() => {
                 </div>
                 <UiButton
                   variant="secondary"
-                  type="submit"
                   :disabled="locked"
                   @click="run(() => prepare('restore', entry.id))"
                 >
@@ -885,7 +937,6 @@ onUnmounted(() => {
             <div v-if="archived.total > 50" class="workspace-actions">
               <UiButton
                 variant="secondary"
-                type="submit"
                 :disabled="locked || archivePage === 1"
                 @click="run(() => loadArchive(archivePage - 1))"
               >
@@ -893,7 +944,6 @@ onUnmounted(() => {
               ><span>{{ archivePage }} / {{ Math.ceil(archived.total / 50) }}</span
               ><UiButton
                 variant="secondary"
-                type="submit"
                 :disabled="locked || archivePage * 50 >= archived.total"
                 @click="run(() => loadArchive(archivePage + 1))"
               >
@@ -940,16 +990,10 @@ onUnmounted(() => {
           }}
         </p>
         <div class="workspace-actions workspace-confirm">
-          <UiButton
-            variant="secondary"
-            type="submit"
-            :disabled="locked"
-            @click="sourceAction = undefined"
-          >
+          <UiButton variant="secondary" :disabled="locked" @click="sourceAction = undefined">
             {{ t('取消') }}</UiButton
           ><UiButton
             variant="primary"
-            type="submit"
             :disabled="locked || !sourceProposal || 'error' in sourceProposal"
             @click="run(confirmSource)"
           >
@@ -1025,27 +1069,30 @@ onUnmounted(() => {
           </p>
           <p v-else-if="proposal?.plan" class="workspace-plan">
             {{
-              t('保留 {keep} 张，恢复 {restore} 张，新增 {create} 张，退役 {retire} 张。', {
-                keep: proposal.plan.keep,
-                restore: proposal.plan.restore,
-                create: proposal.plan.create,
-                retire: proposal.plan.retire,
-              })
+              t(
+                '保留 {keep} 张，恢复 {restore} 张，新增 {create} 张，停用 {retire} 张（保留记录，可恢复）。',
+                {
+                  keep: proposal.plan.keep,
+                  restore: proposal.plan.restore,
+                  create: proposal.plan.create,
+                  retire: proposal.plan.retire,
+                },
+              )
             }}
           </p>
-          <p>{{ t('退役卡片不再进入复习，历史记录保留；重新添加相同方向或挖空编号时恢复。') }}</p>
+          <p>
+            {{
+              t(
+                '停用（保留记录，可恢复）的卡片不再进入复习，历史记录保留；重新添加相同方向或挖空编号时恢复。',
+              )
+            }}
+          </p>
         </template>
         <div class="workspace-actions workspace-confirm">
-          <UiButton
-            variant="secondary"
-            type="submit"
-            :disabled="locked"
-            @click="action = undefined"
-          >
+          <UiButton variant="secondary" :disabled="locked" @click="action = undefined">
             {{ t('取消') }}</UiButton
           ><UiButton
-            variant="primary"
-            type="submit"
+            :variant="action.mode === 'remove' ? 'danger' : 'primary'"
             :disabled="locked || (action.mode !== 'remove' && (!proposal || 'error' in proposal))"
             @click="run(confirmAction)"
           >
@@ -1084,3 +1131,8 @@ onUnmounted(() => {
   </AppPage>
 </template>
 <style scoped src="../styles/workspace.css"></style>
+<style scoped>
+.workspace-empty.is-waiting > svg {
+  color: var(--ui-text-muted);
+}
+</style>
