@@ -1,3 +1,5 @@
+import type { NuxtUIOptions } from '@nuxt/ui/vite'
+
 /** Shared by every edition; Nuxt UI owns control, focus and interaction styling. */
 export const ui = {
   colors: { primary: 'sage', neutral: 'zinc' },
@@ -12,6 +14,36 @@ export const ui = {
       base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] placeholder:text-muted transition-colors duration-200 ease-out',
     },
     variants: { size: { md: { base: 'text-sm' } } },
+  },
+  inputNumber: {
+    defaultVariants: {
+      color: 'neutral',
+    },
+    slots: {
+      base: 'min-h-[var(--ui-control-height)] rounded-[var(--radius-sm)] placeholder:text-muted transition-colors duration-200 ease-out',
+    },
+    variants: {
+      size: {
+        md: { base: 'text-sm' },
+      },
+      orientation: {
+        horizontal: {
+          increment:
+            '[&>button]:min-h-0 [&>button]:h-6 [&>button]:w-6 [&>button]:p-0 [&>button]:justify-center [&>button]:text-[var(--ui-text-muted)] [&>button:hover:not(:disabled)]:text-[var(--ui-text)] [&>button:disabled]:opacity-35',
+          decrement:
+            '[&>button]:min-h-0 [&>button]:h-6 [&>button]:w-6 [&>button]:p-0 [&>button]:justify-center [&>button]:text-[var(--ui-text-muted)] [&>button:hover:not(:disabled)]:text-[var(--ui-text)] [&>button:disabled]:opacity-35',
+        },
+        vertical: {
+          increment:
+            'top-px bottom-1/2 end-px pe-0 scale-100 w-[22px] border-s border-b border-[var(--ui-border-muted)] [&>button]:min-h-0 [&>button]:h-full [&>button]:w-full [&>button]:p-0 [&>button]:justify-center [&>button]:rounded-none [&>button]:rounded-se-[calc(var(--radius-sm)-1px)] [&>button]:text-[var(--ui-text-muted)] [&>button:hover:not(:disabled)]:text-[var(--ui-text)] [&>button:hover:not(:disabled)]:bg-[var(--app-fill-subtle)] [&>button:active:not(:disabled)]:bg-[var(--app-fill-hover)] [&>button:disabled]:opacity-35 [&_[data-slot=leadingIcon]]:size-3',
+          decrement:
+            'top-1/2 bottom-px end-px pe-0 scale-100 w-[22px] border-s border-[var(--ui-border-muted)] [&>button]:min-h-0 [&>button]:h-full [&>button]:w-full [&>button]:p-0 [&>button]:justify-center [&>button]:rounded-none [&>button]:rounded-ee-[calc(var(--radius-sm)-1px)] [&>button]:text-[var(--ui-text-muted)] [&>button:hover:not(:disabled)]:text-[var(--ui-text)] [&>button:hover:not(:disabled)]:bg-[var(--app-fill-subtle)] [&>button:active:not(:disabled)]:bg-[var(--app-fill-hover)] [&>button:disabled]:opacity-35 [&_[data-slot=leadingIcon]]:size-3',
+        },
+      },
+    },
+    compoundVariants: [
+      { orientation: 'vertical', increment: true, size: 'md', class: { base: 'pe-8' } },
+    ],
   },
   formField: {
     slots: {
@@ -106,4 +138,4 @@ export const ui = {
         'z-[1200] rounded-[var(--radius-md)] border border-[var(--ui-border-accented)] shadow-(--shadow-popover)',
     },
   },
-} as const
+} satisfies NonNullable<NuxtUIOptions['ui']>
