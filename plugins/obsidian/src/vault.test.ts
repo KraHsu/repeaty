@@ -91,4 +91,93 @@ describe('Obsidian vault conversion', () => {
       ),
     ).rejects.toThrow('暂时为空')
   })
+  it('escapes parentheses in generated destinations and parses balanced/escaped/angle-bracket parens', () => {
+    const paths = new Set([
+      'A.md',
+      'Notes (2026)/B (1).md',
+      'assets/fig(1).png',
+      'assets/pic (2).png',
+    ])
+    const result = convertLinks(
+      [
+        '[[Notes (2026)/B (1)#Sec (1)|Link]]',
+        '![a](assets/fig(1).png)',
+        '![b](assets/fig\\(1\\).png)',
+        '![c](<assets/pic (2).png>)',
+        '`` `[[Notes (2026)/B (1)]]` ``',
+      ].join('\n'),
+      'A.md',
+      paths,
+    )
+    expect(result.text).toContain(
+      '[Link](repeaty-source:Notes%20%282026%29%2FB%20%281%29.md#Sec%20%281%29)',
+    )
+    expect(result.text).toContain('![a](repeaty-resource:assets/fig%281%29.png)')
+    expect(result.text).toContain('![b](repeaty-resource:assets/fig%281%29.png)')
+    expect(result.text).toContain('![c](repeaty-resource:assets/pic%20%282%29.png)')
+    expect(result.text).toContain('`` `[[Notes (2026)/B (1)]]` ``')
+    expect(result.resources).toEqual(['assets/fig(1).png', 'assets/pic (2).png'])
+  })
+  it('checks abort right after reading each attachment and enforces the 128 MiB limit inside the attachment loop', async () => {
+    const abort = new AbortController()
+    const abortRead = vi.fn(async (path: string) => {
+      if (path === 'a.png') abort.abort()
+      return new Blob([path === 'N.md' ? '# N\n![[a.png]] ![[b.png]]' : 'img'])
+    })
+    await expect(
+      scanVault(
+        {
+          files: [
+            { path: 'N.md', size: 24 },
+            { path: 'a.png', size: 3 },
+            { path: 'b.png', size: 3 },
+          ],
+          read: abortRead,
+        },
+        { signal: abort.signal, progress() {}, async yield() {} },
+      ),
+    ).rejects.toThrow()
+    expect(abortRead.mock.calls.map(([path]) => path)).toEqual(['N.md', 'a.png'])
+
+    // 15 attachments of 9 MiB each (>128 MiB total) must stop inside the loop instead of reading all 15.
+    const names = Array.from({ length: 15 }, (_, index) => `img-${index}.png`)
+    const noteText = `# Many\n${names.map((name) => `![[${name}]]`).join('\n')}`
+    const nineMiB = new Uint8Array(9 * 1024 * 1024)
+    const batchRead = vi.fn(async (path: string) =>
+      path === 'N.md' ? new Blob([noteText]) : new Blob([nineMiB]),
+    )
+    await expect(
+      scanVault(
+        {
+          files: [
+            { path: 'N.md', size: noteText.length },
+            // Deliberately under-report metadata.size to also verify runtime raw.size enforcement inside loop!
+            ...names.map((path) => ({ path, size: 1 })),
+          ],
+          read: batchRead,
+        },
+        { signal: new AbortController().signal, progress() {}, async yield() {} },
+      ),
+    ).rejects.toThrow('128 MiB')
+    // Must stop on the 15th read? 14 * 9 = 126 MiB <= 128 MiB, 15th makes 135 MiB > 128 MiB!
+    // Let's also verify with 20 attachments that it stops at 15 (1 note + 15 attachments = 16 reads, NOT 21).
+    const twenty = Array.from({ length: 20 }, (_, index) => `big-${index}.png`)
+    const bigNote = `# Big\n${twenty.map((name) => `![[${name}]]`).join('\n')}`
+    const bigRead = vi.fn(async (path: string) =>
+      path === 'N.md' ? new Blob([bigNote]) : new Blob([nineMiB]),
+    )
+    await expect(
+      scanVault(
+        {
+          files: [
+            { path: 'N.md', size: bigNote.length },
+            ...twenty.map((path) => ({ path, size: 1 })),
+          ],
+          read: bigRead,
+        },
+        { signal: new AbortController().signal, progress() {}, async yield() {} },
+      ),
+    ).rejects.toThrow('128 MiB')
+    expect(bigRead).toHaveBeenCalledTimes(16)
+  })
 })

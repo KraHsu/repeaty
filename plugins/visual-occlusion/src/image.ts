@@ -42,12 +42,14 @@ export function imageInfo(bytes: Uint8Array): ImageInfo {
     }
   } else if (bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
     let index = 2
-    while (index + 4 <= bytes.length) {
+    while (index < bytes.length) {
       if (bytes[index++] !== 0xff) throw new Error('图片头损坏。')
-      while (bytes[index] === 0xff) index++
+      while (index < bytes.length && bytes[index] === 0xff) index++
+      if (index >= bytes.length) break
       const marker = bytes[index++]!
       if (marker === 0xd9 || marker === 0xda) break
       if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
+      if (index + 2 > bytes.length) break
       const size = view.getUint16(index)
       if (size < 2 || index + size > bytes.length) break
       if (
@@ -79,9 +81,27 @@ export function imageInfo(bytes: Uint8Array): ImageInfo {
 export async function inspectImage(blob: Blob, signal?: AbortSignal) {
   if (!blob.size || blob.size > MAX_IMAGE_BYTES) throw new Error('图片文件最大 10 MiB。')
   signal?.throwIfAborted()
-  const info = imageInfo(new Uint8Array(await blob.slice(0, 512 * 1024).arrayBuffer()))
+  const initialLimit = 512 * 1024
+  const head = new Uint8Array(await blob.slice(0, initialLimit).arrayBuffer())
   signal?.throwIfAborted()
-  return info
+  try {
+    return imageInfo(head)
+  } catch (cause) {
+    // Large EXIF/XMP/ICC segments in a JPEG can push the SOF marker past the first 512 KiB.
+    if (
+      blob.size > initialLimit &&
+      head.length >= 2 &&
+      head[0] === 0xff &&
+      head[1] === 0xd8 &&
+      cause instanceof Error &&
+      cause.message.startsWith('无法读取图片尺寸')
+    ) {
+      const full = new Uint8Array(await blob.arrayBuffer())
+      signal?.throwIfAborted()
+      return imageInfo(full)
+    }
+    throw cause
+  }
 }
 export async function cropImage(blob: Blob, rect: import('./model').Rect): Promise<Blob> {
   if (!validRect(rect)) throw new Error('无效图片区域。')

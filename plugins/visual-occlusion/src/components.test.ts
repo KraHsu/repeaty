@@ -8,6 +8,8 @@ import FormulaSurface from './FormulaSurface.vue'
 import VisualTool from './VisualTool.vue'
 import NoteEditor from './NoteEditor.vue'
 import ImageSurface from './ImageSurface.vue'
+import ImageReader from './ImageReader.vue'
+import RegionEditor from './RegionEditor.vue'
 import Question from './Question.vue'
 import { formulaLeaves, renderFormula, RENDERER } from './formula'
 import type { QuestionProps } from '@repeaty/plugin-api'
@@ -296,5 +298,79 @@ describe('visual authoring and review', () => {
         height: expect.closeTo(0.3),
       }),
     )
+  })
+  it('delays download Blob URL revocation by 60 seconds in ImageReader', async () => {
+    vi.useFakeTimers()
+    try {
+      const revokeSpy = vi.mocked(URL.revokeObjectURL)
+      const root = mount(ImageReader, {
+        workspaceScope: 'scope',
+        material: source,
+        text: 'cell.png',
+        original: new Blob([png().buffer as ArrayBuffer], { type: 'image/png' }),
+        onSelect: vi.fn(),
+      })
+      await settle()
+      revokeSpy.mockClear()
+      button(root, '保存原件').click()
+      await settle()
+      vi.advanceTimersByTime(1000)
+      expect(revokeSpy).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(59_000)
+      expect(revokeSpy).toHaveBeenCalledWith('blob:visual')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('guards against NaN coordinates in RegionEditor and zero-sized surfaces in ImageSurface', async () => {
+    const update = vi.fn()
+    const editor = mount(RegionEditor, {
+      modelValue: imageData(),
+      blob: new Blob([png().buffer as ArrayBuffer]),
+      'onUpdate:modelValue': update,
+    })
+    await settle()
+    const numberInput = editor.querySelector<HTMLInputElement>('input[type="number"]')!
+    expect(numberInput).toBeDefined()
+    numberInput.value = ''
+    numberInput.dispatchEvent(new Event('input', { bubbles: true }))
+    numberInput.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    expect(update).not.toHaveBeenCalled()
+
+    const add = vi.fn()
+    const surfaceRoot = mount(ImageSurface, {
+      blob: new Blob([png().buffer as ArrayBuffer]),
+      editable: true,
+      onAdd: add,
+    })
+    await settle()
+    const stage = surfaceRoot.querySelector<HTMLElement>('.vo-stage')!
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    } as DOMRect)
+    stage.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 20,
+        button: 0,
+      }),
+    )
+    stage.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        pointerId: 1,
+        clientX: 50,
+        clientY: 60,
+        button: 0,
+      }),
+    )
+    await settle()
+    expect(add).not.toHaveBeenCalled()
   })
 })

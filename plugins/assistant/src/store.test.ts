@@ -9,7 +9,11 @@ describe('session and attachment persistence', () => {
         return structuredClone(values.get(id))
       },
       async set(id, value) {
-        if (fail && id.endsWith('-1')) throw new Error('Disk full')
+        if (fail && value !== undefined && id.endsWith('-1')) throw new Error('Disk full')
+        if (value === undefined) {
+          values.delete(id)
+          return
+        }
         expect(JSON.stringify(value).length).toBeLessThan(2 * 1024 * 1024)
         values.set(id, structuredClone(value))
       },
@@ -22,11 +26,27 @@ describe('session and attachment persistence', () => {
       createdAt: '',
     })
     await store.save(thread)
+    const firstChunkKeys = [...values.keys()].filter((key) =>
+      key.startsWith('message-long-message-'),
+    )
+    expect(firstChunkKeys.length).toBeGreaterThan(1)
     expect((await store.load(thread.id)).messages[0]?.text).toHaveLength(4 * 1024 * 1024)
     fail = true
     thread.messages[0]!.text = 'B'.repeat(4 * 1024 * 1024)
     await expect(store.save(thread)).rejects.toThrow('storage')
     expect((await store.load(thread.id)).messages[0]?.text.startsWith('A')).toBe(true)
+    expect([...values.keys()].filter((key) => key.startsWith('message-long-message-'))).toEqual(
+      firstChunkKeys,
+    )
+    // Saving a new >1 MiB revision deletes the superseded revision's chunk keys.
+    fail = false
+    await store.save(thread)
+    const secondChunkKeys = [...values.keys()].filter((key) =>
+      key.startsWith('message-long-message-'),
+    )
+    expect(secondChunkKeys.length).toBe(firstChunkKeys.length)
+    for (const oldKey of firstChunkKeys) expect(values.has(oldKey)).toBe(false)
+    expect((await store.load(thread.id)).messages[0]?.text.startsWith('B')).toBe(true)
   })
   it('splits a 3 MiB image into bounded files and reloads exact bytes', async () => {
     const files = new Map<string, string>()

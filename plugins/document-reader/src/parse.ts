@@ -130,7 +130,11 @@ export async function parseEpub(
       context.progress?.(index, spine.length, `读取章节 ${index + 1} / ${spine.length}`)
       const cleaned = cleanHtml(decode(await read(path)), path, available, `第 ${index + 1} 章`)
       book.chapters.push(cleaned.chapter)
-      book.resources.push(...cleaned.embedded)
+      for (const embedded of cleaned.embedded) {
+        total += embedded.bytes.byteLength
+        if (total > limits.totalBytes) throw new Error('EPUB 解压大小超过 64 MiB。')
+        book.resources.push(embedded)
+      }
       if (cleaned.missing.length)
         book.warnings.push(
           `${cleaned.chapter.title}：${cleaned.missing.length} 个外部或缺失资源未加载。`,
@@ -222,6 +226,10 @@ export async function parseHtml(
       .at(-1)!
       .replace(/\.html?$/i, ''),
   )
+  for (const embedded of cleaned.embedded) {
+    total += embedded.bytes.byteLength
+    if (total > limits.totalBytes) throw new Error('HTML 配套资源超过大小限制。')
+  }
   return {
     kind: 'html',
     title: cleaned.chapter.title,

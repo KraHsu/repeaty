@@ -16,8 +16,17 @@ const control = defineComponent({
   },
 })
 export const UiButton = control,
-  UiCollapsible = control,
   UiSelect = control
+export const UiCollapsible = defineComponent({
+  inheritAttrs: false,
+  setup(_, { attrs, slots }) {
+    return () =>
+      h('div', attrs, [
+        h('div', { 'data-collapsible-trigger': '' }, slots.default?.()),
+        h('div', { 'data-collapsible-content': '' }, slots.content?.()),
+      ])
+  },
+})
 export const UiInput = defineComponent({
   setup(_, { attrs }) {
     return () => h('input', attrs)

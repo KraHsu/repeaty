@@ -101,3 +101,26 @@ it('ignores cancelled preview responses and never applies after page unmount', a
   expect(root.querySelectorAll('textarea')).toHaveLength(0)
   expect(materials.editContent).not.toHaveBeenCalled()
 })
+it('does not self-abort prepare() when refresh() switches away from a deleted selected material', async () => {
+  vi.mocked(runCleanup).mockResolvedValue('保留材料')
+  const { root, click } = await mount()
+  const replacement = {
+    id: 'replacement',
+    versionId: 'v2',
+    title: '新材料',
+    format: 'markdown' as const,
+  }
+  materials.snapshot.mockReturnValue({
+    workspaceScope: 'library',
+    revision: 5,
+    sources: [replacement],
+    decks: [],
+  })
+  materials.get.mockResolvedValue({ material: replacement, text: '保留材料 ' })
+  click('预览清理')
+  await settle()
+  expect([...root.querySelectorAll('textarea')].map((item) => item.value)).toEqual([
+    '保留材料 ',
+    '保留材料',
+  ])
+})

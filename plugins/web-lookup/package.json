@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "repeaty-plugin .",
+    "dev": "repeaty-plugin . --watch",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "test": "vitest run --config vitest.config.ts"
   },

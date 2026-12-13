@@ -27,4 +27,34 @@ describe('image import bounds', () => {
       inspectImage(new Blob([png().buffer as ArrayBuffer]), controller.signal),
     ).rejects.toThrow()
   })
+  it('handles truncated JPEG fill bytes without RangeError and inspects JPEGs with SOF past 512 KiB', async () => {
+    for (const truncated of [
+      new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xff, 0xc0]),
+      new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xff, 0xff]),
+      new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00]),
+    ]) {
+      expect(() => imageInfo(truncated)).toThrow('无法读取图片尺寸')
+    }
+    // Build a valid JPEG with >512 KiB of APP1 metadata segments before SOF0.
+    const segmentPayloadSize = 60_000
+    const segmentCount = 10
+    const segmentLen = segmentPayloadSize + 2
+    const chunks: Uint8Array[] = [new Uint8Array([0xff, 0xd8])]
+    for (let i = 0; i < segmentCount; i++) {
+      const seg = new Uint8Array(2 + segmentLen)
+      seg[0] = 0xff
+      seg[1] = 0xe1
+      seg[2] = (segmentLen >> 8) & 0xff
+      seg[3] = segmentLen & 0xff
+      chunks.push(seg)
+    }
+    chunks.push(new Uint8Array([0xff, 0xc0, 0x00, 0x08, 0x08, 0x00, 0x64, 0x00, 0xc8, 0x03]))
+    const blob = new Blob(chunks as BlobPart[], { type: 'image/jpeg' })
+    expect(blob.size).toBeGreaterThan(512 * 1024)
+    await expect(inspectImage(blob)).resolves.toEqual({
+      width: 200,
+      height: 100,
+      type: 'image/jpeg',
+    })
+  })
 })

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare:assets": "node prepare-assets.mjs",
     "build": "repeaty-plugin .",
     "dev": "repeaty-plugin . --watch",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",

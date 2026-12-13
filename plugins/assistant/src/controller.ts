@@ -57,6 +57,7 @@ export class ConversationController {
     }
     let assistant: Message | undefined
     let accepted = false
+    let persistenceError: unknown
     thread.error = undefined
     this.notify()
     try {
@@ -116,7 +117,6 @@ export class ConversationController {
           return result.result
         }
         let checkpoint = Date.now()
-        let persistenceError: unknown
         const reply = await this.provider.complete(
           {
             requestId: uid(),
@@ -162,8 +162,13 @@ export class ConversationController {
         if (round === 23) throw new AssistantError('tool-limit')
       }
     } catch (error) {
-      thread.error = signal.aborted ? 'interrupted' : safeError(error)
-      if (assistant) assistant.status = signal.aborted ? 'interrupted' : 'failed'
+      thread.error = persistenceError
+        ? safeError(persistenceError)
+        : signal.aborted
+          ? 'interrupted'
+          : safeError(error)
+      if (assistant)
+        assistant.status = !persistenceError && signal.aborted ? 'interrupted' : 'failed'
       // Keep the submitted draft available after interruption/failure. Never overwrite newer text.
       if (!thread.draft) thread.draft = draft
       if (!thread.draftImages.length) thread.draftImages = images

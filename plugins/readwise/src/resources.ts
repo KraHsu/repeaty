@@ -45,7 +45,11 @@ function resolvePath(from: string, raw: string) {
   const result = parts.join('/')
   return allowedPath(result) ? result : undefined
 }
-const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+const encodePath = (path: string) =>
+  path
+    .split('/')
+    .map((segment) => encodeURIComponent(segment).replaceAll('(', '%28').replaceAll(')', '%29'))
+    .join('/')
 
 /** Only URL destinations are replaced. Examples and original prose remain unchanged. */
 function markdownResources(text: string, resolve: (url: string) => string | undefined) {

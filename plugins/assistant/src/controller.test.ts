@@ -121,6 +121,47 @@ describe('assistant conversations', () => {
     expect(thread.error).toBe('storage')
   })
 
+  it('reports storage instead of interrupted when a streaming checkpoint save fails', async () => {
+    const base = memory()
+    let failCheckpoint = false
+    const { controller, thread } = setup(
+      {
+        async complete(request, emit) {
+          const nowSpy = vi.spyOn(Date, 'now')
+          const start = Date.now()
+          nowSpy.mockReturnValue(start + 2000)
+          failCheckpoint = true
+          try {
+            emit({ type: 'delta', text: '流式回复片段' })
+            await new Promise<void>((_resolve, reject) =>
+              request.signal.addEventListener(
+                'abort',
+                () => reject(new DOMException('Aborted', 'AbortError')),
+                { once: true },
+              ),
+            )
+            return { text: '', toolCalls: [] }
+          } finally {
+            nowSpy.mockRestore()
+          }
+        },
+      },
+      {
+        get: base.data.get,
+        async set(id, value) {
+          if (failCheckpoint) {
+            failCheckpoint = false
+            throw new Error('Disk full on checkpoint')
+          }
+          await base.data.set(id, value)
+        },
+      },
+    )
+    await controller.send(thread, profile)
+    expect(thread.error).toBe('storage')
+    expect(thread.messages.at(-1)?.status).toBe('failed')
+  })
+
   it('does not execute duplicate calls and keeps unknown provider failure details out of storage', async () => {
     const { controller, thread, tools } = setup({
       async complete() {

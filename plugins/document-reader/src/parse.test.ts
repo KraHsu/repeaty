@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseEpub, parseHtml } from './parse'
 import { cleanHtml } from './html'
 import { candidates } from './import'
+import { limits } from './model'
 import { cleanPath, resolvePath } from './path'
 import { archive, epubFiles, pixel } from '../test/fixtures'
 
@@ -71,6 +72,35 @@ describe('EPUB imports', () => {
     await expect(
       parseEpub(await archive(epubFiles()), 'book.epub', { signal: controller.signal }),
     ).rejects.toThrow()
+  })
+  it('charges decoded embedded data: image bytes against limits.totalBytes', async () => {
+    const payload = new Uint8Array(6000).fill(0x5a)
+    let binary = ''
+    for (let index = 0; index < payload.length; index++)
+      binary += String.fromCharCode(payload[index]!)
+    const encoded = btoa(binary)
+    const files = epubFiles()
+    files['OPS/chapter1.xhtml'] =
+      `<html><head><title>第一章</title></head><body><p>文字</p><img src="data:image/png;base64,${encoded}"/></body></html>`
+    const bytes = await archive(files)
+    const uncompressedSize = Object.values(files).reduce(
+      (sum, entry) =>
+        sum +
+        (typeof entry === 'string' ? new TextEncoder().encode(entry).byteLength : entry.byteLength),
+      0,
+    )
+    const originalTotal = limits.totalBytes
+    try {
+      // Zip entries alone fit under the limit, but decoded embedded image bytes push total over.
+      limits.totalBytes = uncompressedSize + Math.floor(payload.byteLength / 2)
+      await expect(parseEpub(bytes, 'embedded.epub')).rejects.toThrow('64 MiB')
+      // With enough budget for both zip entries and decoded embedded image bytes, parsing succeeds.
+      limits.totalBytes = uncompressedSize + payload.byteLength + 64
+      const book = await parseEpub(bytes, 'embedded.epub')
+      expect(book.resources.some((resource) => resource.path.startsWith('__embedded/'))).toBe(true)
+    } finally {
+      limits.totalBytes = originalTotal
+    }
   })
 })
 describe('HTML imports', () => {

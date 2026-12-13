@@ -19,6 +19,10 @@ describe('source formula spans', () => {
     expect(() => renderFormula('x'.repeat(8001))).toThrow('8000')
     expect(renderFormula('\\href{javascript:alert(1)}{x}')).not.toContain('href=')
   })
+  it('requires at least three tildes for fenced code blocks without swallowing lines starting with ~ or ~~', () => {
+    const text = '~10 minutes, $x+1$\n~~strike~~ $y+2$\n~~~\n$$ignored$$\n~~~\n$z+3$'
+    expect(formulas(text).map((item) => item.latex)).toEqual(['x+1', 'y+2', 'z+3'])
+  })
 })
 describe('rendered DOM leaf selection', () => {
   it('selects the rendered denominator rather than LaTeX text offsets', () => {
