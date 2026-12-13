@@ -128,6 +128,7 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
   await files(page)
   // A newly occupied path is preserved; restoration can choose a different file name.
   await writeFile(join(directory, path), 'This is another file')
+  await page.locator('.workspace-retired .workspace-management-toggle').click()
   await page
     .locator('.workspace-retired-entry')
     .filter({ hasText: path })

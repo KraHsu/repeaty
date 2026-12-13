@@ -47,6 +47,9 @@ test('workspace file review remains readable at desktop and narrow widths', asyn
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await page.locator('.workspace-manager h1').scrollIntoViewIfNeeded()
+  await page
+    .locator('.workspace-manager')
+    .getByRole('heading', { name: '学习库', exact: true })
+    .scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('workspace-dark-1440.png'), fullPage: true })
 })

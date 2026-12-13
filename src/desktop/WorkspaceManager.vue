@@ -879,7 +879,10 @@ onUnmounted(() => {
 
       <WorkspaceRecovery v-if="status && !status.active && !workspaceLoading" standalone />
 
-      <section v-if="recentEntries.length" class="workspace-card workspace-recent-card">
+      <section
+        v-if="recentEntries.length"
+        class="workspace-card workspace-recent workspace-recent-card"
+      >
         <h2 class="workspace-recent-heading">
           <History :size="18" aria-hidden="true" />
           <span>{{ t('最近打开') }}</span>
