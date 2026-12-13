@@ -123,17 +123,15 @@ export async function loadWorkspaceStatus() {
 }
 export function initializeWorkspaces() {
   if (boot) return boot
-  const attempt = (async () => {
-    try {
-      await loadWorkspaceStatus()
-      await hydrateSettings()
-    } catch (error) {
+  const attempt: Promise<void> = loadWorkspaceStatus()
+    .then(hydrateSettings)
+    .catch((error) => {
       if (boot === attempt) boot = undefined
       throw error
-    } finally {
+    })
+    .finally(() => {
       workspaceLoading.value = false
-    }
-  })()
+    })
   boot = attempt
   return attempt
 }

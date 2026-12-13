@@ -675,7 +675,7 @@ it('continues a valid update even if the old plugin cleanup rejects', async () =
 it('invokes onPublish synchronously before mutating installations and rolls back if onPublish throws', async () => {
   const value = runtime()
   const events: string[] = []
-  let publishedId = ''
+  let publishedId: string | undefined = ''
   const stop = watch(
     () => value.installations.map((entry) => entry.instanceId),
     (ids) => {

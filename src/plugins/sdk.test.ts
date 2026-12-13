@@ -109,9 +109,9 @@ it('awaits pluginData reads/writes with post-await lifetime guards and UTF-8 byt
   let finishRead!: (value: unknown) => void
   host.readPluginData.mockImplementationOnce(
     () =>
-      new Promise((resolve) => {
+      new Promise<unknown>((resolve) => {
         finishRead = resolve
-      }),
+      }) as Promise<{ kept: boolean }>,
   )
   const pendingRead = api.pluginData.get('card', 'local:workspace:demo')
   switchScope()
