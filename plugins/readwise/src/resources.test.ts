@@ -112,3 +112,15 @@ it('rejects oversized attachments before reading and aborts a late attachment re
     name: 'AbortError',
   })
 })
+it('escapes parentheses in local asset paths so Markdown image destinations stay valid', async () => {
+  const input = directory({
+    'Books/A.html': '<h1>A</h1><img src="../assets/fig (1).png" alt="图">',
+    'Books/B.md': '# B\n![图](<../assets/fig (1).png>)',
+    'assets/fig (1).png': new Blob(['image']),
+  })
+  const { items } = await scanExportDirectory(input, context())
+  for (const item of items) {
+    expect(item.text).toContain('![图](repeaty-resource:assets/fig%20%281%29.png)')
+    expect(item.resources?.map((resource) => resource.path)).toEqual(['assets/fig (1).png'])
+  }
+})

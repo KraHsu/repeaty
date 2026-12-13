@@ -1,27 +1,30 @@
 import { expect, it, vi } from 'vitest'
+import type { PluginHttpRequest } from '@repeaty/plugin-api'
 import { abortableDelay, createReadwiseApi, retryDelay } from './api'
 function fixture(
   pages: (url: string, count: number) => unknown = () => ({ nextPageCursor: null, results: [] }),
 ) {
   let count = 0
-  const native = vi.fn(async (operation: string, payload: unknown): Promise<unknown> => {
+  const native = vi.fn(async (operation: string, _payload: unknown): Promise<unknown> => {
     if (operation === 'secrets')
       return { slots: [{ slot: 'readwise', origin: 'https://readwise.io', revision: 2 }] }
-    const url = (payload as { url: string }).url
-    return {
+    throw new Error(`Unexpected native operation: ${operation}`)
+  })
+  const request = vi.fn(
+    async (input: PluginHttpRequest, _signal?: AbortSignal): Promise<unknown> => ({
       status: 200,
-      body: JSON.stringify(pages(url, count++)),
+      body: JSON.stringify(pages(input.url, count++)),
       headers: {},
       credentialRevision: 2,
       currentCredentialRevision: 2,
-    }
-  })
+    }),
+  )
   const wait = vi.fn(async () => {})
   const context = { signal: new AbortController().signal, progress: vi.fn(), yield: async () => {} }
-  return { api: createReadwiseApi(native, wait), native, wait, context }
+  return { api: createReadwiseApi(native, request, wait), native, request, wait, context }
 }
-it('keeps the token in a device slot and sends only a secret reference for GET calls', async () => {
-  const { api, native, context } = fixture()
+it('keeps the token in a device slot and sends only a secret reference with AbortSignal for GET calls', async () => {
+  const { api, native, request, context } = fixture()
   await api.configure('sample-token')
   expect(native.mock.calls[0]).toEqual([
     'secrets',
@@ -33,8 +36,8 @@ it('keeps the token in a device slot and sends only a secret reference for GET c
     },
   ])
   await api.scan('reader', context)
-  const call = native.mock.calls.find(([operation]) => operation === 'http')!
-  expect(call[1]).toMatchObject({
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request.mock.calls[0]?.[0]).toMatchObject({
     method: 'GET',
     secret: {
       slot: 'readwise',
@@ -42,11 +45,33 @@ it('keeps the token in a device slot and sends only a secret reference for GET c
       headers: { Authorization: 'Token {{token}}' },
     },
   })
-  expect(JSON.stringify(call)).not.toContain('sample-token')
+  expect(request.mock.calls[0]?.[1]).toBe(context.signal)
+  expect(JSON.stringify(request.mock.calls[0]?.[0])).not.toContain('sample-token')
   await expect(api.configure('line\nbreak')).rejects.toThrow()
 })
+it('propagates AbortSignal on auth check so unmounting or cancellation aborts the native request', async () => {
+  const { api, request } = fixture()
+  const controller = new AbortController()
+  let receivedSignal: AbortSignal | undefined
+  request.mockImplementation(async (_input, signal) => {
+    receivedSignal = signal
+    return new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+        once: true,
+      })
+    })
+  })
+  const pending = api.check({
+    signal: controller.signal,
+    progress() {},
+    async yield() {},
+  })
+  await vi.waitFor(() => expect(receivedSignal).toBe(controller.signal))
+  controller.abort()
+  await expect(pending).rejects.toThrow()
+})
 it('paginates both endpoints with bounded pacing and canonical source identity', async () => {
-  const { api, native, wait, context } = fixture((url, count) =>
+  const { api, request, wait, context } = fixture((url, count) =>
     url.includes('/v3/')
       ? count === 0
         ? {
@@ -73,7 +98,7 @@ it('paginates both endpoints with bounded pacing and canonical source identity',
   const result = await api.scan('both', context)
   expect(result.items.map((item) => item.key)).toEqual(['reader:one', 'reader:two'])
   expect(result.items[0]?.text).toContain('高亮')
-  expect(native.mock.calls.filter(([op]) => op === 'http')).toHaveLength(3)
+  expect(request).toHaveBeenCalledTimes(3)
   expect(wait).toHaveBeenCalledTimes(2)
   expect(result.complete).toBe(true)
 })
@@ -82,26 +107,23 @@ it('aborts on repeated page cursors instead of publishing an incomplete snapshot
   await expect(api.scan('reader', context)).rejects.toThrow('重复')
 })
 it('retries rate limiting, rejects account changes and never uses response error text', async () => {
-  const { api, native, wait, context } = fixture()
-  native.mockImplementation(async (operation) =>
-    operation === 'secrets'
-      ? { slots: [{ slot: 'readwise', origin: 'https://readwise.io', revision: 2 }] }
-      : {
-          status: 429,
-          body: 'TOKEN must not be shown',
-          headers: { 'retry-after': '2' },
-          credentialRevision: 2,
-          currentCredentialRevision: 2,
-        },
-  )
+  const { api, request, wait, context } = fixture()
+  request.mockImplementation(async () => ({
+    status: 429,
+    body: 'TOKEN must not be shown',
+    headers: { 'retry-after': '2' },
+    credentialRevision: 2,
+    currentCredentialRevision: 2,
+  }))
   await expect(api.scan('reader', context)).rejects.toThrow('HTTP 429')
   expect(wait).toHaveBeenCalledTimes(3)
   expect(wait).toHaveBeenCalledWith(2000, context.signal)
-  native.mockImplementation(async (operation) =>
-    operation === 'secrets'
-      ? { slots: [{ slot: 'readwise', origin: 'https://readwise.io', revision: 2 }] }
-      : { status: 200, body: '{}', credentialRevision: 2, currentCredentialRevision: 3 },
-  )
+  request.mockImplementation(async () => ({
+    status: 200,
+    body: '{}',
+    credentialRevision: 2,
+    currentCredentialRevision: 3,
+  }))
   await expect(api.scan('reader', context)).rejects.toThrow('凭据已变更')
 })
 it('cancels waiting immediately and caps malformed retry-after values', async () => {
@@ -113,11 +135,9 @@ it('cancels waiting immediately and caps malformed retry-after values', async ()
   expect(retryDelay('bad')).toBe(5000)
 })
 it('ignores late responses after cancellation', async () => {
-  const { api, native } = fixture()
+  const { api, request } = fixture()
   const controller = new AbortController()
-  native.mockImplementation(async (operation) => {
-    if (operation === 'secrets')
-      return { slots: [{ slot: 'readwise', origin: 'https://readwise.io', revision: 2 }] }
+  request.mockImplementation(async () => {
     controller.abort()
     return {
       status: 200,

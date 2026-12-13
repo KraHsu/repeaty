@@ -35,6 +35,12 @@ it('keeps headings, inline formatting and inert links without executing remote H
   expect(text).toContain('```\nx < 1\n```')
   expect(text).not.toMatch(/script|evil|tracker/)
 })
+it('escapes parentheses in Markdown image destinations from htmlToMarkdown', () => {
+  const text = htmlToMarkdown('<img src="diagram (1).png" alt="图">', (url) =>
+    url === 'diagram (1).png' ? 'repeaty-resource:assets/diagram%20(1).png' : undefined,
+  )
+  expect(text).toBe('![图](repeaty-resource:assets/diagram%20%281%29.png)')
+})
 it('maps independent books, Reader body/highlights, tombstones and deleted highlights', () => {
   const result = convertReadwise(
     [

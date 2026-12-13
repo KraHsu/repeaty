@@ -63,8 +63,11 @@ function resolveRelative(from: string, target: string) {
 function escapedLabel(value: string) {
   return value.replace(/([\\\[\]])/g, '\\$1')
 }
+function encodePart(value: string) {
+  return encodeURIComponent(value).replaceAll('(', '%28').replaceAll(')', '%29')
+}
 function encodePath(path: string) {
-  return path.split('/').map(encodeURIComponent).join('/')
+  return path.split('/').map(encodePart).join('/')
 }
 /** Exact vault path first; an ambiguous short name is deliberately left unresolved. */
 export function resolveVaultLink(from: string, raw: string, paths: ReadonlySet<string>) {
@@ -102,7 +105,7 @@ export function convertLinks(text: string, path: string, paths: ReadonlySet<stri
       const display = label || target.split('/').at(-1)?.replace(/\.md$/i, '') || anchor || path
       if (/\.md$/i.test(resolved)) {
         links.push({ targetKey: resolved, label: display, ...(anchor ? { anchor } : {}) })
-        return `[${escapedLabel(display)}](repeaty-source:${encodeURIComponent(resolved)}${anchor ? `#${encodeURIComponent(anchor)}` : ''})`
+        return `[${escapedLabel(display)}](repeaty-source:${encodePart(resolved)}${anchor ? `#${encodePart(anchor)}` : ''})`
       }
       if (!mediaPattern.test(resolved)) return undefined
       resources.add(resolved)
@@ -110,7 +113,7 @@ export function convertLinks(text: string, path: string, paths: ReadonlySet<stri
       const alt = wiki && /^\d+(?:x\d+)?$/.test(display) ? resolved.split('/').at(-1)! : display
       if (embed && /\.(?:mp3|m4a|ogg|wav)$/i.test(resolved))
         return `<audio controls src="repeaty-resource:${encodePath(resolved)}"></audio>`
-      return `${embed && /\.(?:png|jpe?g|gif|webp)$/i.test(resolved) ? '!' : ''}[${escapedLabel(alt)}](repeaty-resource:${encodePath(resolved)}${anchor ? `#${encodeURIComponent(anchor)}` : ''})`
+      return `${embed && /\.(?:png|jpe?g|gif|webp)$/i.test(resolved) ? '!' : ''}[${escapedLabel(alt)}](repeaty-resource:${encodePath(resolved)}${anchor ? `#${encodePart(anchor)}` : ''})`
     }
     return segment
       .replace(/(!?)\[\[([^\]\n]+)\]\]/g, (whole, bang: string, value: string) => {
@@ -125,24 +128,61 @@ export function convertLinks(text: string, path: string, paths: ReadonlySet<stri
         )
       })
       .replace(
-        /(!?)\[([^\]\n]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g,
-        (whole, bang: string, label: string, value: string) => link(!!bang, value, label) ?? whole,
+        /(!?)\[([^\]\n]*)\]\(\s*(<[^>\n]*>|(?:\\.|[^\\\s()]|\((?:\\.|[^\\()])*\))+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g,
+        (whole, bang: string, label: string, destination: string) => {
+          const raw = destination.startsWith('<')
+            ? destination.slice(1, -1)
+            : destination.replace(/\\([\W_])/g, '$1')
+          return link(!!bang, raw, label) ?? whole
+        },
       )
+  }
+  const rewriteLine = (line: string) => {
+    let output = '',
+      cursor = 0
+    for (let index = 0; index < line.length; index++) {
+      if (line[index] !== '`') continue
+      let slashes = 0
+      while (index - 1 - slashes >= 0 && line[index - 1 - slashes] === '\\') slashes++
+      if (slashes % 2 === 1) continue
+      let length = 1
+      while (line[index + length] === '`') length++
+      const run = '`'.repeat(length)
+      let close = line.indexOf(run, index + length)
+      while (close >= 0 && (line[close - 1] === '`' || line[close + length] === '`'))
+        close = line.indexOf(run, close + length)
+      if (close >= 0) {
+        output += rewrite(line.slice(cursor, index)) + line.slice(index, close + length)
+        cursor = close + length
+        index = cursor - 1
+      } else {
+        index += length - 1
+      }
+    }
+    return output + rewrite(line.slice(cursor))
   }
   const converted = text
     .split('\n')
     .map((line) => {
-      const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1]
-      if (marker) {
-        if (!fence) fence = marker
-        else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined
+      const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+      if (fence) {
+        if (
+          marker &&
+          marker[0] === fence[0] &&
+          marker.length >= fence.length &&
+          /^ {0,3}(?:`{3,}|~{3,})[ \t]*$/.test(line)
+        )
+          fence = undefined
         return line
       }
-      if (fence) return line
-      return line
-        .split(/(`+[^`]*`+)/g)
-        .map((part) => (part.startsWith('`') ? part : rewrite(part)))
-        .join('')
+      if (
+        marker &&
+        (marker[0] === '~' || !line.slice(line.indexOf(marker) + marker.length).includes('`'))
+      ) {
+        fence = marker
+        return line
+      }
+      return rewriteLine(line)
     })
     .join('\n')
   return { text: converted, resources: [...resources], links }
@@ -170,6 +210,7 @@ export async function scanVault(directory: VaultDirectory, context: ScanContext)
     if (!text.trim()) throw new Error(`笔记暂时为空，请保存正文后重试：${note.path}`)
     if (text.length > maxCharacters) throw new Error(`笔记超过 250,000 字符：${note.path}`)
     totalBytes += blob.size
+    if (totalBytes > maxBatchBytes) throw new Error('本次来源检查超过 128 MiB，请缩小目录范围。')
     const converted = convertLinks(text, note.path, paths)
     const resources: VaultItem['resources'] = []
     for (const path of converted.resources) {
@@ -178,15 +219,19 @@ export async function scanVault(directory: VaultDirectory, context: ScanContext)
       if (!asset) {
         const metadata = files.find((file) => file.path === path)!
         if (metadata.size > maxResourceBytes) throw new Error(`附件超过 10 MiB：${path}`)
+        if (totalBytes + metadata.size > maxBatchBytes)
+          throw new Error('本次来源检查超过 128 MiB，请缩小目录范围。')
         const raw = await directory.read(path)
+        context.signal.throwIfAborted()
         if (raw.size > maxResourceBytes) throw new Error(`附件超过 10 MiB：${path}`)
+        totalBytes += raw.size
+        if (totalBytes > maxBatchBytes)
+          throw new Error('本次来源检查超过 128 MiB，请缩小目录范围。')
         asset = raw.slice(0, raw.size, mime[path.split('.').at(-1)!.toLowerCase()] || raw.type)
         cache.set(path, asset)
-        totalBytes += asset.size
       }
       resources.push({ path, blob: asset })
     }
-    if (totalBytes > maxBatchBytes) throw new Error('本次来源检查超过 128 MiB，请缩小目录范围。')
     const title =
       /^#\s+(.+)$/m.exec(text)?.[1]?.trim() || note.path.split('/').at(-1)!.replace(/\.md$/i, '')
     items.push({
