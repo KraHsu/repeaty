@@ -69,6 +69,10 @@ struct Entry {
     state: String,
     source: String,
     refs: BTreeMap<String, u64>,
+    reasons: Vec<String>,
+    checkpoint_ids: Vec<String>,
+    checkpoint_revisions: Vec<i64>,
+    retired_note_ids: Vec<String>,
     trashed_at: Option<String>,
     available: bool,
 }
@@ -92,6 +96,8 @@ struct DiskFile {
 struct RefTracker {
     targets: HashMap<String, Vec<usize>>,
     counts: Vec<BTreeMap<&'static str, u64>>,
+    max_history_rev: Vec<Option<i64>>,
+    retired_notes: Vec<BTreeSet<String>>,
     matched: HashSet<usize>,
 }
 impl RefTracker {
@@ -99,6 +105,8 @@ impl RefTracker {
         Self {
             targets: HashMap::new(),
             counts: vec![BTreeMap::new(); slot_count],
+            max_history_rev: vec![None; slot_count],
+            retired_notes: vec![BTreeSet::new(); slot_count],
             matched: HashSet::new(),
         }
     }
@@ -146,7 +154,13 @@ impl RefTracker {
             _ => {}
         }
     }
-    fn scan_value(&mut self, category: &'static str, value: &Value) {
+    fn scan_value_with_context(
+        &mut self,
+        category: &'static str,
+        value: &Value,
+        history_rev: Option<i64>,
+        retired_note_ids: &[String],
+    ) {
         if self.targets.is_empty() {
             return;
         }
@@ -154,7 +168,17 @@ impl RefTracker {
         self.visit_value(value);
         for slot in self.matched.drain() {
             *self.counts[slot].entry(category).or_insert(0) += 1;
+            if let Some(rev) = history_rev {
+                self.max_history_rev[slot] =
+                    Some(self.max_history_rev[slot].map_or(rev, |prev| prev.max(rev)));
+            }
+            for note_id in retired_note_ids {
+                self.retired_notes[slot].insert(note_id.clone());
+            }
         }
+    }
+    fn scan_value(&mut self, category: &'static str, value: &Value) {
+        self.scan_value_with_context(category, value, None, &[]);
     }
     fn scan_text(&mut self, category: &'static str, text: &str) {
         if self.targets.is_empty() {
@@ -173,6 +197,11 @@ impl RefTracker {
         std::mem::take(&mut self.counts[slot])
             .into_iter()
             .map(|(category, count)| (category.to_owned(), count))
+            .collect()
+    }
+    fn take_retired_notes(&mut self, slot: usize) -> Vec<String> {
+        std::mem::take(&mut self.retired_notes[slot])
+            .into_iter()
             .collect()
     }
 }
@@ -498,14 +527,137 @@ fn media_names(value: &Value, names: &mut BTreeMap<String, String>) {
         _ => {}
     }
 }
+fn table_has_column(db: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut stmt = db.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if row.get::<_, String>(1)? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 fn collect_refs(
     db: &Connection,
     tables: &HashSet<String>,
     tracker: &mut RefTracker,
     mut names: Option<&mut BTreeMap<String, String>>,
 ) -> Result<()> {
+    let mut card_to_retired_note = HashMap::<String, String>::new();
+    if tables.contains("retired_cards")
+        && table_has_column(db, "retired_cards", "id")?
+        && table_has_column(db, "retired_cards", "note_id")?
+    {
+        let mut stmt = db.prepare("SELECT id, note_id FROM retired_cards")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (card_id, note_id) = row?;
+            card_to_retired_note.insert(card_id, note_id);
+        }
+    }
+    let mut media_to_retired_notes = HashMap::<String, Vec<String>>::new();
+    if tables.contains("retired_notes") && table_has_column(db, "retired_notes", "id")? {
+        let mut stmt = db.prepare("SELECT id, data FROM retired_notes WHERE data IS NOT NULL")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (note_id, raw) = row?;
+            if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+                for key in ["frontMedia", "backMedia"] {
+                    for media_id in value[key]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                    {
+                        media_to_retired_notes
+                            .entry(media_id.to_owned())
+                            .or_default()
+                            .push(note_id.clone());
+                    }
+                }
+                for entry in value["inlineMedia"].as_array().into_iter().flatten() {
+                    if let Some(media_id) = entry["mediaId"].as_str() {
+                        media_to_retired_notes
+                            .entry(media_id.to_owned())
+                            .or_default()
+                            .push(note_id.clone());
+                    }
+                }
+            }
+        }
+    }
+
     for &(category, table) in REF_TABLES {
         if !tables.contains(table) {
+            continue;
+        }
+        if matches!(table, "history" | "retired_history")
+            && table_has_column(db, table, "revision")?
+        {
+            let mut stmt = db.prepare(&format!(
+                "SELECT revision, data FROM {table} WHERE data IS NOT NULL"
+            ))?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (rev, raw) = row?;
+                let value: Value = serde_json::from_str(&raw)?;
+                tracker.scan_value_with_context(category, &value, Some(rev), &[]);
+                if let Some(names) = names.as_deref_mut() {
+                    media_names(&value, names);
+                }
+            }
+            continue;
+        }
+        if table == "retired_notes" && table_has_column(db, table, "id")? {
+            let mut stmt =
+                db.prepare("SELECT id, data FROM retired_notes WHERE data IS NOT NULL")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (note_id, raw) = row?;
+                let value: Value = serde_json::from_str(&raw)?;
+                tracker.scan_value_with_context(category, &value, None, &[note_id]);
+                if let Some(names) = names.as_deref_mut() {
+                    media_names(&value, names);
+                }
+            }
+            continue;
+        }
+        if table == "retired_records" && table_has_column(db, table, "card_id")? {
+            let mut stmt =
+                db.prepare("SELECT card_id, data FROM retired_records WHERE data IS NOT NULL")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (card_id, raw) = row?;
+                let value: Value = serde_json::from_str(&raw)?;
+                let note_ids: Vec<String> = card_to_retired_note
+                    .get(&card_id)
+                    .cloned()
+                    .into_iter()
+                    .collect();
+                tracker.scan_value_with_context(category, &value, None, &note_ids);
+                if let Some(names) = names.as_deref_mut() {
+                    media_names(&value, names);
+                }
+            }
+            continue;
+        }
+        if table == "retired_media" && table_has_column(db, table, "id")? {
+            let mut stmt =
+                db.prepare("SELECT id, data FROM retired_media WHERE data IS NOT NULL")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (media_id, raw) = row?;
+                let value: Value = serde_json::from_str(&raw)?;
+                let note_ids = media_to_retired_notes
+                    .get(&media_id)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                tracker.scan_value_with_context(category, &value, None, note_ids);
+                if let Some(names) = names.as_deref_mut() {
+                    media_names(&value, names);
+                }
+            }
             continue;
         }
         let mut stmt = db.prepare(&format!("SELECT data FROM {table} WHERE data IS NOT NULL"))?;
@@ -587,6 +739,16 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
     }
     // Arbitrary plugin files have no reference declaration. Keep every asset while
     // opaque private data exists rather than assuming its encoding is understood.
+    let checkpoints: Vec<(String, i64)> = if tables.contains("checkpoints")
+        && table_has_column(db, "checkpoints", "id")?
+        && table_has_column(db, "checkpoints", "revision")?
+    {
+        let mut stmt = db.prepare("SELECT id, revision FROM checkpoints ORDER BY revision ASC")?;
+        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
     let object_map: HashMap<&str, &DiskFile> = objects
         .iter()
         .map(|file| (file.path.as_str(), file))
@@ -604,6 +766,23 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
         if plugin_protection {
             counts.insert("unknownPlugin".into(), 1);
         }
+        let reasons: Vec<String> = counts.keys().cloned().collect();
+        let (checkpoint_ids, checkpoint_revisions) = if let Some(max_rev) =
+            tracker.max_history_rev[slot]
+        {
+            let mut cp_ids = Vec::new();
+            let mut cp_revs = Vec::new();
+            for (cp_id, cp_rev) in &checkpoints {
+                if *cp_rev < max_rev {
+                    cp_ids.push(cp_id.clone());
+                    cp_revs.push(*cp_rev);
+                }
+            }
+            (cp_ids, cp_revs)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let retired_note_ids = tracker.take_retired_notes(slot);
         let available = object_map
             .get(object_path.as_str())
             .is_some_and(|f| f.available && f.hash == hash && f.size == size);
@@ -624,6 +803,10 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
             state: state.into(),
             source: "managed".into(),
             refs: counts,
+            reasons,
+            checkpoint_ids,
+            checkpoint_revisions,
+            retired_note_ids,
             trashed_at: trash.get(&id).cloned(),
             available,
         });
@@ -644,6 +827,10 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
             state: "external".into(),
             source: "external".into(),
             refs: BTreeMap::new(),
+            reasons: Vec::new(),
+            checkpoint_ids: Vec::new(),
+            checkpoint_revisions: Vec::new(),
+            retired_note_ids: Vec::new(),
             trashed_at: None,
             available: file.available,
         });
@@ -659,6 +846,10 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
             state: "external".into(),
             source: "external".into(),
             refs: BTreeMap::new(),
+            reasons: Vec::new(),
+            checkpoint_ids: Vec::new(),
+            checkpoint_revisions: Vec::new(),
+            retired_note_ids: Vec::new(),
             trashed_at: None,
             available: file.available,
         });

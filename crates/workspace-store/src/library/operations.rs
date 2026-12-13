@@ -203,7 +203,8 @@ impl Library {
         let reactivate = &metadata;
         let sync = request.sync;
         let sync_device = self.db.sync_device.clone();
-        let revision = self.db.commit_callbacks(
+        let skip_checkpoint = request.skip_checkpoint;
+        let revision = self.db.commit_callbacks_with_options(
             Commit {
                 expected_revision: request.expected_revision,
                 patches,
@@ -211,6 +212,7 @@ impl Library {
                 operation_history: request.operation_history,
                 retired: request.retired,
             },
+            skip_checkpoint,
             |tx| {
                 working_media::verify(anchor, observations)?;
                 retirement::capture(tx, capture)
@@ -467,6 +469,46 @@ impl Library {
             "backup" => self
                 .db
                 .backup(request["id"].as_str().ok_or_else(Error::invalid)?),
+            "checkpoint-list" => self.db.checkpoint_list(),
+            "checkpoint-diff" => {
+                let id = request["id"].as_str().ok_or_else(Error::invalid)?;
+                let offset = request
+                    .get("offset")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize;
+                let limit = request
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50) as usize;
+                self.db.checkpoint_diff(id, offset, limit)
+            }
+            "checkpoint-export" => {
+                let id = request["id"].as_str().ok_or_else(Error::invalid)?;
+                let checkpoint = self.db.checkpoint_meta(id)?;
+                let library = self.db.backup(id)?;
+                let current_rev: i64 = self.db.connection.query_row(
+                    "SELECT revision FROM workspace WHERE id=1",
+                    [],
+                    |r| r.get(0),
+                )?;
+                let retired = match retirement::export(&self.db.connection, current_rev, Some(id)) {
+                    Ok(mut entries) => {
+                        for entry in &mut entries {
+                            self.hydrate_retired_document(entry)?;
+                        }
+                        entries
+                    }
+                    Err(Error("retired-history-unavailable")) => Vec::new(),
+                    Err(error) => return Err(error),
+                };
+                Ok(json!({
+                    "checkpoint": checkpoint,
+                    "library": library,
+                    "retired": retired,
+                }))
+            }
+            "checkpoint-policy-get" => self.db.checkpoint_policy_get(),
+            "storage-breakdown" => self.db.storage_breakdown(),
             "source-draft" => {
                 let id = request["sourceId"].as_str().ok_or_else(Error::invalid)?;
                 let raw: Option<String> = self
@@ -583,6 +625,50 @@ impl Library {
                 self.db
                     .backup_now(request["force"].as_bool().unwrap_or(false))?;
                 Ok(Value::Null)
+            }
+            "checkpoint-create" => {
+                let mut input = request.clone();
+                input
+                    .as_object_mut()
+                    .ok_or_else(Error::invalid)?
+                    .remove("type");
+                let parsed: crate::records::CheckpointCreate = serde_json::from_value(input)?;
+                self.db.checkpoint_create(parsed)
+            }
+            "checkpoint-update" => {
+                let mut input = request.clone();
+                input
+                    .as_object_mut()
+                    .ok_or_else(Error::invalid)?
+                    .remove("type");
+                let parsed: crate::records::CheckpointUpdate = serde_json::from_value(input)?;
+                self.db.checkpoint_update(parsed)
+            }
+            "checkpoint-delete" => {
+                let ids: Vec<String> = serde_json::from_value(request["ids"].clone())?;
+                self.db.checkpoint_delete(&ids)
+            }
+            "checkpoint-prune" => {
+                let rules: crate::records::CheckpointPruneRules =
+                    serde_json::from_value(request["rules"].clone())?;
+                let dry_run = request
+                    .get("dryRun")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                self.db.checkpoint_prune(&rules, dry_run)
+            }
+            "checkpoint-policy-set" => {
+                let policy: crate::records::CheckpointPolicy =
+                    serde_json::from_value(request["policy"].clone())?;
+                self.db.checkpoint_policy_set(policy)
+            }
+            "retired-purge" => {
+                let ids: Vec<String> = serde_json::from_value(request["ids"].clone())?;
+                let tx = self.db.connection.transaction()?;
+                let result = retirement::purge(&tx, &ids)?;
+                crate::sync::flush(&tx, self.db.sync_device.as_deref())?;
+                tx.commit()?;
+                Ok(result)
             }
             "source-draft" => {
                 let draft = &request["draft"];
