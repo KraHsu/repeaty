@@ -380,7 +380,7 @@
                     "deckId": { "type": "string", "minLength": 1, "maxLength": 150 },
                     "type": { "type": "string", "enum": ["basic", "reversed", "cloze"] },
                     "format": { "type": "string", "enum": ["plain", "markdown"] },
-                    "front": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                    "front": { "type": "string", "maxLength": 10000 },
                     "back": { "type": "string", "maxLength": 10000 },
                     "tags": {
                       "maxItems": 20,
@@ -417,7 +417,7 @@
                     "deckId": { "type": "string", "minLength": 1, "maxLength": 150 },
                     "type": { "type": "string", "enum": ["basic", "reversed", "cloze"] },
                     "format": { "type": "string", "enum": ["plain", "markdown"] },
-                    "front": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                    "front": { "type": "string", "maxLength": 10000 },
                     "back": { "type": "string", "maxLength": 10000 },
                     "tags": {
                       "maxItems": 20,
@@ -820,7 +820,7 @@
                         "deckId": { "type": "string", "minLength": 1, "maxLength": 150 },
                         "type": { "type": "string", "enum": ["basic", "reversed", "cloze"] },
                         "format": { "type": "string", "enum": ["plain", "markdown"] },
-                        "front": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                        "front": { "type": "string", "maxLength": 10000 },
                         "back": { "type": "string", "maxLength": 10000 },
                         "tags": {
                           "maxItems": 20,
@@ -857,7 +857,7 @@
                         "deckId": { "type": "string", "minLength": 1, "maxLength": 150 },
                         "type": { "type": "string", "enum": ["basic", "reversed", "cloze"] },
                         "format": { "type": "string", "enum": ["plain", "markdown"] },
-                        "front": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                        "front": { "type": "string", "maxLength": 10000 },
                         "back": { "type": "string", "maxLength": 10000 },
                         "tags": {
                           "maxItems": 20,

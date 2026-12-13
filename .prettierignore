@@ -20,3 +20,4 @@ plugins/document-reader/assets/
 plugins/pdf-reader/assets/
 plugins/packages/
 plugins/fsrs-optimizer/assets/
+plugins/format-cleanup/assets/cleanup-worker.js
