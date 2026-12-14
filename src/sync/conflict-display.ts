@@ -1,5 +1,7 @@
 import { renderMarkdown } from '../core/content'
+import { formatRelativeTime } from '../core/format-time'
 import { duration, locale, t } from '../i18n'
+export { formatRelativeTime }
 import {
   isValidRelayUrl,
   type SyncConflictItem,
@@ -145,29 +147,6 @@ export function shortDeviceId(id: string | undefined): string {
   if (!id) return ''
   const trimmed = id.trim()
   return trimmed.length > 8 ? trimmed.slice(0, 8) : trimmed
-}
-
-export function formatRelativeTime(iso: string | null | undefined, now = new Date()): string {
-  if (!iso) return ''
-  const timestamp = Date.parse(iso)
-  if (!Number.isFinite(timestamp)) return ''
-  const diffSeconds = Math.round((timestamp - now.getTime()) / 1000)
-  const absSeconds = Math.abs(diffSeconds)
-  if (absSeconds < 45) return t('刚刚')
-  try {
-    const rtf = new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' })
-    const absMinutes = Math.round(absSeconds / 60)
-    if (absMinutes < 60) return rtf.format(Math.round(diffSeconds / 60), 'minute')
-    const absHours = Math.round(absMinutes / 60)
-    if (absHours < 24) return rtf.format(Math.round(diffSeconds / 3600), 'hour')
-    const absDays = Math.round(absHours / 24)
-    if (absDays < 30) return rtf.format(Math.round(diffSeconds / 86400), 'day')
-    const absMonths = Math.round(absDays / 30)
-    if (absMonths < 12) return rtf.format(Math.round(diffSeconds / (86400 * 30)), 'month')
-    return rtf.format(Math.round(diffSeconds / (86400 * 365)), 'year')
-  } catch {
-    return new Date(timestamp).toLocaleString(locale.value)
-  }
 }
 
 export function formatStageLabel(
