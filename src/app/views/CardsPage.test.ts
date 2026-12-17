@@ -31,19 +31,17 @@ vi.mock('@nuxt/ui/components/DropdownMenu.vue', async () => {
         () =>
           h('div', { class: 'mock-menu' }, [
             slots.default?.(),
-            ...props.items
-              .flat()
-              .map((item) =>
-                h(
-                  'button',
-                  {
-                    'data-menu-item': item.label,
-                    'data-color': item.color,
-                    onClick: item.onSelect,
-                  },
-                  item.label,
-                ),
+            ...props.items.flat().map((item) =>
+              h(
+                'button',
+                {
+                  'data-menu-item': item.label,
+                  'data-color': item.color,
+                  onClick: item.onSelect,
+                },
+                item.label,
               ),
+            ),
           ]),
     }),
   }
