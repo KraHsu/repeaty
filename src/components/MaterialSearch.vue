@@ -123,8 +123,20 @@ const hasFeedback = computed(
   () => !!progress.value || !!error.value || searched.value || hits.value.length > 0,
 )
 watch([loading, searched, error], ([busy, done, issue]) => {
-  if (busy || done || issue) resultsOpen.value = true
+  if (busy || done || issue) {
+    optionsOpen.value = false
+    resultsOpen.value = true
+  }
 })
+function toggleOptions() {
+  optionsOpen.value = !optionsOpen.value
+  if (optionsOpen.value) resultsOpen.value = false
+}
+function formFocusin(event: FocusEvent) {
+  if ((event.target as Element | null)?.closest('.material-search-options-toggle')) return
+  optionsOpen.value = false
+  resultsOpen.value = hasFeedback.value
+}
 function dismiss(event: PointerEvent) {
   if (root.value && !root.value.contains(event.target as Node)) {
     resultsOpen.value = false
@@ -159,11 +171,7 @@ function openSettings() {
     :aria-label="t('材料全文搜索')"
     @keydown.esc="escape"
   >
-    <form
-      class="material-search-form"
-      @submit.prevent="search()"
-      @focusin="resultsOpen = hasFeedback"
-    >
+    <form class="material-search-form" @submit.prevent="search()" @focusin="formFocusin">
       <UiSelect
         v-if="providers.length"
         v-model="choice"
@@ -200,7 +208,7 @@ function openSettings() {
         aria-controls="material-search-options"
         :aria-expanded="optionsOpen"
         :data-active="!expand || undefined"
-        @click="optionsOpen = !optionsOpen"
+        @click="toggleOptions"
         ><SlidersHorizontal :size="15" aria-hidden="true"
       /></UiIconButton>
     </form>
@@ -287,6 +295,7 @@ function openSettings() {
 }
 .material-search-options {
   right: 0;
+  z-index: 41;
   display: grid;
   justify-items: start;
   gap: 0.25rem;

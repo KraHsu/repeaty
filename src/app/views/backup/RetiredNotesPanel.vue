@@ -258,6 +258,7 @@ function plain(text: string | undefined) {
     id="backup-retired-notes"
     class="bk-section workspace-retired"
     aria-labelledby="bk-retired-title"
+    :aria-busy="loading || restoreBusy || purgeBusy"
   >
     <div class="bk-section-head">
       <h2 id="bk-retired-title" class="bk-section-title">{{ t('已移除的笔记') }}</h2>

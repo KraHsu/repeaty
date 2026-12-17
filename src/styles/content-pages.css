@@ -107,17 +107,17 @@
   .cards-page .card-table.expanded-table {
     table-layout: fixed;
     width: 100%;
-    /* Fits beside the inspector at 1280px; narrower panes scroll horizontally. */
-    min-width: 34rem;
+    /* Fits beside the inspector at 1280px while preserving >= 12rem question width at 200% zoom. */
+    min-width: 37.5rem;
   }
   .cards-page .card-table.expanded-table th:nth-child(1) {
     width: 2.75rem;
   }
   .cards-page .card-table.expanded-table th:nth-child(3) {
-    width: 10rem;
+    width: 9rem;
   }
   .cards-page .card-table.expanded-table th:nth-child(4) {
-    width: 8rem;
+    width: 7.5rem;
   }
   .cards-page .card-table.expanded-table th:last-child {
     width: 3.5rem;
