@@ -165,6 +165,27 @@ describe('CollectionPanel streamlined batch bar and unified row behavior', () =>
     expect(onEdit).toHaveBeenCalledTimes(2)
   })
 
+  it('previews Markdown rows as plain text with a deck colour dot and a full-name tooltip', async () => {
+    const library = fixture({
+      front: '什么是 **CAP 定理**？',
+      back: '- **穿透**：查询 `key`\n\n```ts\nconst n = 1\n```',
+      format: 'markdown',
+    })
+    library.decks[0]!.color = 'rose'
+    await mountPanel(library)
+    const row = host.querySelector<HTMLTableRowElement>('tbody tr')!
+    expect(row.querySelector('.card-row-title')?.textContent?.trim()).toBe('什么是 CAP 定理？')
+    expect(row.querySelector('.card-row-answer')?.textContent?.trim()).toBe(
+      '穿透：查询 key const n = 1',
+    )
+    const deck = row.querySelector('.card-row-deck-name')!
+    expect(deck.getAttribute('title')).toBe('Test')
+    expect(deck.querySelector('.deck-dot')?.getAttribute('data-deck-color')).toBe('rose')
+    // Review moved to the page header; the toolbar keeps search tools inline.
+    expect(findButton('复习')).toBeUndefined()
+    expect(host.querySelector('.library-toolbar .collection-search-tools')).not.toBeNull()
+  })
+
   it('streamlines batch actions into smart suspend/resume, Move/Tags drawer, More menu, and scoped delete label', async () => {
     // Reversed note generates 2 cards from 1 note, so selecting 1 card still deletes 1 note (2 cards total).
     const library = fixture({ type: 'reversed', front: 'Front', back: 'Back' })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
-import { BookmarkPlus, BookOpen, ChevronDown, ChevronUp, Play, X } from '@lucide/vue'
+import { BookmarkPlus, ChevronDown, ChevronUp, CircleHelp, Play, X } from '@lucide/vue'
 import { UiButton, UiIconButton, UiInput, UiSelect } from './ui'
 import { t } from '../i18n'
 import type { Library, SearchFilter } from '../core/model'
@@ -88,24 +88,24 @@ const syntax = [
             @change="emit('applySaved')"
           />
         </div>
-        <UiButton
-          variant="ghost"
+        <UiIconButton
           :id="`${id}-toggle-save`"
+          :label="t('保存筛选')"
           :aria-expanded="panel === 'save'"
           :aria-controls="`${id}-save`"
           @click="toggle('save')"
-          ><BookmarkPlus :size="16" />{{ t('保存筛选') }}</UiButton
-        >
+          ><BookmarkPlus :size="16" aria-hidden="true"
+        /></UiIconButton>
       </div>
       <div class="search-tools-actions">
-        <UiButton
-          variant="ghost"
+        <UiIconButton
           :id="`${id}-toggle-syntax`"
+          :label="t('搜索语法')"
           :aria-expanded="panel === 'syntax'"
           :aria-controls="`${id}-syntax`"
           @click="toggle('syntax')"
-          ><BookOpen :size="16" />{{ t('搜索语法') }}</UiButton
-        >
+          ><CircleHelp :size="16" aria-hidden="true"
+        /></UiIconButton>
         <UiButton
           variant="ghost"
           :id="`${id}-toggle-study`"
@@ -249,11 +249,9 @@ const syntax = [
 </template>
 
 <style scoped>
+/* The tools join the host toolbar row; only the expanded panel takes a full line. */
 .collection-search-tools {
-  margin: 0;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--ui-border-muted);
-  container-type: inline-size;
+  display: contents;
 }
 .search-tools-bar,
 .search-tools-saved,
@@ -266,19 +264,17 @@ const syntax = [
   flex-wrap: wrap;
 }
 .search-tools-bar {
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
+  display: contents;
 }
-.search-tools-saved {
-  flex: 1;
+.search-tools-saved,
+.search-tools-actions {
+  flex-wrap: nowrap;
+  gap: 0.125rem;
   min-width: 0;
 }
 .search-saved-picker {
-  width: clamp(9.5rem, 18vw, 15.5rem);
+  width: clamp(7.5rem, 12vw, 11rem);
   max-width: 100%;
-}
-.search-tools-actions {
-  margin-left: auto;
 }
 .search-tools-bar :deep(.ui-button),
 .search-save-actions :deep(.ui-button) {
@@ -289,7 +285,10 @@ const syntax = [
   color: var(--ui-text-highlighted);
 }
 .search-tools-panel {
-  margin-top: 0.625rem;
+  order: 100;
+  flex: 1 0 100%;
+  container-type: inline-size;
+  margin-top: 0.125rem;
   padding: 1rem 1.25rem 1.25rem;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);

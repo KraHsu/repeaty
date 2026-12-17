@@ -29,6 +29,7 @@ import CollectionSearchTools from './CollectionSearchTools.vue'
 import CardInspector from './CardInspector.vue'
 import MaterialStateIcon from './MaterialStateIcon.vue'
 import { appearance } from '../appearance'
+import { formatFullDateTime, formatSmartDateTime } from '../core/format-time'
 import { desktopEdition } from '../edition'
 import {
   cardViews,
@@ -111,6 +112,7 @@ function toggleInspector() {
 
 const cards = computed(() => cardViews(props.library))
 const deckNames = computed(() => new Map(props.library.decks.map((deck) => [deck.id, deck.name])))
+const deckColors = computed(() => new Map(props.library.decks.map((deck) => [deck.id, deck.color])))
 const historyCardIds = computed(() => new Set(props.library.practices.map((entry) => entry.cardId)))
 const filter = computed<SearchFilter>(() => ({
   query: query.value,
@@ -411,6 +413,33 @@ const mobileActiveFilterCount = computed(() => {
   if (savedId.value) count++
   return count
 })
+/** One-line, markup-free preview for list rows; plain cards keep their literal text. */
+function previewText(text: string, format: CardView['format']) {
+  if (format !== 'markdown') return text.replace(/\s+/g, ' ').trim()
+  return text
+    .replace(/^\s*(```|~~~).*$/gm, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
+    .replace(/(\*|_)(?=\S)([^*_\n]*?\S)\1(?!\w)/g, '$2')
+    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\$\$?([^$]+)\$\$?/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+function cardFrontPreview(card: CardView) {
+  return card.front.trim()
+    ? previewText(card.front, card.format)
+    : t('{p0} 个媒体', { p0: card.frontMedia.length })
+}
+function cardBackPreview(card: CardView) {
+  if (card.back.trim()) return previewText(card.back, card.format)
+  if (card.backMedia.length) return t('{p0} 个媒体', { p0: card.backMedia.length })
+  return ''
+}
 function cardFrontText(card: CardView) {
   return card.front.trim() ? card.front : t('{p0} 个媒体', { p0: card.frontMedia.length })
 }
@@ -597,14 +626,24 @@ function clearMobileFilters() {
         v-model="state"
         :aria-label="t('筛选状态')"
       ></UiSelect>
-      <UiButton
-        variant="secondary"
-        type="button"
-        class="library-review shrink-0 whitespace-nowrap"
-        @click="emit('review')"
-      >
-        <Repeat2 :size="15" />{{ t('复习') }}
-      </UiButton>
+      <CollectionSearchTools
+        v-model:saved-id="savedId"
+        v-model:saved-name="savedName"
+        v-model:reschedule="reschedule"
+        v-model:study-limit="studyLimit"
+        v-model:study-open="expanded"
+        :saved-searches="library.savedSearches"
+        :filter="filter"
+        :deck-name="deckNames.get(deckId) ?? t('全部卡组')"
+        :busy="busy"
+        :loading="loading"
+        :error="!!result.error"
+        :eligible="result.eligible"
+        :save-filter="saveFilter"
+        :remove-filter="removeFilter"
+        @apply-saved="applySaved"
+        @study="startStudy"
+      />
       <UiIconButton
         class="inspector-toggle shrink-0"
         :class="{ 'is-active': showInspector }"
@@ -615,24 +654,6 @@ function clearMobileFilters() {
         <PanelRight :size="16" />
       </UiIconButton>
     </div>
-    <CollectionSearchTools
-      v-model:saved-id="savedId"
-      v-model:saved-name="savedName"
-      v-model:reschedule="reschedule"
-      v-model:study-limit="studyLimit"
-      v-model:study-open="expanded"
-      :saved-searches="library.savedSearches"
-      :filter="filter"
-      :deck-name="deckNames.get(deckId) ?? t('全部卡组')"
-      :busy="busy"
-      :loading="loading"
-      :error="!!result.error"
-      :eligible="result.eligible"
-      :save-filter="saveFilter"
-      :remove-filter="removeFilter"
-      @apply-saved="applySaved"
-      @study="startStudy"
-    />
   </section>
 
   <p v-if="result.error" class="import-warning" role="alert">{{ t(result.error) }}</p>
@@ -667,12 +688,12 @@ function clearMobileFilters() {
           >
             <div class="mobile-card-row__body">
               <div class="mobile-card-row__top">
-                <span class="mobile-card-row__front">{{ cardFrontText(card) }}</span>
+                <span class="mobile-card-row__front">{{ cardFrontPreview(card) }}</span>
                 <span class="mobile-card-row__deck">{{ deckNames.get(card.deckId) }}</span>
               </div>
               <div class="mobile-card-row__bottom">
                 <span class="mobile-card-row__back">{{
-                  cardBackText(card) || cardTypeLabel(card)
+                  cardBackPreview(card) || cardTypeLabel(card)
                 }}</span>
                 <span class="mobile-card-badge" :data-tone="cardBadgeTone(card)">{{
                   cardStatusText(card)
@@ -736,27 +757,29 @@ function clearMobileFilters() {
                   <UiButton
                     variant="ghost"
                     type="button"
-                    class="card-row-title line-clamp-2 w-full whitespace-normal px-0 text-left"
+                    class="card-row-title block w-full truncate px-0 text-left"
                     @click.stop="inspectCard(card)"
                     @dblclick.stop="emit('edit', card)"
                   >
-                    {{
-                      card.front.trim()
-                        ? card.front
-                        : t('{p0} 个媒体', { p0: card.frontMedia.length })
-                    }}
+                    {{ cardFrontPreview(card) }}
                   </UiButton>
-                  <p v-if="card.back.trim()" class="card-row-answer">{{ card.back }}</p>
-                  <p v-else-if="card.backMedia.length" class="card-row-answer">
-                    {{ t('{p0} 个媒体', { p0: card.backMedia.length }) }}
+                  <p v-if="cardBackPreview(card)" class="card-row-answer">
+                    {{ cardBackPreview(card) }}
                   </p>
                 </div>
               </td>
               <td class="card-row-deck">
-                <div class="card-row-deck-name">
-                  {{ library.decks.find((deck) => deck.id === card.deckId)?.name }}
+                <div class="card-row-deck-name" :title="deckNames.get(card.deckId)">
+                  <span
+                    class="deck-dot"
+                    :data-deck-color="deckColors.get(card.deckId)"
+                    aria-hidden="true"
+                  /><span class="card-row-deck-label">{{ deckNames.get(card.deckId) }}</span>
                 </div>
-                <div class="tag-list">
+                <div
+                  class="tag-list card-row-tags"
+                  :title="[cardTypeLabel(card), ...card.tags].join(' · ')"
+                >
                   <span class="tag">{{ cardTypeLabel(card) }}</span
                   ><span v-if="card.frontMedia.length + card.backMedia.length" class="tag">{{
                     t('{p0} 个媒体', { p0: card.frontMedia.length + card.backMedia.length })
@@ -796,17 +819,25 @@ function clearMobileFilters() {
                     ></span
                   >
                   <span v-if="card.leech" class="status-chip leech">{{ t('顽固卡') }}</span>
-                  <small v-if="card.schedule.state !== 0" class="due-date">{{
-                    new Date(card.schedule.due).toLocaleString(locale, {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  }}</small>
-                  <small v-if="card.schedule.lapses > 0" class="due-date">{{
-                    t('正式遗忘 {p0} 次', { p0: card.schedule.lapses })
-                  }}</small>
+                  <small
+                    v-if="card.schedule.state !== 0 || card.schedule.lapses > 0"
+                    class="due-date"
+                    :title="
+                      card.schedule.state !== 0 ? formatFullDateTime(card.schedule.due) : undefined
+                    "
+                    >{{
+                      [
+                        card.schedule.state !== 0
+                          ? formatSmartDateTime(card.schedule.due, now)
+                          : '',
+                        card.schedule.lapses > 0
+                          ? t('正式遗忘 {p0} 次', { p0: card.schedule.lapses })
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    }}</small
+                  >
                 </div>
               </td>
               <td @click.stop>
