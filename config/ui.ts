@@ -67,8 +67,10 @@ export const ui = {
   switch: {
     defaultVariants: { size: 'sm' },
     slots: {
-      base: 'rounded-[var(--radius-sm)] transition-colors duration-200 ease-out',
-      thumb: 'rounded-[var(--radius-xs)] shadow-none',
+      // Off state must stay legible on white and dark cards: a visible track plus
+      // a white knob with a hairline shadow (macOS switch), never knob == card.
+      base: 'rounded-[var(--radius-sm)] transition-colors duration-200 ease-out data-[state=unchecked]:bg-[color-mix(in_srgb,var(--ui-text)_16%,transparent)]',
+      thumb: 'rounded-[var(--radius-xs)] bg-white shadow-[0_0.5px_1.5px_rgba(0,0,0,0.3)]',
     },
   },
   tabs: {

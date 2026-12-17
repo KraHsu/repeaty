@@ -332,13 +332,16 @@
     flex: 1;
     min-width: 10rem;
   }
-  .b-reading-band h3 {
+  /* Scoped under the overview so the legacy global .daily-reading p (body size)
+     cannot override the inset-grouped title / meta hierarchy. */
+  .b-deck-overview .b-reading-band h3 {
     margin: 0 0 0.125rem;
+    font-family: var(--font-ui);
     font-size: var(--font-size-body);
     font-weight: var(--font-weight-semibold);
     color: var(--ui-text);
   }
-  .b-reading-band p {
+  .b-deck-overview .b-reading-band p {
     margin: 0;
     font-size: var(--font-size-meta);
     color: var(--muted);

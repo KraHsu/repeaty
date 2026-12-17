@@ -745,7 +745,8 @@ async function refreshPlugins() {
                 >
                 <UiButton
                   v-if="entry.installed"
-                  variant="danger"
+                  variant="ghost"
+                  class="plugin-uninstall-action"
                   :disabled="locked"
                   @click="uninstall(entry.id)"
                   >{{ t('卸载插件') }}</UiButton
@@ -906,7 +907,8 @@ async function refreshPlugins() {
             >
             <UiButton
               v-if="entry.installed"
-              variant="danger"
+              variant="ghost"
+              class="plugin-uninstall-action"
               :disabled="locked"
               @click="uninstall(entry.id)"
               >{{ t('卸载插件') }}</UiButton
@@ -969,6 +971,14 @@ async function refreshPlugins() {
 </template>
 
 <style scoped>
+/* Quiet destructive action (HIG): error-tinted text, never a solid red fill. */
+.plugin-uninstall-action {
+  color: var(--ui-error);
+}
+.plugin-uninstall-action:not(:disabled):hover {
+  color: var(--ui-error);
+  background: color-mix(in srgb, var(--ui-error) 10%, transparent);
+}
 .plugin-tech-trigger {
   font-size: var(--font-size-meta);
   font-weight: var(--font-weight-semibold);

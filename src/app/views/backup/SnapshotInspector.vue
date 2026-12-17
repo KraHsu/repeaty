@@ -164,6 +164,34 @@ function plain(text: string) {
         />
       </div>
 
+      <div class="bk-inspector-block">
+        <p class="bk-inspector-label">{{ t('占用空间') }}</p>
+        <p class="bk-inspector-text">
+          {{
+            !snapshot.estimatedPinnedBytes
+              ? t('此快照之后暂无需要额外保留的变更记录。')
+              : snapshot.pinned
+                ? t(
+                    '固定会保留此快照之后的全部变更记录，当前约 {size}。需要长期保存时，可先导出 .repeaty，再取消固定以释放空间。',
+                    { size: formatBytes(snapshot.estimatedPinnedBytes) },
+                  )
+                : t('快照记录的是反向变更。固定它会保留之后的全部变更记录，当前约 {size}。', {
+                    size: formatBytes(snapshot.estimatedPinnedBytes),
+                  })
+          }}
+        </p>
+        <div class="bk-inspector-actions">
+          <UiButton variant="secondary" :disabled="busy" @click="emit('rename')">
+            {{ t('重命名…') }}
+          </UiButton>
+          <UiButton variant="secondary" :disabled="busy" @click="emit('pin')">
+            {{ t(snapshot.pinned ? '取消固定' : '固定') }}
+          </UiButton>
+          <UiButton v-if="canExport" variant="secondary" :disabled="busy" @click="emit('export')">
+            {{ t('导出…') }}
+          </UiButton>
+        </div>
+      </div>
       <div class="bk-inspector-block" aria-live="polite">
         <p class="bk-inspector-label">{{ t('此快照 → 当前学习库') }}</p>
         <dl v-if="rows.length" class="bk-diff">
@@ -210,35 +238,6 @@ function plain(text: string) {
             </UiButton>
           </template>
         </UiCollapsible>
-      </div>
-
-      <div class="bk-inspector-block">
-        <p class="bk-inspector-label">{{ t('占用空间') }}</p>
-        <p class="bk-inspector-text">
-          {{
-            !snapshot.estimatedPinnedBytes
-              ? t('此快照之后暂无需要额外保留的变更记录。')
-              : snapshot.pinned
-                ? t(
-                    '固定会保留此快照之后的全部变更记录，当前约 {size}。需要长期保存时，可先导出 .repeaty，再取消固定以释放空间。',
-                    { size: formatBytes(snapshot.estimatedPinnedBytes) },
-                  )
-                : t('快照记录的是反向变更。固定它会保留之后的全部变更记录，当前约 {size}。', {
-                    size: formatBytes(snapshot.estimatedPinnedBytes),
-                  })
-          }}
-        </p>
-        <div class="bk-inspector-actions">
-          <UiButton variant="secondary" :disabled="busy" @click="emit('rename')">
-            {{ t('重命名…') }}
-          </UiButton>
-          <UiButton variant="secondary" :disabled="busy" @click="emit('pin')">
-            {{ t(snapshot.pinned ? '取消固定' : '固定') }}
-          </UiButton>
-          <UiButton v-if="canExport" variant="secondary" :disabled="busy" @click="emit('export')">
-            {{ t('导出…') }}
-          </UiButton>
-        </div>
       </div>
     </div>
 

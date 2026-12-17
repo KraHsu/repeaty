@@ -201,3 +201,10 @@ button[role='combobox'][data-slot='base']:focus-visible {
     }
   }
 }
+
+/* Unlayered so it wins over Nuxt UI's bg-elevated utility: dark elevated surfaces
+   are lighter than the window (G9), so a neutral status badge must not punch a
+   darker hole into the card it sits on. */
+.dark .ui-status--neutral {
+  background-color: var(--app-fill-hover);
+}

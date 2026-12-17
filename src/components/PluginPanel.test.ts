@@ -829,7 +829,7 @@ it('uses list-to-detail drill-down with a sticky bottom action bar on mobile vie
   expect(host.querySelector('.plugin-detail-pane')).toBeNull()
 })
 
-it('uses danger variant for Uninstall in the detail header and tucks technical info into a collapsible', async () => {
+it('uses a quiet destructive Uninstall in the detail header and tucks technical info into a collapsible', async () => {
   const noPermBundle: PluginBundle = {
     ...bundle,
     manifest: { ...bundle.manifest, permissions: undefined },
@@ -841,11 +841,13 @@ it('uses danger variant for Uninstall in the detail header and tucks technical i
   })
   await mount()
 
-  // Uninstall button uses explicit danger styling right inside the header next to Enable switch.
+  // Uninstall is a quiet destructive action (error-tinted ghost, HIG G5) next to the Enable
+  // switch; the solid danger fill is reserved for the confirmation dialog.
   const headerActions = host.querySelector('.plugin-detail-heading .plugin-primary-actions')!
   const uninstallBtn = button('卸载插件', headerActions)
   expect(uninstallBtn).toBeDefined()
-  expect(uninstallBtn.dataset.variant).toBe('danger')
+  expect(uninstallBtn.dataset.variant).toBe('ghost')
+  expect(uninstallBtn.classList.contains('plugin-uninstall-action')).toBe(true)
   expect(headerActions.querySelector('[role=switch]')).not.toBeNull()
 
   // Rescan is tucked inside Technical info rather than the page action header.

@@ -446,8 +446,12 @@
     flex-direction: column;
     gap: 0.875rem;
     min-height: 0;
-    padding: 1rem 1.125rem;
+    padding: 1rem 1.125rem 2rem;
     overflow-y: auto;
+    /* Scroll-edge fade: the variable-length diff (last block) dissolves under the
+       pinned footer instead of being hard-clipped. The bottom padding equals the
+       fade, so fully scrolled content stays opaque. */
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
   }
   .bk-inspector-footer {
     display: flex;

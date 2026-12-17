@@ -880,6 +880,8 @@ async function showRetired(ids: string[]) {
                 @blur="commitPolicyField('intervalMinutes')"
                 @update:model-value="commitPolicyField('intervalMinutes')"
               />
+              <!-- Reserves the unit column so every stepper shares one right edge. -->
+              <span class="sheet-value recovery-unit-spacer" aria-hidden="true">{{ t('份') }}</span>
             </div>
           </div>
           <div v-for="[key, label] in retentionFields" :key="key" class="sheet-row">
@@ -1156,8 +1158,8 @@ async function showRetired(ids: string[]) {
   justify-self: start;
   margin-left: 0.25rem;
 }
-.recovery-policy .sheet-form {
-  max-width: 40rem;
+.recovery-unit-spacer {
+  visibility: hidden;
 }
 .recovery-path {
   overflow-wrap: anywhere;
