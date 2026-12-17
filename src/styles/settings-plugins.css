@@ -309,7 +309,7 @@
   color: var(--ui-text-dimmed);
 }
 .plugin-directory-heading > span:last-child {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 .plugin-directory-list {
@@ -325,11 +325,17 @@
   background: var(--app-panel-mid);
   box-shadow: none;
 }
+/* 56px single-line rows (App Store / Raycast list): avatar, name + one-line description, and
+   the install / installed / update control on the same row. */
 .plugin-directory-row {
+  display: flex;
   flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.5rem;
+  padding-inline-end: 0.625rem;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 0.125rem;
   transition: background-color var(--motion-base) ease-out;
 }
 .plugin-directory-row.selected {
@@ -340,58 +346,117 @@
 }
 .plugin-directory-list .plugin-directory-item {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: start;
-  gap: 0.625rem;
+  gap: 0.75rem;
   min-width: 0;
-  min-height: 3rem;
-  width: 100%;
-  padding: 0.375rem 0.5rem;
+  min-height: 3.5rem;
+  padding: 0.5rem 0 0.5rem 0.625rem;
   text-align: left;
-  white-space: normal;
+  white-space: nowrap;
   background: transparent;
 }
-.plugin-directory-mark {
+.plugin-directory-list .plugin-directory-item:hover {
+  background: transparent;
+}
+.plugin-avatar {
+  position: relative;
   display: grid;
   place-items: center;
-  flex: 0 0 1.75rem;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--ui-border-muted);
-  background: var(--app-selected);
-  color: var(--ui-primary);
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-md);
+  background-color: var(--plugin-avatar-bg, #5b6570);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0));
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+  user-select: none;
 }
-.plugin-directory-row.selected .plugin-directory-mark {
-  background: var(--ui-bg);
+.plugin-avatar--large {
+  flex-basis: 3rem;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.6875rem;
+  font-size: 1.25rem;
+}
+.plugin-avatar[data-tone='green'] {
+  --plugin-avatar-bg: #3f7a59;
+}
+.plugin-avatar[data-tone='blue'] {
+  --plugin-avatar-bg: #3b6fae;
+}
+.plugin-avatar[data-tone='indigo'] {
+  --plugin-avatar-bg: #5a56b0;
+}
+.plugin-avatar[data-tone='orange'] {
+  --plugin-avatar-bg: #a4602a;
+}
+.plugin-avatar[data-tone='rose'] {
+  --plugin-avatar-bg: #ad4d4c;
+}
+.plugin-avatar[data-tone='teal'] {
+  --plugin-avatar-bg: #2d777c;
+}
+.plugin-avatar[data-tone='purple'] {
+  --plugin-avatar-bg: #7f4f9e;
+}
+.plugin-avatar[data-tone='slate'] {
+  --plugin-avatar-bg: #5b6570;
+}
+.plugin-avatar[data-tone='gold'] {
+  --plugin-avatar-bg: #86691d;
+}
+.plugin-avatar[data-tone='magenta'] {
+  --plugin-avatar-bg: #9b4473;
+}
+/* Installed state: a small badge on the avatar; the text is in the row's accessible name. */
+.plugin-avatar-state {
+  position: absolute;
+  inset-block-end: -0.1875rem;
+  inset-inline-end: -0.1875rem;
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border: 2px solid var(--app-panel-mid);
+  border-radius: 50%;
+  background: var(--ui-text-dimmed);
+}
+.plugin-directory-row.selected .plugin-avatar-state {
+  border-color: var(--app-panel-mid);
+}
+.plugin-avatar-state.enabled {
+  background: var(--ui-success, var(--ui-primary));
+}
+.plugin-avatar-state.issue {
+  background: var(--ui-warning);
 }
 .plugin-directory-copy {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
-  gap: 0.125rem;
-  overflow-wrap: anywhere;
+  gap: 0.0625rem;
 }
-.plugin-directory-copy strong {
+.plugin-directory-title {
+  overflow: hidden;
   color: var(--ui-text);
   font-size: var(--font-size-control);
   font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  text-overflow: ellipsis;
 }
-.plugin-directory-copy > span:not(.plugin-directory-name) {
+.plugin-directory-description {
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-regular);
   line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.plugin-directory-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.5rem;
+  text-overflow: ellipsis;
 }
 .plugin-author {
   color: var(--muted);
@@ -401,48 +466,28 @@
 }
 .plugin-directory-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0 0.5rem 0.375rem 2.875rem;
+  justify-content: flex-end;
 }
 .plugin-directory-actions .plugin-install-button {
-  margin-left: auto;
-  min-height: var(--ui-control-height);
-  padding: 0.1875rem 0.75rem;
+  min-height: 1.75rem;
+  padding: 0.125rem 0.75rem;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-meta);
   font-weight: var(--font-weight-medium);
 }
-@media (pointer: fine) {
-  .plugin-directory-actions .plugin-install-button {
-    min-height: 1.75rem;
-  }
+.plugin-version-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
 }
 .plugin-install-state,
 .plugin-version-state,
 .plugin-update-version {
   color: var(--muted);
   font-size: var(--font-size-caption);
-}
-.plugin-install-state {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-.plugin-directory-state {
-  display: inline-block;
-  flex: 0 0 0.4375rem;
-  height: 0.4375rem;
-  border-radius: var(--radius-xs);
-  background: var(--ui-text-dimmed);
-}
-.plugin-directory-state.enabled {
-  background: var(--ui-primary);
-}
-.plugin-directory-state.issue {
-  background: var(--ui-warning);
 }
 .plugin-primary-actions {
   display: flex;
@@ -511,17 +556,6 @@
   align-items: flex-start;
   gap: 0.875rem;
 }
-.plugin-detail-mark {
-  display: grid;
-  place-items: center;
-  flex: 0 0 3rem;
-  width: 3rem;
-  height: 3rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  color: var(--green);
-  background: var(--app-selected);
-}
 .plugin-detail-copy {
   min-width: 0;
   flex: 1 1 13rem;
@@ -541,7 +575,6 @@
 }
 .plugin-detail-version,
 .plugin-update-version {
-  font-family: var(--font-mono);
   font-size: var(--font-size-caption);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -571,6 +604,31 @@
 .plugin-readme pre,
 .plugin-readme table {
   font-size: inherit;
+}
+/* README headings sit one step below host chrome (page title 24px, detail title 17px). */
+.plugin-readme .card-content :is(h1, h2, h3, h4, h5, h6) {
+  line-height: var(--line-height-heading);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0;
+}
+.plugin-readme .card-content h1 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.0625rem;
+}
+.plugin-readme .card-content h2 {
+  margin: 1.125rem 0 0.5rem;
+  font-size: 0.9375rem;
+}
+.plugin-readme .card-content :is(h3, h4, h5, h6) {
+  margin: 1rem 0 0.375rem;
+  font-size: 0.875rem;
+}
+.plugin-readme .card-content > :first-child,
+.plugin-readme .card-content .rich-content > :first-child {
+  margin-top: 0.5rem;
+}
+.plugin-readme .card-content .rich-content > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
 }
 .plugin-metadata h3 {
   font-size: var(--font-size-meta);
@@ -615,11 +673,6 @@
   }
   .plugin-detail-title h2 {
     font-size: 1.25rem;
-  }
-  .plugin-detail-mark {
-    flex-basis: 3rem;
-    width: 3rem;
-    height: 3rem;
   }
 }
 @container (max-width: 36rem) {
