@@ -118,6 +118,8 @@ for (const [width, height] of [
   }, info) => {
     await page.setViewportSize({ width, height })
     await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+    await page.getByRole('tab', { name: '存储空间', exact: true }).click()
+    await expect(page.locator('.recovery-storage')).toBeVisible()
     const main = page.locator('.main-content')
     const bar = page.locator('.desktop-titlebar')
     const bounds = (await main.boundingBox())!

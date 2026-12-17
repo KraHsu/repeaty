@@ -130,7 +130,7 @@ export async function selectSettingsCategory(page: Page, category: string) {
 // Entering Settings follows the same navigation rules as any other sidebar item.
 // Callers explicitly reopen the view or dialog they want to inspect afterwards.
 export async function setInterfaceLanguage(page: Page, language: 'zh-CN' | 'en') {
-  await openSettings(page)
+  await openSettings(page, 'general.language')
   await selectUiOption(
     page,
     page.getByRole('combobox', { name: /^(界面语言|Interface language)$/ }),

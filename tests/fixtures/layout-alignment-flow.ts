@@ -50,7 +50,7 @@ export async function settingsAlignmentFlow(page: Page, info: TestInfo, narrowWi
       await expect(page.locator('[data-settings-id="notifications"]')).toBeVisible()
       await expect(page.locator('[data-settings-id="appearance"]')).toHaveCount(0)
       await selectSettingsCategory(page, 'general.appearance')
-      await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toBeVisible()
+      await expect(page.getByRole('combobox', { name: '颜色模式', exact: true })).toBeVisible()
       await expect(page.locator('[data-settings-id="notifications"]')).toHaveCount(0)
       await noPageOverflow(page)
       await page.screenshot({
@@ -80,7 +80,7 @@ export async function settingsAlignmentFlow(page: Page, info: TestInfo, narrowWi
       await expect(page.locator('[data-settings-id="notifications"]')).toBeVisible()
       await expect(page.locator('[data-settings-id="appearance"]')).toHaveCount(0)
       await selectSettingsCategory(page, 'general.appearance')
-      await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toBeVisible()
+      await expect(page.getByRole('combobox', { name: '颜色模式', exact: true })).toBeVisible()
       await expect(page.locator('[data-settings-id="notifications"]')).toHaveCount(0)
       await noPageOverflow(page)
       const bounds = (await compactCategory.boundingBox())!
@@ -265,14 +265,14 @@ export async function dashboardAndBackupAlignmentFlow(
         page.width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
       return [
         ...element.querySelectorAll<HTMLElement>(
-          '.backup-page-stack .storage-banner, .backup-page-stack .ui-setting-group',
+          '.bk-panel .bk-section, .bk-panel .bk-group, .bk-panel .bk-notice',
         ),
       ].map((child) => {
         const box = child.getBoundingClientRect()
         return Math.max(Math.abs(box.left - left), Math.abs(box.width - width))
       })
     })
-    expect(differences.length).toBeGreaterThanOrEqual(3)
+    expect(differences.length).toBeGreaterThanOrEqual(2)
     for (const difference of differences) expect(difference).toBeLessThanOrEqual(1)
     await noPageOverflow(page)
     await page.screenshot({

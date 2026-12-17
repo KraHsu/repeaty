@@ -103,7 +103,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   expect(await page.locator('.source-text').evaluate((element) => element.scrollTop)).toBe(0)
 
   await importReading(page, 'Markdown reading', 'markdown', readingMarkdown)
-  await page.getByRole('button', { name: '阅读 Markdown 预览' }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
   await moveReading(page, 0.63)
   await saveReading(page)
@@ -156,6 +156,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
   // persisted state, including the exact timestamp, rather than the pre-flush state.
   await expect(page.getByRole('heading', { name: '备份与恢复', exact: true })).toBeVisible()
   const backedUp = (await read()).sources.find((source) => source.id === markdown.id)!.reading!
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
@@ -178,7 +179,7 @@ export async function readingFlow(page: Page, read: () => Promise<Library>, info
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'reading.repeaty', mimeType: 'application/zip', buffer: bytes })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   expect((await read()).sources.find((source) => source.id === markdown.id)!.reading).toEqual(
     backedUp,
   )

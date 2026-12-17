@@ -45,6 +45,7 @@ test('backend plugin notes remain exportable in the static edition without becom
   })
   await page.goto('./')
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'backend.json',
@@ -52,7 +53,7 @@ test('backend plugin notes remain exportable in the static edition without becom
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.getByRole('button', { name: '全部卡片' }).click()
   await page.getByRole('button', { name: '复习', exact: true }).click()
   await expect(page.getByRole('button', { name: '显示答案', exact: true })).toHaveCount(0)
@@ -80,6 +81,7 @@ test('imported practice history is readable in the static edition without loadin
   const library = practiceHistoryFixture(3)
   await page.goto('./')
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'history.json',
@@ -87,7 +89,7 @@ test('imported practice history is readable in the static edition without loadin
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.getByRole('button', { name: '练习历史', exact: true }).click()
   await expect(page.locator('.practice-history')).toHaveCount(3)
   await expect(page.locator('.attempt-code')).toHaveCount(0)

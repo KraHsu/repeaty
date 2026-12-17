@@ -49,8 +49,27 @@ export async function clickBatchMoreAction(page: Page, name: string | RegExp) {
   await page.getByRole('menuitem', { name, exact: typeof name === 'string' }).click()
 }
 
+/** Open a specific tab on the five-tab BackupPage ("导入与导出" / "快照" / "完整备份" / "存储空间"). */
+export async function openBackupTab(page: Page, label: string | RegExp) {
+  const tab = page.getByRole('tab', { name: label, exact: typeof label === 'string' })
+  if ((await tab.count()) > 0 && (await tab.getAttribute('aria-selected')) !== 'true') {
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+  }
+}
+
+/** Delete the currently focused deck on CardsPage via its `⋯` deck overflow menu. */
+export async function clickDeleteCurrentDeck(page: Page) {
+  await page
+    .getByRole('button', { name: /^(更多卡组操作|More deck actions)/ })
+    .first()
+    .click()
+  await page.getByRole('menuitem', { name: /^(删除卡组|Delete deck)/i }).click()
+}
+
 /** Expand the "其他格式" / "Other formats" collapsible on BackupPage and click legacy JSON export. */
 export async function clickExportLegacyJson(page: Page, english = false) {
+  await openBackupTab(page, english ? 'Import & Export' : '导入与导出')
   const trigger = page.getByRole('button', {
     name: english ? 'Other formats' : '其他格式',
     exact: true,

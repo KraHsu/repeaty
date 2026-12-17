@@ -1,4 +1,5 @@
 import { test as base, expect } from '@playwright/test'
+import { clickDeleteCurrentDeck } from '../fixtures/ui-flow'
 import { workspaceRuntime } from '../fixtures/workspace-runtime'
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -560,7 +561,7 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
     async ({ page, native: _native }, use) => {
       await page.goto('./')
       await page.locator('.b-browse-deck').click()
-      await page.getByRole('button', { name: '删除当前卡组' }).click()
+      await clickDeleteCurrentDeck(page)
       await page.getByRole('button', { name: '确认删除', exact: true }).click()
       await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
       const dismissButtons = page

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { showSourceText } from './source-controls'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { storedLibrary } from './stored-library'
@@ -29,8 +30,7 @@ async function body(page: Page, expected: string) {
   await nav(page, '学习材料').click()
   await page.locator('.source-list-title').filter({ hasText: '格式清理验收' }).click()
   await expect(page.locator('.source-reader h2')).toHaveText('格式清理验收')
-  const toggle = page.getByRole('button', { name: '查看 Markdown 原文', exact: true })
-  if (await toggle.isVisible()) await toggle.click()
+  await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveValue(expected)
 }
 export async function formatCleanupFlow(page: Page, edition: 'web' | 'desktop') {

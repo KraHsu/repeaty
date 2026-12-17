@@ -26,6 +26,7 @@ async function prepare(page: Page, plugin: string) {
   library.notes = []
   library.cards = []
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'empty.json',
@@ -33,7 +34,7 @@ async function prepare(page: Page, plugin: string) {
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await openPluginManager(page)
   await page
     .locator('.plugins-page input[type=file]')
@@ -68,7 +69,7 @@ async function importFile(
 }
 async function originalEquals(page: Page, buffer: Buffer) {
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出原件', exact: true }).click()
+  await clickSourceReaderAction(page, '导出原件')
   const file = await download
   expect(await readFile((await file.path())!)).toEqual(buffer)
 }
@@ -201,7 +202,9 @@ export async function pdfReaderFlow(page: Page) {
     .click()
   await nav(page, '学习材料').click()
   await page.locator('.source-list-title').filter({ hasText: 'two-column-rotated' }).click()
-  await expect(page.getByRole('button', { name: '导出原件', exact: true })).toBeVisible()
+  await page.locator('.source-reader-heading .source-more-menu').click()
+  await expect(page.getByRole('menuitem', { name: '导出原件', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   expect((await localLibrary(page)).reviews).toHaveLength(1)
   expect((await localLibrary(page)).notes[0]!.excerpt!.locator).toEqual(locator)
 }

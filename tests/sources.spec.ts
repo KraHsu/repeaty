@@ -44,7 +44,7 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   expect(raw.sources).toHaveLength(1)
   expect(JSON.stringify(raw.sources)).not.toContain(sourceQuote)
   const source = (raw.sources as { value: Source }[])[0]!.value
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await expect(page.locator('.source-markdown-preview .katex')).toHaveCount(1)
   expect(
     await page.evaluate(() => (window as Window & { sourceExecuted?: boolean }).sourceExecuted),
@@ -76,6 +76,7 @@ test('imports a lazy source, anchors an excerpt, reviews offline and preserves s
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const sourceBeforeBackup = ((await storedLibrary(page)).sources as { value: Source }[])[0]!.value
   expect(sourceBeforeBackup).toMatchObject(source)
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const backupDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const archive = await parseArchive(

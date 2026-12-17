@@ -19,12 +19,12 @@ for (const width of [320, 390, 768, 1440]) {
     await setInterfaceLanguage(page, 'zh-CN')
     if (await isMobileShell(page)) {
       await expect(page.locator('.mobile-topbar__title')).toHaveText('设置')
-      await expect(page.locator('.settings-mobile-detail-title')).toHaveText('界面')
+      await expect(page.locator('.settings-mobile-detail-title')).toHaveText('语言')
     } else {
       await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
     }
     await page.reload()
-    await openSettings(page)
+    await openSettings(page, 'general.language')
     await expect(page.getByLabel('界面语言')).toHaveAttribute('value', 'zh-CN')
     await setInterfaceLanguage(page, 'en')
     await clickMainNav(page, 'Overview')

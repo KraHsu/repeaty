@@ -109,7 +109,7 @@ export async function restoreNavigation(page: Page) {
     buffer: Buffer.from(await archive.arrayBuffer()),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.reload()
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: '导航原文' }).click()
@@ -165,7 +165,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
   expect(
     await page.evaluate(() => (window as unknown as { sourceExecuted?: boolean }).sourceExecuted),
   ).toBeUndefined()
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
   const locate = excerptRow(page, '末尾摘录🙂').getByRole('button', {
     name: '定位「末尾摘录🙂」的原文',
@@ -265,6 +265,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
     )
 
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -290,7 +291,7 @@ export async function navigationFlow(page: Page, read: () => Promise<Library>, i
     buffer: bytes,
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: '导航原文' }).click()
   await expect(list.getByRole('heading', { name: '本篇摘录（8）', exact: true })).toBeVisible()

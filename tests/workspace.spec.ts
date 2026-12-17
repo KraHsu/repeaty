@@ -45,7 +45,7 @@ test('create, persist, review, edit and delete a card', async ({ page }) => {
   ).toBeVisible()
   await page.getByRole('button', { name: /简单/ }).click()
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
-  await page.getByRole('button', { name: '回到学习概览' }).click()
+  await page.getByRole('button', { name: '返回学习概览' }).click()
   await page.getByRole('button', { name: '全部卡片' }).click()
   await clickCardRowMenuAction(
     page.locator('.card-table tbody tr').filter({ hasText: 'What is active recall?' }).first(),
@@ -103,9 +103,9 @@ test('backup export and confirmed restore retain cards, and malformed imports do
     mimeType: 'application/json',
     buffer: Buffer.from(backup),
   })
-  await expect(page.getByRole('dialog')).toContainText('1 个卡组、1 张卡片')
+  await expect(page.getByRole('alertdialog')).toContainText('1 个卡组、1 张卡片')
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.reload()
   await page.getByRole('button', { name: '全部卡片' }).click()
   await page.getByLabel('搜索卡片', { exact: true }).fill('study')
@@ -180,7 +180,7 @@ test('reverse cards share note content, preserve independent progress and suppor
   await page.locator('.review-menu').click()
   await page.getByRole('menuitem', { name: /今天暂缓/ }).click()
   await expect(page.getByRole('heading', { name: '暂无待复习卡片' })).toBeVisible()
-  await page.getByRole('button', { name: '全部卡片' }).click()
+  await page.locator('.main-nav').getByRole('button', { name: '全部卡片', exact: true }).click()
   await expect(page.locator('tbody').getByText('已暂停', { exact: true })).toBeVisible()
   await expect(page.locator('tbody').getByText('今日暂缓', { exact: true })).toBeVisible()
   await page.getByRole('checkbox', { name: '选择本页卡片' }).check()
@@ -283,12 +283,10 @@ test('image/audio survive backup, deletion and automatic snapshot recovery', asy
   )
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await page
-    .locator('.snapshot-list li')
-    .filter({ hasText: '删除笔记前' })
-    .getByRole('button', { name: '恢复此快照' })
-    .click()
-  await page.getByRole('button', { name: '确认恢复快照' }).click()
+  await page.getByRole('tab', { name: '快照', exact: true }).click()
+  await page.locator('.bk-snap').filter({ hasText: '删除笔记前' }).first().click()
+  await page.getByRole('button', { name: '恢复到此快照…', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '恢复', exact: true }).click()
   await page.getByRole('button', { name: '学习概览', exact: true }).click()
   await page.getByRole('button', { name: '开始复习', exact: true }).click()
   await expect(page.getByRole('img', { name: 'icon-192.png' })).toBeVisible()

@@ -33,6 +33,7 @@ export async function seedMixedCards(page: Page) {
       now,
     )
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'mixed.json',
@@ -42,7 +43,7 @@ export async function seedMixedCards(page: Page) {
     ),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 }
 export async function adaptiveDialog(page: Page) {
   await expect(page.locator('.source-text')).toHaveAttribute('aria-busy', 'false')
@@ -87,6 +88,7 @@ export async function adaptiveFlow(page: Page, read: () => Promise<Library>, inf
   await page.getByRole('button', { name: '撤销阅读安排', exact: true }).click()
   expect((await read()).sources[0]!.adaptiveReading).toEqual(source.adaptiveReading)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const file = await download
@@ -157,7 +159,7 @@ export async function mixedFlow(page: Page, read: () => Promise<Library>, info: 
     1,
   )
   await page.screenshot({ path: info.outputPath('mixed-study-complete.png'), fullPage: true })
-  await mixed.getByRole('button', { name: '回到学习概览', exact: true }).click()
+  await mixed.getByRole('button', { name: '返回学习概览', exact: true }).click()
   await page.reload()
   const restarted = await read()
   expect(restarted.reviews).toEqual(after.reviews)

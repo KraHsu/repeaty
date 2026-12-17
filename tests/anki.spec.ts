@@ -67,6 +67,7 @@ test('modern Anki import previews, cancels, imports media, reviews offline and d
   expect(report.issues).toHaveLength(5)
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const archive = await parseArchive(

@@ -89,7 +89,7 @@ test('desktop settings opt in to local read queries, revoke keys, and retain the
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   const before = await storedLibrary(page)
   await openSettings(page, 'connections.mcp')
   const dialog = page.getByRole('region', { name: '桌面设置' })

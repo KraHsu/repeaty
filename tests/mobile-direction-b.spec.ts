@@ -162,7 +162,7 @@ for (const scheme of ['dark', 'light'] as const) {
     await page.locator('.settings-mobile-row[data-category-key="general.appearance"]').click()
     await expect(page.locator('.settings-mobile-detail')).toBeVisible()
     await expect(page.locator('.settings-mobile-detail-title')).toHaveText('界面')
-    await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: '颜色模式', exact: true })).toBeVisible()
     await expectNoHorizontalOverflow(page)
     await page.locator('.settings-mobile-back').click()
     await expect(page.locator('.settings-mobile-root')).toBeVisible()

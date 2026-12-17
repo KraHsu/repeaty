@@ -75,7 +75,7 @@ test('study settings, inherited priorities and explicit new-card balancing use p
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 
   await openSettings(page, 'study.review')
   await page.getByRole('spinbutton', { name: '学习日开始时间', exact: true }).fill('4')

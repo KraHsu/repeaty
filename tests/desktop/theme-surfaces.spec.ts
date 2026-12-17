@@ -4,7 +4,7 @@ import {
   previewCollection,
   commitCollection,
 } from '../fixtures/collection-controls'
-import { showSourceText } from '../fixtures/source-controls'
+import { clickSourceReaderAction, showSourceText } from '../fixtures/source-controls'
 import { openNoteEditorMore } from '../fixtures/ui-flow'
 import type { Locator } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
@@ -196,7 +196,7 @@ test('system dark covers source importing, reading and editing dialogs', async (
   await readable(editing.getByRole('button', { name: '保存材料信息', exact: true }))
   await page.screenshot({ path: info.outputPath('dark-source-editor.png'), animations: 'disabled' })
   await editing.getByRole('button', { name: '取消', exact: true }).click()
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await darkSurface(page.locator('.source-markdown-preview'))
   await readable(page.locator('.source-markdown-preview .hljs-string'))
   await page.screenshot({

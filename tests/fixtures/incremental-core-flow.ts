@@ -301,6 +301,7 @@ export async function nestedDailyFlow(page: Page, read: () => Promise<Library>, 
   await page.reload()
   expect((await read()).sources).toEqual(detached.sources)
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const backup = await parseArchive(new Blob([await readFile((await (await download).path())!)]))

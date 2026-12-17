@@ -55,6 +55,7 @@ export async function restoreFilters(page: Page) {
     async (id) => assets.find((a) => a.meta.id === id)?.blob,
   ))!
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'source-filters.repeaty',
@@ -62,7 +63,7 @@ export async function restoreFilters(page: Page) {
     buffer: Buffer.from(await archive.arrayBuffer()),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await showSourceFilters(page)
 }

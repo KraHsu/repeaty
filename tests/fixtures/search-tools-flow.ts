@@ -88,7 +88,9 @@ export async function searchToolsLayoutFlow(page: Page, info: TestInfo, desktop:
     await expect
       .poll(() =>
         tools.evaluate((element) => {
-          const box = element.getBoundingClientRect()
+          const host =
+            getComputedStyle(element).display === 'contents' ? element.parentElement! : element
+          const box = host.getBoundingClientRect()
           return [...element.querySelectorAll('button, input, [role="combobox"]')].every(
             (control) => {
               const rect = control.getBoundingClientRect()
@@ -99,7 +101,10 @@ export async function searchToolsLayoutFlow(page: Page, info: TestInfo, desktop:
       )
       .toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await tools.screenshot({
+    const shotTarget = mobileSheet
+      ? page.getByRole('dialog', { name: '筛选笔记', exact: true })
+      : page.locator('.library-toolbar')
+    await shotTarget.screenshot({
       path: info.outputPath(`search-tools-${width}-${scale}.png`),
       animations: 'disabled',
     })

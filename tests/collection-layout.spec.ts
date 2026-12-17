@@ -128,7 +128,9 @@ test('card previews use stacked sections and consistent icon actions while toolb
     }
     const toolbar = await page.locator('.library-toolbar').evaluate((element) => {
       const bounds = element.getBoundingClientRect()
-      const button = element.querySelector('.library-review')!
+      const button =
+        element.querySelector('.library-review') ??
+        element.querySelector('.search-tools-actions button:last-child')!
       const text = [...button.childNodes].find(
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
       )!
@@ -138,6 +140,7 @@ test('card previews use stacked sections and consistent icon actions while toolb
         textLines: range.getClientRects().length,
         fits: [...element.children].every((child) => {
           const box = child.getBoundingClientRect()
+          if (box.width === 0 && box.height === 0) return true
           return box.left >= bounds.left - 1 && box.right <= bounds.right + 1
         }),
       }

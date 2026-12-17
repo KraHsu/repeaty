@@ -134,7 +134,7 @@ for (const theme of ['light', 'dark'] as const) {
     const panel = await appearance(heading)
     if (theme === 'light') expect(panel.backgroundLuminance).toBeGreaterThan(0.8)
     else expect(panel.backgroundLuminance).toBeLessThan(0.15)
-    for (const label of ['界面语言', '颜色模式']) {
+    for (const label of ['颜色模式']) {
       const control = page.getByRole('combobox', { name: label, exact: true })
       await expectReadable(control.locator('[data-slot="value"], [data-slot="placeholder"]'))
     }
@@ -169,20 +169,21 @@ for (const theme of ['light', 'dark'] as const) {
     await expectReadable(practiceMode.locator('[data-slot="value"], [data-slot="placeholder"]'))
     await expectReadable(advanced.getByRole('spinbutton', { name: '卡片数量上限', exact: true }))
     await expectReadable(advanced.getByRole('button', { name: '开始专项练习', exact: true }))
-    await advanced.screenshot({
+    await page.locator('.search-tools-panel').screenshot({
       path: info.outputPath(`${theme}-advanced-search.png`),
       animations: 'disabled',
     })
 
     await page.locator('.main-nav').getByRole('button', { name: '备份与恢复', exact: true }).click()
     await page.getByRole('button', { name: '立即创建快照', exact: true }).click()
-    const snapshot = page.locator('.snapshot-list li').first()
-    await expectReadable(snapshot.locator('strong'))
-    await expectReadable(snapshot.locator('div > span'))
-    const snapshotSurface = await appearance(snapshot.locator('strong'))
+    await page.getByRole('tab', { name: '快照', exact: true }).click()
+    const snapshot = page.locator('.bk-snap').first()
+    await expectReadable(snapshot.locator('.bk-snap-title'))
+    await expectReadable(snapshot.locator('.bk-snap-meta'))
+    const snapshotSurface = await appearance(snapshot.locator('.bk-snap-title'))
     if (theme === 'light') expect(snapshotSurface.backgroundLuminance).toBeGreaterThan(0.8)
     else expect(snapshotSurface.backgroundLuminance).toBeLessThan(0.15)
-    await page.locator('.snapshot-list').screenshot({
+    await page.locator('.bk-timeline').screenshot({
       path: info.outputPath(`${theme}-snapshots.png`),
       animations: 'disabled',
     })

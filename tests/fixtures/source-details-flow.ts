@@ -29,7 +29,7 @@ export async function changeSourceDetails(page: Page, title: string, url = '') {
 
 export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>, info: TestInfo) {
   const data = await restoreNavigation(page)
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await moveReading(page, 0.35)
   await saveReading(page)
   const before = await read()
@@ -170,6 +170,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
   }
 
   await clickMainNav(page, '备份与恢复')
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -189,7 +190,7 @@ export async function sourceDetailsFlow(page: Page, read: () => Promise<Library>
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'details.repeaty', mimeType: 'application/zip', buffer: bytes })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.reload()
   await clickMainNav(page, '学习材料')
   await showSourceFilters(page)
