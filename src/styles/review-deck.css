@@ -397,12 +397,17 @@
 
   /* Streamlined review session with Apple segmented rating bar. */
   .review-space.b-review-space {
+    --b-dock-height: 4.25rem;
     max-width: 90rem;
     width: 100%;
     /* The desktop main column is flex: vertical auto margins would recenter
        the whole session whenever an answer or plugin panel changes its height. */
     margin: 0 auto;
-    padding: 1rem 2.5rem 2.5rem;
+    padding: 1rem 2.5rem 1.5rem;
+  }
+  /* Keyboard focus and find-in-page inside the card never land under the dock. */
+  .b-review-space .flashcard :is(a, button, input, textarea, select, pre, [tabindex]) {
+    scroll-margin-bottom: calc(var(--b-dock-height) + 1.5rem);
   }
   .b-review-space .review-header {
     display: grid;
@@ -442,9 +447,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .b-review-space .b-review-deck svg {
-    flex-shrink: 0;
-    color: var(--muted);
+  .b-review-space .b-review-deck-dot {
+    width: 8px;
+    height: 8px;
   }
   .b-review-space .review-tools,
   .b-review-space .review-context,
@@ -465,19 +470,52 @@
   .b-review-space:has(.plugin-card) .b-review-panel {
     width: min(65rem, 100%);
   }
+  /* Card meta row: the status pill sits over the card's top-left corner and the
+     "…" menu over its top-right. The menu keeps its own anchor (it lives in the
+     session chrome) while the status row is pulled up into the same line. */
   .b-review-space .review-tools {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     gap: 0.25rem;
-    margin-top: 0.75rem;
+    min-height: 2.25rem;
+    margin-top: 1rem;
     flex-wrap: wrap;
   }
   .b-review-space .review-context {
+    display: flex;
+    align-items: center;
     justify-content: flex-start;
     flex-wrap: wrap;
+    gap: 0.375rem;
+    min-height: 2.25rem;
     margin-top: 0.25rem;
-    margin-bottom: 0.625rem;
+    margin-bottom: 0.5rem;
+    padding-right: 3rem;
     color: var(--muted);
+    pointer-events: none;
+  }
+  .b-review-space .review-context > * {
+    pointer-events: auto;
+  }
+  .b-review-space:not(:has(.study-banner)) .review-context {
+    margin-top: -2.25rem;
+  }
+  .b-review-space .review-context .b-card-state-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 1.375rem;
+    padding: 0 0.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--app-fill-subtle);
+    color: var(--ui-text-muted);
+    font-size: var(--font-size-caption);
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+  /* A lone dashed "current attempt" dot reads as a stuck spinner; show history only. */
+  .b-review-space .b-review-panel:has(.review-history-dots > .history-dot.current:only-child) {
+    display: none;
   }
   .b-review-space .review-context .pill {
     display: block;
@@ -571,17 +609,19 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0;
-    padding: 3px;
-    border: 1px solid var(--ui-border);
+    padding: 0;
+    border: 0;
     border-radius: var(--radius-md);
-    background: var(--paper);
-    box-shadow: var(--shadow-card);
+    background: transparent;
+    box-shadow: none;
   }
+  /* Two crisp lines: label + keycap, then the FSRS interval. The description
+     lives in the button tooltip. */
   .b-review-space .grade-button {
     position: relative;
     align-items: stretch;
     min-width: 0;
-    padding: 0.5625rem 0.75rem;
+    padding: 0.4375rem 0.75rem;
     border: 0;
     border-radius: var(--radius-sm);
     box-shadow: none;
@@ -656,8 +696,13 @@
     font-size: var(--font-size-caption);
     margin-top: 0.25rem;
   }
+  .b-review-space .grade-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
   .b-review-space .grade-button strong {
-    margin-top: 0.5rem;
+    margin-top: 0.1875rem;
     font-size: var(--font-size-meta);
     font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
@@ -678,13 +723,6 @@
   @media (max-width: 1200px) {
     .review-space.b-review-space {
       padding: 1rem 1.5rem 1.75rem;
-    }
-    .b-review-space .review-tools {
-      margin-top: 0.75rem;
-    }
-    .b-review-space .review-context {
-      margin-top: 0.25rem;
-      margin-bottom: 0.5rem;
     }
     .b-review-space .flashcard {
       min-height: 14rem;

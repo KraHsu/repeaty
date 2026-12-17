@@ -467,10 +467,69 @@ it('uses an h2 heading and explicit Back to overview CTA when mixed session ends
     const emptyState = host.querySelector('.empty-state')!
     expect(emptyState.querySelector('h2')?.textContent?.trim()).toBe('本轮混合学习结束')
     const backBtn = emptyState.querySelector<HTMLButtonElement>('button[data-variant="primary"]')!
-    expect(backBtn.textContent?.trim()).toBe('回到学习概览')
+    expect(backBtn.textContent?.trim()).toBe('返回学习概览')
     backBtn.click()
     await nextTick()
     expect(onClose).toHaveBeenCalledOnce()
+  } finally {
+    app.unmount()
+    host.remove()
+  }
+})
+
+it('asks before Esc ends an active mixed round and follows the return label', async () => {
+  setLocale('zh-CN')
+  const onClose = vi.fn()
+  const component = ref<InstanceType<typeof MixedSession>>()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const app = createApp({
+    render: () =>
+      h(
+        MixedSession,
+        {
+          ref: component,
+          library: fixture(),
+          now,
+          scope: 'local:confirm',
+          busy: false,
+          cardsPerReading: 2,
+          leaveReading: async () => true,
+          undoCard: async () => true,
+          undoReading: async () => true,
+          canUndoReading: false,
+          returnLabel: '返回全部卡片',
+          onClose,
+        },
+        { card: () => h('div', { 'data-test': 'card' }, 'Card') },
+      ),
+  })
+  app.use(createPinia()).mount(host)
+  await nextTick()
+  try {
+    expect(host.querySelector('[data-test="card"]')).not.toBeNull()
+    component.value!.requestClose()
+    await nextTick()
+    await nextTick()
+    const dialog = document.querySelector('[role="alertdialog"]')!
+    expect(dialog).not.toBeNull()
+    expect(dialog.textContent).toContain('结束混合学习？')
+    expect(onClose).not.toHaveBeenCalled()
+    // A second Esc while the confirmation is open dismisses it and keeps studying.
+    component.value!.requestClose()
+    await nextTick()
+    await nextTick()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+
+    component.value!.requestClose()
+    await nextTick()
+    await nextTick()
+    const end = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'),
+    ].find((button) => button.textContent?.trim() === '结束混合学习')!
+    end.click()
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   } finally {
     app.unmount()
     host.remove()
