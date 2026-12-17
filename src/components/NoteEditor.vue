@@ -23,6 +23,7 @@ import {
   ChevronDown,
   ChevronUp,
   SlidersHorizontal,
+  Info,
 } from '@lucide/vue'
 import {
   applyMarkdownAction,
@@ -1171,7 +1172,7 @@ async function keepDraft() {
               maxlength="10000"
               rows="6"
               :autoresize="!isMobileSheet"
-              :maxrows="18"
+              :maxrows="0"
               autofocus
               :placeholder="
                 form.type === 'cloze' ? t('法国的首都是 {{c1::巴黎::城市}}。') : t('输入问题')
@@ -1224,7 +1225,7 @@ async function keepDraft() {
               maxlength="10000"
               rows="6"
               :autoresize="!isMobileSheet"
-              :maxrows="18"
+              :maxrows="0"
               :placeholder="
                 t(
                   form.type === 'cloze'
@@ -1243,7 +1244,10 @@ async function keepDraft() {
             />
           </section>
         </div>
-        <p class="form-note attachment-hint">{{ t('每面最多 8 个附件，每个不超过 10 MB。') }}</p>
+        <p class="form-note attachment-hint" :title="t('每面最多 8 个附件，每个不超过 10 MB。')">
+          <Info :size="13" aria-hidden="true" /><span aria-hidden="true">{{ t('附件限制') }}</span
+          ><span class="sr-only">{{ t('每面最多 8 个附件，每个不超过 10 MB。') }}</span>
+        </p>
         <div class="form-field note-tags">
           <label for="card-tags"
             >{{ t('标签') }}<span class="optional">{{ t('可选，用逗号分隔') }}</span></label
@@ -1434,6 +1438,16 @@ async function keepDraft() {
 .note-metadata-secondary {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+/* The per-side limit is reference text: a quiet caption with the full rule in a tooltip. */
+.attachment-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  color: var(--ui-text-dimmed);
+  cursor: help;
+}
+
 /* macOS footer: secondary save actions on the left, Cancel beside the primary. */
 .editor-actions .save-continue {
   margin-right: 0;
