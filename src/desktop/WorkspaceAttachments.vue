@@ -2,19 +2,26 @@
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { ArchiveRestore, RefreshCw, Trash2, Paperclip } from '@lucide/vue'
-import { SettingSection, UiButton, UiCheckbox, UiInput, UiSelect } from '../components/ui'
+import { UiButton, UiCheckbox, UiInput, UiSelect } from '../components/ui'
 import AppModal from '../components/AppModal.vue'
-import { locale, t } from '../i18n'
+import { t } from '../i18n'
+import { formatBytes } from '../core/format-time'
 import { workspaceStatus } from './workspaces'
 import {
   canManageAttachment,
   createAttachmentClient,
   filterAttachments,
   type AttachmentAction,
+  type AttachmentEntry,
   type AttachmentInventory,
 } from './attachments'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const emit = defineEmits<{
+  /** Jump to 快照 and preselect the snapshots that still reference an attachment (S3). */
+  focusSnapshots: [input: { revisions: number[]; ids: string[]; cleanup: boolean }]
+  showRetired: [ids: string[]]
+}>()
 const [DefineAttachmentBody, ReuseAttachmentBody] = createReusableTemplate()
 const [DefineAttachmentActions, ReuseAttachmentActions] = createReusableTemplate()
 const client = createAttachmentClient()
@@ -48,10 +55,15 @@ const selectedEntries = computed(
 const can = (action: AttachmentAction) =>
   !!selectedEntries.value.length &&
   selectedEntries.value.every((entry) => canManageAttachment(entry, action))
-function bytes(value: number) {
-  return (
-    new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(value / 1024 / 1024) +
-    ' MB'
+const bytes = formatBytes
+function snapshotRefs(entry: AttachmentEntry) {
+  const revisions = entry.checkpointRevisions ?? []
+  const ids = entry.checkpointIds ?? []
+  return { revisions, ids, count: Math.max(revisions.length, ids.length, entry.refs.history ?? 0) }
+}
+function otherRefs(entry: AttachmentEntry) {
+  return Object.entries(entry.refs).filter(
+    ([key, count]) => count > 0 && key !== 'history' && key !== 'retired',
   )
 }
 function refLabel(key: string) {
@@ -63,6 +75,7 @@ function refLabel(key: string) {
         retired: t('已停用内容'),
         drafts: t('草稿'),
         undo: t('撤销历史'),
+        sync: t('同步记录'),
         plugins: t('插件和设置'),
         working: t('目录文件'),
         unknownPlugin: t('插件保留'),
@@ -144,31 +157,39 @@ onUnmounted(cancel)
 <template>
   <DefineAttachmentActions>
     <UiButton :disabled="busy" @click="load"
-      ><RefreshCw :size="16" />{{ inventory ? t('重新检查') : t('检查附件') }}</UiButton
+      ><RefreshCw :size="15" aria-hidden="true" />{{
+        inventory ? t('重新检查') : t('检查附件')
+      }}</UiButton
     >
-    <UiButton v-if="busy && !pending" @click="cancel">{{ t('取消') }}</UiButton>
+    <UiButton v-if="busy && !pending" variant="ghost" @click="cancel">{{ t('取消') }}</UiButton>
   </DefineAttachmentActions>
   <DefineAttachmentBody>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="busy && !inventory" role="status">
+    <p v-if="busy && !inventory" class="attachment-hint" role="status">
       {{ t('正在核对附件及其引用…') }}
     </p>
+    <p v-else-if="!inventory" class="attachment-hint">
+      {{ t('检查后会列出每个附件的大小、状态和引用位置。') }}
+    </p>
     <template v-if="inventory">
-      <div class="attachment-totals" role="status">
-        <span
-          >{{ t('实际文件') }} <strong>{{ bytes(inventory.totals.physicalBytes) }}</strong></span
-        >
-        <span
-          >{{ t('去重内容') }} <strong>{{ bytes(inventory.totals.uniqueBytes) }}</strong></span
-        >
-        <span
-          >{{ t('相同内容的副本') }}
-          <strong>{{ bytes(inventory.totals.duplicateBytes) }}</strong></span
-        >
-        <span
-          >{{ t('可整理') }} <strong>{{ inventory.totals.unused }}</strong></span
-        >
-      </div>
+      <dl class="attachment-totals" role="status">
+        <div>
+          <dt>{{ t('实际文件') }}</dt>
+          <dd>{{ bytes(inventory.totals.physicalBytes) }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('去重内容') }}</dt>
+          <dd>{{ bytes(inventory.totals.uniqueBytes) }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('相同内容的副本') }}</dt>
+          <dd>{{ bytes(inventory.totals.duplicateBytes) }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('可整理') }}</dt>
+          <dd>{{ inventory.totals.unused }}</dd>
+        </div>
+      </dl>
       <p class="attachment-hint">
         {{
           t(
@@ -176,7 +197,7 @@ onUnmounted(cancel)
           )
         }}
       </p>
-      <p v-if="inventory.pluginProtection" role="status">
+      <p v-if="inventory.pluginProtection" class="attachment-hint" role="status">
         {{ t('存在无法解释引用的插件私有文件，已保守保留所有受管附件。') }}
       </p>
       <div class="attachment-toolbar">
@@ -188,24 +209,28 @@ onUnmounted(cancel)
           :aria-label="t('搜索附件')"
         />
         <UiSelect v-model="state" :items="states" :aria-label="t('附件状态')" />
-      </div>
-      <div class="attachment-actions">
-        <span>{{ t('已选') }} {{ selected.length }}</span>
+        <span class="attachment-selected">{{ t('已选') }} {{ selected.length }}</span>
         <UiButton :disabled="busy || !can('trash')" @click="pending = 'trash'"
-          ><Trash2 :size="16" />{{ actions.trash }}</UiButton
+          ><Trash2 :size="15" aria-hidden="true" />{{ actions.trash }}</UiButton
         >
         <UiButton :disabled="busy || !can('restore')" @click="pending = 'restore'"
-          ><ArchiveRestore :size="16" />{{ actions.restore }}</UiButton
+          ><ArchiveRestore :size="15" aria-hidden="true" />{{ actions.restore }}</UiButton
         >
-        <UiButton variant="danger" :disabled="busy || !can('purge')" @click="pending = 'purge'">{{
-          actions.purge
-        }}</UiButton>
+        <UiButton
+          variant="ghost"
+          class="bk-quiet-danger"
+          :disabled="busy || !can('purge')"
+          @click="pending = 'purge'"
+          >{{ actions.purge }}…</UiButton
+        >
       </div>
       <div class="attachment-table-wrap">
         <table class="attachment-table">
           <thead>
             <tr>
-              <th>{{ t('选择') }}</th>
+              <th>
+                <span class="sr-only">{{ t('选择') }}</span>
+              </th>
               <th>{{ t('附件') }}</th>
               <th>{{ t('大小') }}</th>
               <th>{{ t('状态与引用') }}</th>
@@ -228,33 +253,85 @@ onUnmounted(cancel)
               </td>
               <td>
                 <strong>{{ entry.name }}</strong
-                ><code>{{ entry.path }}</code
+                ><span class="attachment-path" :title="entry.path">{{ entry.path }}</span
                 ><small>{{ entry.mime }}</small>
               </td>
-              <td>{{ bytes(entry.size) }}</td>
+              <td class="attachment-size">{{ bytes(entry.size) }}</td>
               <td>
                 <span>{{ states.find((item) => item.value === entry.state)?.label }}</span
-                ><small v-if="!entry.available">{{ t('文件缺失或校验失败') }}</small
-                ><small v-for="(count, key) in entry.refs" :key="key"
+                ><small v-if="!entry.available">{{ t('文件缺失或校验失败') }}</small>
+                <small v-for="[key, count] in otherRefs(entry)" :key="key"
                   >{{ refLabel(key) }} · {{ count }}</small
                 >
+                <span v-if="snapshotRefs(entry).count" class="attachment-ref">
+                  <small>{{
+                    t('被 {count} 份快照引用', { count: snapshotRefs(entry).count })
+                  }}</small>
+                  <span class="attachment-ref-actions">
+                    <UiButton
+                      variant="ghost"
+                      class="bk-link"
+                      :disabled="busy"
+                      @click="
+                        emit('focusSnapshots', {
+                          revisions: snapshotRefs(entry).revisions,
+                          ids: snapshotRefs(entry).ids,
+                          cleanup: false,
+                        })
+                      "
+                      >{{ t('查看这些快照') }}</UiButton
+                    >
+                    <UiButton
+                      variant="ghost"
+                      class="bk-link"
+                      :disabled="busy"
+                      @click="
+                        emit('focusSnapshots', {
+                          revisions: snapshotRefs(entry).revisions,
+                          ids: snapshotRefs(entry).ids,
+                          cleanup: true,
+                        })
+                      "
+                      >{{
+                        t('删除这些快照后可释放 {size}…', { size: bytes(entry.size) })
+                      }}</UiButton
+                    >
+                  </span>
+                </span>
+                <span v-if="entry.refs.retired" class="attachment-ref">
+                  <small>{{ refLabel('retired') }} · {{ entry.refs.retired }}</small>
+                  <UiButton
+                    v-if="entry.retiredNoteIds?.length"
+                    variant="ghost"
+                    class="bk-link"
+                    @click="emit('showRetired', entry.retiredNoteIds ?? [])"
+                    >{{ t('查看已移除的笔记') }}</UiButton
+                  >
+                </span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-if="!filtered.length">{{ t('没有符合条件的附件。') }}</p>
+      <p v-if="!filtered.length" class="attachment-hint">{{ t('没有符合条件的附件。') }}</p>
       <footer class="attachment-pagination">
         <span>{{ filtered.length }} {{ t('项') }}</span
-        ><UiButton :disabled="page <= 1" @click="page--">{{ t('上一页') }}</UiButton
+        ><UiButton variant="ghost" :disabled="page <= 1" @click="page--">{{ t('上一页') }}</UiButton
         ><span>{{ page }} / {{ Math.max(1, Math.ceil(filtered.length / 25)) }}</span
-        ><UiButton :disabled="page * 25 >= filtered.length" @click="page++">{{
+        ><UiButton variant="ghost" :disabled="page * 25 >= filtered.length" @click="page++">{{
           t('下一页')
         }}</UiButton>
       </footer>
     </template>
-    <AppModal v-if="pending" :title="actions[pending]" :busy="busy" @close="pending = undefined">
-      <p>
+    <AppModal
+      v-if="pending"
+      :title="actions[pending]"
+      size="sm"
+      :role="pending === 'purge' ? 'alertdialog' : 'dialog'"
+      :busy="busy"
+      @close="pending = undefined"
+    >
+      <p class="confirmation-text">
         {{
           pending === 'purge'
             ? t('将永久删除以下附件。无法恢复；提交前会重新核对所有引用。')
@@ -265,31 +342,42 @@ onUnmounted(cancel)
       </p>
       <ul class="attachment-preview">
         <li v-for="entry in selectedEntries" :key="entry.id">
-          <code>{{ entry.path }}</code> · {{ bytes(entry.size) }}
+          <span class="attachment-path">{{ entry.path }}</span> · {{ bytes(entry.size) }}
         </li>
       </ul>
-      <div class="dialog-actions">
-        <UiButton :disabled="busy" @click="pending = undefined">{{ t('取消') }}</UiButton
+      <template #footer>
+        <UiButton variant="secondary" :disabled="busy" @click="pending = undefined">{{
+          t('取消')
+        }}</UiButton
         ><UiButton
           :variant="pending === 'purge' ? 'danger' : 'primary'"
           :busy="busy"
           @click="apply"
           >{{ actions[pending] }}</UiButton
         >
-      </div>
+      </template>
     </AppModal>
   </DefineAttachmentBody>
-  <SettingSection
+  <section
     v-if="props.embedded"
-    :title="t('附件与空间')"
-    :description="
-      t('检查图片、音频、原始材料与目录文件。只有未被任何内容引用的受管附件可以移入回收站。')
-    "
-    class="workspace-attachments-embedded"
+    class="bk-section workspace-attachments-embedded"
+    aria-labelledby="attachment-heading"
   >
-    <template #actions><ReuseAttachmentActions /></template>
-    <ReuseAttachmentBody />
-  </SettingSection>
+    <div class="bk-section-head">
+      <h2 id="attachment-heading" class="bk-section-title">{{ t('附件与空间') }}</h2>
+    </div>
+    <div class="bk-card">
+      <div class="attachment-heading">
+        <p>
+          {{
+            t('检查图片、音频、原始材料与目录文件。只有未被任何内容引用的受管附件可以移入回收站。')
+          }}
+        </p>
+        <div class="attachment-heading-actions"><ReuseAttachmentActions /></div>
+      </div>
+      <ReuseAttachmentBody />
+    </div>
+  </section>
   <section v-else class="workspace-attachments" aria-labelledby="attachment-heading">
     <header class="attachment-heading">
       <div>
@@ -309,34 +397,34 @@ onUnmounted(cancel)
 .workspace-attachments {
   display: grid;
   gap: 1rem;
-  margin-top: 1.25rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-lg);
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: 10px;
   background: var(--ui-bg);
   box-shadow: var(--shadow-card);
 }
 .attachment-heading,
 .attachment-toolbar,
-.attachment-actions,
-.attachment-pagination,
-.attachment-totals {
+.attachment-pagination {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
   flex-wrap: wrap;
 }
-.attachment-heading > div {
+.attachment-heading > :first-child {
   flex: 1;
   min-width: min(100%, 20rem);
+}
+.attachment-heading-actions {
+  display: flex;
+  gap: 0.5rem;
 }
 .attachment-heading h2 {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   margin: 0 0 0.25rem;
-  font-family: var(--font-heading);
-  font-size: var(--font-size-section);
+  font-size: var(--font-size-headline);
   font-weight: var(--font-weight-semibold);
 }
 .attachment-heading p,
@@ -345,46 +433,60 @@ onUnmounted(cancel)
   margin: 0;
   color: var(--ui-text-muted);
   font-size: var(--font-size-meta);
+  line-height: var(--line-height-ui);
 }
+/* Hairline-divided stat row instead of nested grey boxes. */
 .attachment-totals {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.625rem;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
 }
-.attachment-totals > span {
+.attachment-totals > div {
   display: grid;
-  gap: 0.15rem;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
-  font-size: var(--font-size-caption);
+  flex: 1 1 8rem;
+  gap: 0.125rem;
+  padding: 0.125rem 1rem;
+}
+.attachment-totals > div:first-child {
+  padding-left: 0;
+}
+.attachment-totals > div + div {
+  border-left: 1px solid var(--ui-border-muted);
+}
+.attachment-totals dt {
   color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
 }
-.attachment-totals strong {
-  font-family: var(--font-heading);
+.attachment-totals dd {
+  margin: 0;
+  color: var(--ui-text);
   font-size: var(--font-size-headline);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
-  color: var(--ui-text);
 }
 .attachment-search {
   flex: 1;
-  min-width: 14rem;
+  min-width: 12rem;
+}
+.attachment-selected {
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-meta);
+  font-variant-numeric: tabular-nums;
 }
 .attachment-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
+  border-radius: 8px;
 }
 .attachment-table {
   width: 100%;
   text-align: left;
   border-collapse: collapse;
+  font-size: var(--font-size-meta);
 }
 .attachment-table th,
 .attachment-table td {
-  padding: 0.625rem 0.75rem;
+  padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--ui-border-muted);
   vertical-align: top;
 }
@@ -392,30 +494,27 @@ onUnmounted(cancel)
   border-bottom: 0;
 }
 .attachment-table th {
-  background: var(--app-panel-mid);
+  color: var(--ui-text-dimmed);
   font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-medium);
-  color: var(--ui-text-muted);
+  font-weight: var(--font-weight-semibold);
 }
 .attachment-table td:first-child {
-  width: 3rem;
+  width: 2.5rem;
 }
 .attachment-table td:nth-child(2) {
-  max-width: 24rem;
+  max-width: 22rem;
 }
-.attachment-table td:nth-child(3) {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-caption);
+.attachment-size {
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.attachment-table code,
-.attachment-table small {
+.attachment-table small,
+.attachment-path {
   display: block;
   font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
 }
-.attachment-table code {
-  font-family: var(--font-mono);
+.attachment-path {
   color: var(--ui-text-muted);
 }
 .attachment-table strong {
@@ -424,26 +523,33 @@ onUnmounted(cancel)
   overflow-wrap: anywhere;
 }
 .attachment-table small {
-  margin-top: 0.2rem;
+  margin-top: 0.15rem;
+}
+.attachment-ref {
+  display: grid;
+  gap: 0.125rem;
+  margin-top: 0.25rem;
+}
+.attachment-ref-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
 }
 .attachment-pagination {
   justify-content: flex-end;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-caption);
   color: var(--ui-text-muted);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
 }
 .attachment-pagination > span:first-child {
   margin-right: auto;
 }
 .attachment-preview {
-  max-height: 18rem;
+  max-height: 14rem;
   overflow: auto;
-  padding-left: 1.3rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: var(--font-size-meta);
   overflow-wrap: anywhere;
-}
-@media (max-width: 720px) {
-  .workspace-attachments {
-    padding: 1rem;
-  }
 }
 </style>
