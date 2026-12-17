@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { MaterialSearchHit } from '@repeaty/plugin-api'
-import { UiButton, UiInput, UiSelect } from '../ui'
+import { ListChecks, ListFilter, PanelRight } from '@lucide/vue'
+import { UiButton, UiIconButton, UiInput, UiSelect } from '../ui'
 import MaterialSearch from '../MaterialSearch.vue'
 import { t } from '../../i18n'
 import type { MaterialKnowledge } from '../../composables/material-knowledge'
@@ -69,49 +70,51 @@ const controlsDisabled = computed(() => props.busy || props.moving || props.arra
 
 <template>
   <section class="source-studio-bar">
+    <slot name="leading" />
+    <nav class="source-queue-filters" :aria-label="t('阅读队列')">
+      <UiButton
+        v-for="value in QUEUE_VIEWS"
+        :key="value"
+        variant="ghost"
+        type="button"
+        :aria-pressed="view === value"
+        :disabled="controlsDisabled || inRound"
+        @click="emit('update:view', value)"
+      >
+        {{ t(QUEUE_LABELS[value]) }}
+        <span class="source-queue-count" :data-zero="!counts[value] || undefined">{{
+          counts[value]
+        }}</span>
+      </UiButton>
+    </nav>
     <MaterialSearch
+      class="source-studio-search"
       :scope="scope"
       :busy="busy"
       :knowledge="knowledge"
       @open="emit('openSearchResult', $event)"
       @settings="emit('searchSettings')"
     />
-    <div class="source-toolbar">
-      <nav class="source-queue-filters" :aria-label="t('阅读队列')">
-        <UiButton
-          v-for="value in QUEUE_VIEWS"
-          :key="value"
-          variant="ghost"
-          type="button"
-          :aria-pressed="view === value"
-          :disabled="controlsDisabled || inRound"
-          @click="emit('update:view', value)"
-        >
-          {{ t(QUEUE_LABELS[value]) }}
-          <span class="source-queue-count">{{ counts[value] }}</span>
-        </UiButton>
-      </nav>
-      <div class="source-tools">
-        <UiButton
-          variant="ghost"
-          :aria-expanded="filtersOpen"
-          :aria-pressed="hasFilters"
-          @click="emit('update:filtersOpen', !filtersOpen)"
-          >{{ t('筛选材料') }}</UiButton
-        >
-        <UiButton
-          variant="ghost"
-          :aria-expanded="bulkOpen || !!selectionCount"
-          @click="emit('toggleBulk')"
-          >{{ t('批量选择') }}</UiButton
-        >
-        <UiButton
-          variant="ghost"
-          :aria-expanded="contextOpen"
-          @click="emit('update:contextOpen', !contextOpen)"
-          >{{ t('上下文') }}</UiButton
-        >
-      </div>
+    <div class="source-tools">
+      <UiIconButton
+        :label="t('筛选材料')"
+        :aria-expanded="filtersOpen"
+        :aria-pressed="hasFilters"
+        @click="emit('update:filtersOpen', !filtersOpen)"
+        ><ListFilter :size="16" aria-hidden="true"
+      /></UiIconButton>
+      <UiIconButton
+        :label="t('批量选择')"
+        :aria-expanded="bulkOpen || !!selectionCount"
+        @click="emit('toggleBulk')"
+        ><ListChecks :size="16" aria-hidden="true"
+      /></UiIconButton>
+      <UiIconButton
+        :label="t('上下文')"
+        :aria-expanded="contextOpen"
+        @click="emit('update:contextOpen', !contextOpen)"
+        ><PanelRight :size="16" aria-hidden="true"
+      /></UiIconButton>
     </div>
   </section>
   <section v-show="filtersOpen" class="source-filters" :aria-label="t('材料筛选')">
@@ -227,13 +230,18 @@ const controlsDisabled = computed(() => props.busy || props.moving || props.arra
 
 <style scoped>
 .source-studio-bar {
-  display: grid;
-  gap: 0.625rem;
-  margin-bottom: 1rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.875rem;
+}
+.source-studio-bar > :slotted(.material-sections) {
+  margin: 0;
+}
+.source-studio-search {
+  flex: 1 1 12rem;
+  min-width: 10rem;
 }
 .source-filters {
   padding: 0.875rem 1rem;
@@ -269,31 +277,25 @@ const controlsDisabled = computed(() => props.busy || props.moving || props.arra
 .source-filter-footer p {
   margin: 0;
 }
-.source-toolbar,
 .source-tools {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
   align-items: center;
+  gap: 0.125rem;
+  margin-left: auto;
 }
-.source-toolbar {
-  justify-content: space-between;
-  padding-top: 0.625rem;
-  border-top: 1px solid var(--ui-border-muted);
+.source-tools :deep(button.ui-button) {
+  color: var(--ui-text-muted);
 }
 .source-queue-filters {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem;
-  padding: 0.1875rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-code-bg);
 }
 .source-queue-filters :deep(button.ui-button) {
-  min-height: 1.875rem;
-  padding-inline: 0.625rem;
+  min-height: 1.75rem;
+  gap: 0.3125rem;
+  padding-inline: 0.5rem;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -308,15 +310,16 @@ const controlsDisabled = computed(() => props.busy || props.moving || props.arra
   color: var(--ui-text);
 }
 .source-queue-filters :deep(button.ui-button[aria-pressed='true']) {
-  background: var(--ui-bg);
-  color: var(--ui-text);
-  box-shadow: var(--shadow-card);
+  background: var(--app-accent-tint);
+  color: var(--app-nav-ink);
+  font-weight: var(--font-weight-medium);
 }
 .source-queue-count {
-  color: var(--ui-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-caption);
+  color: inherit;
   font-variant-numeric: tabular-nums;
+}
+.source-queue-count[data-zero] {
+  color: var(--ui-text-dimmed);
 }
 .source-tools :deep(button.ui-button[aria-expanded='true']),
 .source-tools :deep(button.ui-button[aria-pressed='true']) {

@@ -1038,8 +1038,9 @@
     white-space: nowrap;
   }
   .app-layout:not(.desktop-window) .sources-page .source-studio-bar {
-    padding: 0.625rem;
-    border-radius: var(--radius-lg);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
   }
   .app-layout:not(.desktop-window)
     .sources-page
@@ -1052,11 +1053,6 @@
     min-height: var(--touch-min, 44px);
     height: auto;
     white-space: nowrap;
-  }
-  .app-layout:not(.desktop-window) .sources-page .source-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
   }
   .app-layout:not(.desktop-window) .sources-page .source-queue-filters {
     display: grid;
@@ -1083,6 +1079,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.375rem;
+    margin-left: 0;
   }
   .app-layout:not(.desktop-window) .sources-page .source-tools > button.ui-button {
     flex: 1 1 auto;

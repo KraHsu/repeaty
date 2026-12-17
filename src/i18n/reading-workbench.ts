@@ -28,4 +28,6 @@ export const readingWorkbenchMessages = {
   '所选文件格式不一致或暂不支持，请重新选择。':
     'The selected files have mixed or unsupported formats. Choose matching files and try again.',
   '已选择 {count} 个文件：{names}': '{count} file(s) selected: {names}',
+  搜索选项: 'Search options',
+  '搜索（回车）': 'Search (Return)',
 } as const

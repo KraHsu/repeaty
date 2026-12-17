@@ -211,4 +211,30 @@ describe('SourceReaderControls reading-first header', () => {
     )
     expect(editItem).toBeUndefined()
   })
+
+  it('lists the reader toolbar actions in the material menu and shows a relative saved time', async () => {
+    const onRunToolAction = vi.fn()
+    const { host } = mountControls({
+      toolActions: [
+        { id: 'material.preview', title: '查看 Markdown 原文' },
+        { id: 'material.export', title: '导出原件', disabled: true },
+      ],
+      onRunToolAction,
+    })
+    await nextTick()
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const source = items.find((btn) => btn.textContent?.trim() === '查看 Markdown 原文')!
+    source.click()
+    expect(onRunToolAction).toHaveBeenCalledWith('material.preview')
+    expect(items.find((btn) => btn.textContent?.trim() === '导出原件')?.disabled).toBe(true)
+    // Tool actions lead the menu; destructive delete stays last.
+    const labels = items.map((btn) => btn.textContent?.trim())
+    expect(labels.indexOf('查看 Markdown 原文')).toBeLessThan(labels.indexOf('编辑材料信息'))
+    expect(labels.at(-1)).toBe('删除材料')
+
+    const saved = host.querySelector<HTMLTimeElement>('time.source-meta-item')!
+    expect(saved.textContent).toContain('保存于')
+    expect(saved.textContent).not.toMatch(/\d{4}\/\d{1,2}\/\d{1,2}/)
+    expect(saved.getAttribute('title')).toMatch(/\d{4}/)
+  })
 })
