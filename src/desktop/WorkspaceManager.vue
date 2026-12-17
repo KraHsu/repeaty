@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { UiButton, UiInput, UiSelect, UiCollapsible, UiStatus } from '../components/ui'
+import { UiButton, UiInput, UiSelect, UiStatus } from '../components/ui'
 import { computed, onMounted, onUnmounted, ref, reactive, shallowRef, watch } from 'vue'
 import {
   ArchiveRestore,
   ArrowRight,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
   Clock,
   Database,
   ExternalLink,
@@ -24,7 +23,7 @@ import AppModal from '../components/AppModal.vue'
 import AppPage from '../components/AppPage.vue'
 import type { useLibrary } from '../composables/useLibrary'
 import type { NoteInput } from '../core/model'
-import { noteLifecycle, retiredSummarySchema, type RetiredNote } from '../core/retirement'
+import { noteLifecycle, type RetiredNote } from '../core/retirement'
 import type { SourceInput } from '../core/source-data'
 import { prepareSource } from '../core/sources'
 import { t, validationMessage, type DisplayMessage } from '../i18n'
@@ -39,6 +38,8 @@ import {
 } from '../workspace/markdown'
 import { previewScanSchema } from '../workspace/preview'
 import { displayFilesystemPath } from './display-path'
+import { abbreviateHomePath } from '../core/format-time'
+import { useBackupView } from '../app/views/backup/backup-view-store'
 import type { DocumentWrite } from './repository'
 import { computeLineDiff } from './text-diff'
 import { describeWorkspaceFile, folderBasename } from './workspace-file-display'
@@ -69,6 +70,12 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>()
 
 const app = useOptionalApplication()
+const backupView = useBackupView()
+/** Retired notes live in 备份与恢复 › 存储空间 next to the other space-related tools. */
+function openRetired() {
+  backupView.open('storage')
+  app?.navigate('data')
+}
 const inspector = createInspector()
 
 const busy = shallowRef(true)
@@ -81,34 +88,6 @@ const filesExpanded = shallowRef(false)
 const query = shallowRef('')
 const page = shallowRef(1)
 const scan = shallowRef<WorkspaceScan>()
-const archived = shallowRef<{ notes: z.infer<typeof retiredSummarySchema>[]; total: number }>({
-  notes: [],
-  total: 0,
-})
-const archiveQuery = shallowRef('')
-const archivePage = shallowRef(1)
-
-async function loadArchive(nextPage = 1) {
-  const active = status.value?.active
-  if (!active) return
-  const value = z
-    .object({ notes: z.array(retiredSummarySchema).max(50), total: z.number().int().nonnegative() })
-    .parse(
-      await workspaceApi('workspace_read', {
-        token: active.token,
-        request: { type: 'retired-list', query: archiveQuery.value, offset: (nextPage - 1) * 50 },
-      }),
-    )
-  if (!alive) return
-  const last = Math.max(1, Math.ceil(value.total / 50))
-  if (nextPage > last) {
-    await loadArchive(last)
-    return
-  }
-  archived.value = value
-  archivePage.value = nextPage
-}
-
 const locked = computed(() => busy.value || props.workspace.busy.value || workspaceLoading.value)
 
 const workingByPath = computed(
@@ -409,8 +388,6 @@ async function applyScan(value: WorkspaceScan, changes: FileChange[], resetPage 
   if (!alive) return
   const sequence = ++displaySequence
   scan.value = value
-  if (archiveQuery.value || archivePage.value > 1) await loadArchive(archivePage.value)
-  else archived.value = { notes: value.retired, total: value.retiredCount }
   if (!alive || sequence !== displaySequence) return
   files.value = changes
   workspaceAttention.value = value.attention
@@ -786,7 +763,9 @@ onUnmounted(() => {
             <div>
               <p class="workspace-eyebrow">{{ t('当前学习库') }}</p>
               <h2>{{ workspaceName }}</h2>
-              <p class="workspace-path">{{ displayFilesystemPath(status.active.path) }}</p>
+              <p class="workspace-path" :title="displayFilesystemPath(status.active.path)">
+                {{ abbreviateHomePath(displayFilesystemPath(status.active.path)) }}
+              </p>
             </div>
           </div>
           <div class="workspace-actions">
@@ -880,7 +859,7 @@ onUnmounted(() => {
       <WorkspaceRecovery v-if="status && !status.active && !workspaceLoading" standalone />
 
       <section
-        v-if="recentEntries.length"
+        v-if="recentEntries.some((entry) => !entry.isCurrent)"
         class="workspace-card workspace-recent workspace-recent-card"
       >
         <h2 class="workspace-recent-heading">
@@ -903,7 +882,9 @@ onUnmounted(() => {
                   <strong class="workspace-recent-name">{{ entry.name }}</strong>
                   <UiStatus v-if="entry.isCurrent" tone="success">{{ t('当前') }}</UiStatus>
                 </span>
-                <span class="workspace-recent-path">{{ entry.displayPath }}</span>
+                <span class="workspace-recent-path" :title="entry.displayPath">{{
+                  abbreviateHomePath(entry.displayPath)
+                }}</span>
               </span>
             </UiButton>
           </li>
@@ -1025,79 +1006,24 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <UiCollapsible
-        v-if="scan?.retiredCount"
-        class="workspace-card workspace-retired workspace-management"
-        :default-open="false"
-        :unmount-on-hide="false"
+      <section
+        v-if="scan?.retiredCount && app"
+        class="workspace-card workspace-retired-link"
+        :aria-label="t('已移除的笔记')"
       >
-        <template #default="{ open }">
-          <UiButton variant="ghost" type="button" class="workspace-management-toggle">
-            <ArchiveRestore :size="20" aria-hidden="true" />
-            <span>{{ t('已移除的笔记') }}</span>
-            <span class="workspace-count">{{ scan.retiredCount }}</span>
-            <ChevronDown
-              :size="18"
-              class="workspace-disclosure"
-              :class="{ 'is-open': open }"
-              aria-hidden="true"
-            />
-          </UiButton>
-        </template>
-        <template #content>
-          <div class="workspace-management-content">
-            <p class="form-note">{{ t('笔记和学习记录仍保存在目录中，可以恢复后继续学习。') }}</p>
-            <form
-              class="workspace-actions workspace-archive-search"
-              @submit.prevent="run(() => loadArchive())"
-            >
-              <label for="archive-search">{{ t('查找已移除的笔记') }}</label
-              ><UiInput id="archive-search" v-model="archiveQuery" :disabled="locked" /><UiButton
-                variant="secondary"
-                type="submit"
-                :disabled="locked"
-              >
-                {{ t('查找') }}
-              </UiButton>
-            </form>
-            <p class="form-note">{{ t('共 {count} 条', { count: archived.total }) }}</p>
-            <div class="workspace-retired-list">
-              <div v-for="entry in archived.notes" :key="entry.id" class="workspace-retired-entry">
-                <div>
-                  <strong>{{ entry.title }}</strong>
-                  <p>{{ t('{count} 张卡片', { count: entry.cards }) }} · {{ entry.path }}</p>
-                </div>
-                <UiButton
-                  variant="secondary"
-                  type="button"
-                  :disabled="locked"
-                  @click="run(() => prepare('restore', entry.id))"
-                >
-                  {{ t('恢复笔记') }}
-                </UiButton>
-              </div>
-            </div>
-            <div v-if="archived.total > 50" class="workspace-actions">
-              <UiButton
-                variant="secondary"
-                type="button"
-                :disabled="locked || archivePage === 1"
-                @click="run(() => loadArchive(archivePage - 1))"
-              >
-                {{ t('上一页') }}</UiButton
-              ><span>{{ archivePage }} / {{ Math.ceil(archived.total / 50) }}</span
-              ><UiButton
-                variant="secondary"
-                type="button"
-                :disabled="locked || archivePage * 50 >= archived.total"
-                @click="run(() => loadArchive(archivePage + 1))"
-              >
-                {{ t('下一页') }}
-              </UiButton>
-            </div>
-          </div>
-        </template>
-      </UiCollapsible>
+        <button type="button" class="workspace-shortcut" :disabled="locked" @click="openRetired">
+          <span class="workspace-shortcut-copy">
+            <ArchiveRestore :size="15" aria-hidden="true" />
+            <strong>{{ t('已移除的笔记') }}</strong>
+            <span class="workspace-shortcut-meta">{{
+              t('{count} 条 · 在 备份与恢复 › 存储空间 中预览、恢复或永久删除', {
+                count: scan.retiredCount,
+              })
+            }}</span>
+          </span>
+          <ArrowRight :size="15" aria-hidden="true" />
+        </button>
+      </section>
 
       <AppModal
         v-if="sourceAction"

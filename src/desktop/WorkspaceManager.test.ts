@@ -7,6 +7,8 @@ import { createWorkspaceMarkdown } from '../workspace/markdown'
 import { inspectPreview } from '../workspace/preview'
 import { setLocale } from '../i18n'
 import type { useLibrary } from '../composables/useLibrary'
+import { provideApplication, type Application } from '../app/context'
+import { resetDetachedBackupView, useBackupView } from '../app/views/backup/backup-view-store'
 vi.mock('./workspace-inspector', () => ({
   createInspector: () => ({ inspect: inspectPreview, dispose() {} }),
 }))
@@ -27,6 +29,8 @@ async function mount(
     extraUnchanged?: boolean
     activeWorkspace?: boolean
     unchangedOnly?: boolean
+    application?: Record<string, unknown>
+    recent?: { id: string; token: string; path: string }[]
   } = {},
 ) {
   setLocale('zh-CN')
@@ -81,7 +85,12 @@ async function mount(
   const isActive = options.activeWorkspace ?? true
   invoke.mockImplementation(async (command, args) =>
     command === 'workspace_status'
-      ? { epoch: crypto.randomUUID(), active: isActive ? active : null, recent: [], error: null }
+      ? {
+          epoch: crypto.randomUUID(),
+          active: isActive ? active : null,
+          recent: options.recent ?? [],
+          error: null,
+        }
       : args.request.type === 'check-media'
         ? { changed: [] }
         : args.request.type === 'settings'
@@ -163,11 +172,14 @@ async function mount(
   const host = document.createElement('div')
   document.body.append(host)
   const app = createApp({
-    render: () =>
-      h(Manager, {
-        workspace,
-        focusPendingToken: focusPendingToken.value,
-      }),
+    setup() {
+      if (options.application) provideApplication(options.application as unknown as Application)
+      return () =>
+        h(Manager, {
+          workspace,
+          focusPendingToken: focusPendingToken.value,
+        })
+    },
   })
   app.mount(host)
   dispose = () => app.unmount()
@@ -264,24 +276,26 @@ it('disposes startup before a late status response can launch a scan', async () 
   expect(read).not.toHaveBeenCalled()
 })
 
-it('restores the archived type while a different note is selected in the inspector', async () => {
-  const { host } = await mount('managed', true)
-  host.querySelector<HTMLButtonElement>('.workspace-management-toggle')?.click()
-  await nextTick()
-  const restore = [...host.querySelectorAll('button')].find(
-    (button) => button.textContent?.trim() === '恢复笔记',
-  )!
-  expect(restore).toBeDefined()
-  restore.click()
-  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
-  const type = document.querySelectorAll<HTMLElement>('[role="dialog"] [role="combobox"]')[1]!
-  expect(type.textContent).toContain('挖空卡')
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('恢复 1 张')
-  expect(
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
-      (button) => button.textContent?.trim() === '确认恢复',
-    )?.disabled,
-  ).toBe(false)
+it('links removed notes to 备份与恢复 › 存储空间 instead of listing them in place', async () => {
+  resetDetachedBackupView()
+  const navigate = vi.fn()
+  const { host } = await mount('managed', true, { application: { navigate } })
+  expect(host.querySelector('.workspace-retired-entry')).toBeNull()
+  expect(host.querySelector('.workspace-management-toggle')).toBeNull()
+  const link = host.querySelector<HTMLButtonElement>('.workspace-retired-link button')!
+  expect(link.textContent).toContain('已移除的笔记')
+  expect(link.textContent).toContain('1 条')
+  link.click()
+  expect(useBackupView().tab).toBe('storage')
+  expect(navigate).toHaveBeenCalledWith('data')
+})
+
+it('abbreviates the folder path, keeps the full path as a tooltip, and hides a lone recent entry', async () => {
+  const { host } = await mount('managed', false, { recent: [active] })
+  const path = host.querySelector('.workspace-path')!
+  expect(path.getAttribute('title')).toBe('/my/学习库')
+  expect(host.querySelector('.workspace-recent')).toBeNull()
+  expect(host.querySelectorAll('.workspace-stats .workspace-stat')).toHaveLength(4)
 })
 
 it('renders a safe line-by-line diff between accepted and working bytes', async () => {

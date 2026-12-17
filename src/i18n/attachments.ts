@@ -50,4 +50,11 @@ export const attachmentMessages = {
     'These attachments have no known references. Trash keeps their files and original ids available for restoration; space is freed only after permanent deletion.',
   '恢复以下附件的原 ID 与原始文件。不会改变学习记录。':
     'Restore these attachments with their original ids and files. Study history is unchanged.',
+  同步记录: 'Sync records',
+  '检查后会列出每个附件的大小、状态和引用位置。':
+    'After checking, each attachment’s size, status and references are listed.',
+  '被 {count} 份快照引用': 'Referenced by {count} snapshots',
+  查看这些快照: 'View these snapshots',
+  '删除这些快照后可释放 {size}…': 'Delete these snapshots to free {size}…',
+  查看已移除的笔记: 'View removed notes',
 } as const
