@@ -24,10 +24,12 @@
     font-size: var(--font-size-meta);
     line-height: var(--line-height-ui);
   }
+  /* Horizontal hero aligned with the deck grid: identity and actions on the left,
+     a tabular stat pair on the right, so the Today band stays above the fold. */
   .b-focus-stage {
     position: relative;
-    width: min(46rem, 100%);
-    margin: 0.5rem auto 2.25rem;
+    width: 100%;
+    margin: 0.25rem 0 1.75rem;
     flex-shrink: 0;
     isolation: isolate;
   }
@@ -36,29 +38,32 @@
     display: none;
   }
   .b-focus-card {
-    display: flex;
-    align-items: center;
-    flex-direction: column;
-    text-align: center;
-    padding: 1.5rem 2rem;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title top'
+      'desc counts'
+      'total counts'
+      'state counts'
+      'primary counts';
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 2.5rem;
+    align-items: start;
+    text-align: left;
+    padding: 1.375rem 1.5rem 1.375rem 1.75rem;
     border: 1px solid var(--ui-border);
     border-radius: var(--radius-lg);
     background: var(--paper);
     box-shadow: var(--shadow-card);
   }
   .b-focus-top {
-    position: relative;
+    grid-area: top;
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    width: 100%;
     min-height: 1.75rem;
-  }
-  .b-focus-top > .ui-button,
-  .b-focus-actions {
-    position: absolute;
-    right: -0.5rem;
-    top: 0;
+    margin: -0.375rem -0.5rem 0 0;
   }
   .b-focus-actions {
     display: inline-flex;
@@ -72,32 +77,49 @@
     flex-wrap: wrap;
   }
   .b-focus-card h2 {
-    margin: 0.5rem 0 0.375rem;
+    grid-area: title;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    margin: 0 0 0.25rem;
     font-size: 1.375rem;
     line-height: var(--line-height-heading);
     letter-spacing: -0.02em;
     font-weight: var(--font-weight-semibold);
+  }
+  .b-focus-name {
+    min-width: 0;
     overflow-wrap: anywhere;
   }
+  .b-focus-dot {
+    width: 8px;
+    height: 8px;
+  }
   .b-focus-description {
-    text-wrap: balance;
-    max-width: 34rem;
+    grid-area: desc;
+    max-width: 40rem;
     color: var(--muted);
     font-size: var(--font-size-meta);
-    margin: 0 0 0.375rem;
+    margin: 0 0 0.125rem 1.125rem;
     line-height: var(--line-height-ui);
     overflow-wrap: anywhere;
   }
   .b-focus-total {
-    margin: 0;
+    grid-area: total;
+    margin: 0 0 0 1.125rem;
     font-size: var(--font-size-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .b-focus-counts,
+  .b-focus-done {
+    grid-area: counts;
+    align-self: center;
   }
   .b-focus-counts {
     display: flex;
     align-items: center;
-    justify-content: center;
-    flex-wrap: wrap;
-    margin: 1.25rem 0 0;
+    margin: 0;
     gap: 2rem;
   }
   .b-focus-counts > div {
@@ -105,7 +127,7 @@
     flex-direction: column;
     align-items: center;
     gap: 0.25rem;
-    min-width: 6rem;
+    min-width: 5rem;
     justify-content: center;
   }
   .b-focus-counts > div + div {
@@ -125,14 +147,33 @@
     font-weight: var(--font-weight-brand);
     letter-spacing: -0.02em;
   }
+  /* Only a non-zero count carries emphasis; zero stays calm and muted. */
   .b-focus-count-due dd {
     color: var(--green);
   }
   .b-focus-count-new dd {
     color: var(--ui-text);
   }
+  .b-focus-counts > [data-zero='true'] dd {
+    color: var(--ui-text-dimmed);
+    font-weight: var(--font-weight-medium);
+  }
+  .b-focus-done {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.375rem;
+    min-width: 9rem;
+    color: var(--green);
+  }
+  .b-focus-done strong {
+    color: var(--ui-text);
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-semibold);
+  }
   .b-focus-state {
-    margin: 0.75rem 0 0;
+    grid-area: state;
+    margin: 0.625rem 0 0 1.125rem;
   }
   .b-focus-state:empty {
     display: none;
@@ -141,13 +182,16 @@
     margin: 0;
   }
   .b-focus-primary {
+    grid-area: primary;
+    align-self: end;
     display: flex;
-    justify-content: center;
-    width: 100%;
-    margin-top: 1.375rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 1.125rem 0 0 1.125rem;
   }
   .b-start-review {
-    min-width: 12.5rem;
+    min-width: 10rem;
     min-height: 2.375rem;
     padding-inline: 1.5rem;
     border-radius: 8px;
@@ -155,7 +199,6 @@
     justify-content: center;
   }
   .b-browse-deck {
-    margin-top: 0.5rem;
     font-size: var(--font-size-meta);
     color: var(--muted);
     justify-content: center;
@@ -200,10 +243,13 @@
     background: color-mix(in srgb, var(--ui-text) 5%, var(--paper));
     border-color: var(--ui-border-accented);
   }
-  .b-deck-grid .b-deck-tile.selected {
-    background: var(--app-nav-active);
+  /* Selection: 1.5px accent stroke + check + ~4% accent tint. Never a darker
+     surface, so dark mode keeps "front layers are lighter" (G9). */
+  .b-deck-grid .b-deck-tile.selected,
+  .b-deck-grid .b-deck-tile.selected:hover {
+    background: color-mix(in srgb, var(--ui-primary) 4%, var(--paper));
     border-color: var(--ui-primary);
-    box-shadow: none;
+    box-shadow: 0 0 0 0.5px var(--ui-primary);
   }
   .b-deck-title-row {
     display: flex;
@@ -213,10 +259,7 @@
   .b-deck-title-row > svg {
     flex-shrink: 0;
     margin-top: 0.15rem;
-    color: var(--muted);
-  }
-  .b-deck-tile.selected .b-deck-title-row > svg {
-    color: var(--green);
+    color: var(--deck-swatch, var(--muted));
   }
   .b-deck-tile .deck-title {
     font-size: var(--font-size-body);
@@ -241,6 +284,10 @@
     color: var(--green);
     font-weight: var(--font-weight-semibold);
     margin-left: 0.25rem;
+  }
+  .b-deck-counts [data-zero='true'] b {
+    color: var(--ui-text-dimmed);
+    font-weight: var(--font-weight-medium);
   }
   .b-deck-counts > svg {
     margin-left: auto;
@@ -298,6 +345,25 @@
   }
   .b-reading-band .daily-reading-actions {
     flex-wrap: wrap;
+  }
+  .b-deck-overview .b-reading-prompt {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0;
+    border-bottom: 1px solid var(--app-soft-line);
+    color: var(--muted);
+    font-size: var(--font-size-meta);
+    text-align: left;
+  }
+  .b-reading-prompt > svg:first-child {
+    color: var(--green);
+  }
+  .b-reading-prompt:hover:not(:disabled) {
+    color: var(--ui-text);
   }
   .b-learning-footer {
     display: flex;
@@ -631,33 +697,30 @@
       margin-top: 0.75rem;
     }
   }
-  @media (min-height: 850px) {
-    .b-focus-stage {
-      margin-top: 1.5rem;
-    }
-  }
   @media (max-width: 1100px) {
-    .b-focus-stage {
-      margin: 1rem auto 2.5rem;
-    }
     .b-deck-overview .b-deck-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   @media (max-width: 760px) {
-    .b-focus-stage {
-      margin: 0.75rem auto 2rem;
-    }
     .b-focus-card {
-      padding: 1.375rem 1.25rem 1.25rem;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        'title top'
+        'desc desc'
+        'total total'
+        'counts counts'
+        'state state'
+        'primary primary';
+      padding: 1.25rem;
     }
-    .b-focus-card h2 {
-      font-size: 1.625rem;
-      margin-top: 0.75rem;
+    .b-focus-counts,
+    .b-focus-done {
+      justify-self: start;
+      margin: 1rem 0 0 1.125rem;
     }
     .b-focus-counts {
       gap: 1.25rem;
-      margin: 1.25rem 0 0;
     }
     .b-focus-counts > div {
       gap: 0.25rem;
@@ -668,13 +731,6 @@
     }
     .b-focus-counts dd {
       font-size: 2.125rem;
-    }
-    .b-focus-primary {
-      width: 100%;
-    }
-    .b-start-review {
-      min-width: 0;
-      width: 100%;
     }
     .b-deck-overview .b-deck-grid {
       grid-template-columns: minmax(0, 1fr);
@@ -763,6 +819,8 @@
   }
   .app-layout:not(.desktop-window) .b-focus-card {
     position: relative;
+    display: flex;
+    flex-direction: column;
     align-items: flex-start;
     text-align: left;
     padding: 2px 0 14px;
@@ -779,9 +837,17 @@
     width: auto;
     min-height: 44px;
   }
-  .app-layout:not(.desktop-window) .b-focus-top > .ui-button,
-  .app-layout:not(.desktop-window) .b-focus-actions {
-    position: static;
+  .app-layout:not(.desktop-window) .b-focus-top {
+    margin: 0;
+  }
+  .app-layout:not(.desktop-window) .b-focus-dot,
+  .app-layout:not(.desktop-window) .b-focus-done {
+    display: none;
+  }
+  .app-layout:not(.desktop-window) .b-focus-description,
+  .app-layout:not(.desktop-window) .b-focus-total,
+  .app-layout:not(.desktop-window) .b-focus-state {
+    margin-left: 0;
   }
   .app-layout:not(.desktop-window) .b-focus-top .ui-button {
     width: 44px;
@@ -837,8 +903,9 @@
     font-size: 0.78125rem;
   }
   .app-layout:not(.desktop-window) .b-focus-primary {
-    margin-top: 12px;
+    margin: 12px 0 0;
     width: 100%;
+    gap: 0;
   }
   .app-layout:not(.desktop-window) .b-start-review {
     width: 100%;

@@ -270,4 +270,47 @@ describe('OverviewPage focused deck and mixed study scoping', () => {
     await nextTick()
     expect(host.querySelector('.deck-manage-list')).toBeNull()
   })
+
+  it('shows the deck color dot, emphasises only non-zero counts and keeps a quiet materials prompt', async () => {
+    const { host } = mountOverview({
+      withSources: false,
+      state: {
+        total: 4,
+        ready: 2,
+        learningReady: 0,
+        reviewReady: 0,
+        newReady: 2,
+        limited: 0,
+        future: 0,
+      },
+    })
+    const dot = host.querySelector('.b-focus-card h2 .deck-dot')!
+    expect(dot.getAttribute('data-deck-color')).toBe('sage')
+    expect(host.querySelector('.b-focus-card h2')?.textContent?.trim()).toBe('线性代数')
+    expect(host.querySelector('.b-focus-count-due')?.getAttribute('data-zero')).toBe('true')
+    expect(host.querySelector('.b-focus-count-new')?.hasAttribute('data-zero')).toBe(false)
+    expect(host.querySelector('.b-deck-tile')?.getAttribute('data-deck-color')).toBe('sage')
+
+    const prompt = host.querySelector<HTMLButtonElement>('.b-reading-prompt')!
+    expect(prompt.textContent).toContain('添加学习材料，开启渐进阅读与混合学习')
+    prompt.click()
+    await nextTick()
+    expect(context.application.navigate).toHaveBeenCalledWith('sources')
+  })
+
+  it('replaces the zero stat pair with a calm completion state when nothing is ready', () => {
+    const { host } = mountOverview({
+      state: {
+        total: 3,
+        ready: 0,
+        learningReady: 0,
+        reviewReady: 0,
+        newReady: 0,
+        limited: 0,
+        future: 3,
+      },
+    })
+    expect(host.querySelector('.b-focus-counts')).toBeNull()
+    expect(host.querySelector('.b-focus-done')?.textContent).toContain('今日已完成')
+  })
 })

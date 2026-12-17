@@ -1,4 +1,7 @@
 export const studyControlMessages = {
+  今日已完成: 'All done for today',
+  '添加学习材料，开启渐进阅读与混合学习':
+    'Add learning materials to start incremental reading and mixed study',
   '学习活动记录尚未保存，请重试后再关闭或切换学习库。':
     'Study activity has not been saved. Retry before closing or switching libraries.',
   '继承来源：{p0}。': 'Inherited from: {p0}.',
