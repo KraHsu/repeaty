@@ -12,10 +12,11 @@
 .settings-panel-heading {
   margin-bottom: 0.875rem;
 }
+/* Page-level category title: 20px serif. Group titles below stay 13px / 500 muted sans. */
 .settings-panel-heading h2 {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: var(--font-size-section);
+  font-size: 1.25rem;
   line-height: var(--line-height-heading);
   font-weight: var(--font-weight-semibold);
 }
@@ -54,10 +55,12 @@
   border: 0;
 }
 .settings-panel .ui-setting-group__title {
+  font-family: var(--font-ui);
   font-size: var(--font-size-meta);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   color: var(--muted);
   line-height: 1.35;
+  letter-spacing: 0;
 }
 .settings-panel .settings-configuration > [data-slot='body'],
 .settings-panel .settings-view > .ui-setting-group > [data-slot='body'],
@@ -169,6 +172,50 @@
 }
 .settings-categories > [role='tree'] > .branched-menu__section + .branched-menu__section {
   margin-top: 0.125rem;
+}
+/* Clearer hierarchy: children sit ~20px deeper than their parent label (BranchedMenu keeps
+   the selection geometry and keyboard tree; only the inline start padding changes). */
+.settings-categories
+  .branched-menu__tree
+  > .branched-menu__section
+  > .branched-menu__row
+  > .branched-menu__select {
+  padding-inline-start: 1.75rem;
+}
+.settings-categories .branched-menu__tree > .branched-menu__section > .branched-menu__folder {
+  padding-inline-start: 1.25rem;
+}
+/* Maintenance action row inside an inset group (e.g. 通用 → 搜索 → 重建检索索引). */
+.settings-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.settings-action-row__copy {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  min-width: 0;
+}
+.settings-action-row__label {
+  color: var(--ui-text);
+  font-size: var(--font-size-control);
+  line-height: var(--line-height-ui);
+}
+.settings-action-row__description {
+  color: var(--muted);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-ui);
+}
+.settings-action-status {
+  color: var(--ui-primary);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-ui);
+}
+.settings-action-status:not(:empty) {
+  margin-top: 0.25rem;
 }
 .settings-mobile-category label {
   color: var(--muted);

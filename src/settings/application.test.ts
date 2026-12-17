@@ -41,7 +41,13 @@ it('keeps builtin declarations reactive and writes only the existing preference 
   const entries = createApplicationSettings({ scope: () => scope })
   const appearance = entries.find(({ contribution }) => contribution.id === 'appearance')!
   const notifications = entries.find(({ contribution }) => contribution.id === 'notifications')!
-  const language = appearance.contribution.fields![0]!
+  const languageEntry = entries.find(({ contribution }) => contribution.id === 'language')!
+  // Interface language lives with language packs under 通用 → 语言, not under 界面.
+  expect(languageEntry.contribution.category?.map(({ id }) => id)).toEqual(['general', 'language'])
+  expect(appearance.contribution.fields!.some(({ key }) => key === 'locale')).toBe(false)
+  const language = languageEntry.contribution.fields![0]!
+  expect(language.key).toBe('locale')
+  expect(language.id).toBe('settings-language')
   const info = notifications.contribution.fields![0]!
   language.onChange('en')
   expect(locale.value).toBe('en')
@@ -124,9 +130,11 @@ it('merges duplicate Reading categories under study.reading, moves sync under wo
     'appearance',
     'notifications',
     'input',
+    'language',
     'language-packs',
     'menus',
     'material-search',
+    'search-index',
     'study-review',
     'study-queue',
     'study-reading',
@@ -204,7 +212,7 @@ it('keeps desktop workspace and connection setting titles and categories reactiv
 
   expect(capture.contribution.title).toBe('快捷收集')
   expect(capture.contribution.category?.map((item) => item.title)).toEqual(['连接', '快捷收集'])
-  expect(sync.contribution.category?.map((item) => item.title)).toEqual(['工作目录', '设备同步'])
+  expect(sync.contribution.category?.map((item) => item.title)).toEqual(['学习库', '设备同步'])
   expect(mcp.contribution.category?.map((item) => item.title)).toEqual(['连接', 'MCP 连接'])
   expect(proxy.contribution.category?.map((item) => item.title)).toEqual(['连接', '网络代理'])
 
@@ -214,10 +222,7 @@ it('keeps desktop workspace and connection setting titles and categories reactiv
     'Connections',
     'Quick capture',
   ])
-  expect(sync.contribution.category?.map((item) => item.title)).toEqual([
-    'Workspace',
-    'Device sync',
-  ])
+  expect(sync.contribution.category?.map((item) => item.title)).toEqual(['Library', 'Device sync'])
   expect(mcp.contribution.category?.map((item) => item.title)).toEqual([
     'Connections',
     'MCP connection',
@@ -226,4 +231,28 @@ it('keeps desktop workspace and connection setting titles and categories reactiv
     'Connections',
     'Network proxy',
   ])
+})
+
+it('rebuilds the material search index from 通用 → 搜索 and reports the result', async () => {
+  const { registerMaterialSearchIndex } = await import('./search-index')
+  let scope = 'search-library'
+  const index = { rebuild: vi.fn() }
+  const release = registerMaterialSearchIndex('search-library', index)
+  const entry = createApplicationSettings({ scope: () => scope }).find(
+    ({ contribution }) => contribution.id === 'search-index',
+  )!
+  expect(entry.standalone).toBe(true)
+  expect(entry.contribution.category?.map(({ id }) => id)).toEqual(['general', 'search'])
+  const host = mount(entry.contribution.component!)
+  const status = host.querySelector('[role="status"]')!
+  expect(status.textContent).toBe('')
+  host.querySelector<HTMLButtonElement>('[data-search-index-rebuild]')!.click()
+  await Promise.resolve()
+  expect(index.rebuild).toHaveBeenCalledOnce()
+  expect(status.textContent).toContain('检索索引已清除')
+  // A stale view from another library never rebuilds the new library's index.
+  scope = 'other-library'
+  host.querySelector<HTMLButtonElement>('[data-search-index-rebuild]')!.click()
+  expect(index.rebuild).toHaveBeenCalledOnce()
+  release()
 })

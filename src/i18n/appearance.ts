@@ -113,4 +113,9 @@ export const appearanceMessages = {
   'SVG 路径': 'SVG path',
   '填写 24×24 视框中的 path d 数据，不包含 SVG 标签或脚本。':
     'Enter path d data in a 24×24 viewBox, without SVG tags or scripts.',
+  '使用「{name}」': 'Use “{name}”',
+  没有匹配的字体: 'No matching fonts',
+  "字体名称只能包含文字、数字、空格和 , . ' _ -，且不超过 120 个字符。":
+    "Font names may contain only letters, numbers, spaces and , . ' _ -, up to 120 characters.",
+  自定义字体: 'Custom font',
 } as const

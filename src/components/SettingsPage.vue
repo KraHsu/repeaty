@@ -110,10 +110,12 @@ const categories = computed(() => {
     general: t('通用'),
     'general.appearance': t('界面'),
     'general.notifications': t('通知'),
+    'general.language': t('语言'),
+    'general.search': t('搜索'),
     study: t('学习'),
     'study.review': t('复习'),
     'study.reading': t('阅读'),
-    workspace: t('工作目录'),
+    workspace: t('学习库'),
     'workspace.sync': t('设备同步'),
     connections: t('连接'),
     'connections.mcp': t('MCP 连接'),
@@ -489,16 +491,19 @@ watch(
   align-items: start;
   gap: 1.75rem;
 }
+/* macOS System Settings: the category list rests on the page canvas, not inside a card. */
 .settings-categories {
   position: sticky;
   top: 1rem;
   max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 2rem);
   overflow: auto;
   min-width: 0;
-  padding: 0.375rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.settings-page > :deep(.app-page-header) {
+  margin-bottom: 1rem;
 }
 .settings-panel {
   min-width: 0;

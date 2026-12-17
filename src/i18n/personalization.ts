@@ -37,4 +37,15 @@ export const personalizationMessages = {
   '语言包包含未知的消息。': 'The language pack contains unknown messages.',
   '译文为空或占位符不匹配。': 'A translation is empty or has mismatched placeholders.',
   '语言包未保存，请重试。': 'The language pack was not saved. Please retry.',
+  显示语言: 'Display language',
+  '选择软件界面使用的语言。跟随系统时随设备语言自动切换。':
+    'Choose the language of the app interface. Follow system switches along with the device language.',
+  检索索引: 'Search index',
+  重建: 'Rebuild',
+  '材料全文搜索在本机按需建立索引，重建不会修改材料内容。':
+    'Full-text material search builds its index on this device when needed. Rebuilding never changes your materials.',
+  '搜索结果缺失或过期时使用。下次搜索材料时会重新读取全部材料。':
+    'Use this when results are missing or outdated. All materials are reread on your next search.',
+  '检索索引已清除，下次搜索材料时将重新读取全部材料。':
+    'Search index cleared. All materials will be reread on your next search.',
 } as const
