@@ -137,7 +137,7 @@ const canConfirm = computed(
                 :ui="numberUi"
                 :disabled="busy || !form.keepScheduled"
               />
-              <span class="sheet-value">{{ t('份') }}</span>
+              <span class="sheet-value">{{ t('份快照') }}</span>
             </div>
           </div>
         </div>

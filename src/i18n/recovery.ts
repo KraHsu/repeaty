@@ -418,6 +418,8 @@ export const recoveryMessages = {
   '自动备份已开启。': 'Automatic backup turned on.',
   '自动备份已关闭。': 'Automatic backup turned off.',
   '每小时一份，保留': 'One per hour, keep',
+  份快照: 'snapshots',
+  份备份: 'backups',
   '每天一份，保留': 'One per day, keep',
   '每周一份，保留': 'One per week, keep',
   '每月一份，保留': 'One per month, keep',

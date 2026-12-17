@@ -37,7 +37,7 @@ const intervals = computed(() => [
 const numberUi = { base: 'text-right tabular-nums' }
 const numberFormat = { useGrouping: false, maximumFractionDigits: 0 }
 const fields = [
-  { key: 'keepOperationCount', label: '“操作前”快照最多保留', unit: '份', max: 500 },
+  { key: 'keepOperationCount', label: '“操作前”快照最多保留', unit: '份快照', max: 500 },
   { key: 'keepOperationDays', label: '“操作前”快照保留天数', unit: '天', max: 3650 },
   { key: 'keepScheduledHourlyHours', label: '定时快照：每小时一份，保留', unit: '小时', max: 168 },
   { key: 'keepScheduledDailyDays', label: '定时快照：每天一份，保留', unit: '天', max: 365 },
