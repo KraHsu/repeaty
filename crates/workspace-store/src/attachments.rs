@@ -767,21 +767,20 @@ fn snapshot(db: &Connection, root: &Dir) -> Result<Inventory> {
             counts.insert("unknownPlugin".into(), 1);
         }
         let reasons: Vec<String> = counts.keys().cloned().collect();
-        let (checkpoint_ids, checkpoint_revisions) = if let Some(max_rev) =
-            tracker.max_history_rev[slot]
-        {
-            let mut cp_ids = Vec::new();
-            let mut cp_revs = Vec::new();
-            for (cp_id, cp_rev) in &checkpoints {
-                if *cp_rev < max_rev {
-                    cp_ids.push(cp_id.clone());
-                    cp_revs.push(*cp_rev);
+        let (checkpoint_ids, checkpoint_revisions) =
+            if let Some(max_rev) = tracker.max_history_rev[slot] {
+                let mut cp_ids = Vec::new();
+                let mut cp_revs = Vec::new();
+                for (cp_id, cp_rev) in &checkpoints {
+                    if *cp_rev < max_rev {
+                        cp_ids.push(cp_id.clone());
+                        cp_revs.push(*cp_rev);
+                    }
                 }
-            }
-            (cp_ids, cp_revs)
-        } else {
-            (Vec::new(), Vec::new())
-        };
+                (cp_ids, cp_revs)
+            } else {
+                (Vec::new(), Vec::new())
+            };
         let retired_note_ids = tracker.take_retired_notes(slot);
         let available = object_map
             .get(object_path.as_str())

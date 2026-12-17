@@ -23,9 +23,7 @@ use std::{
 };
 
 pub use crate::files::{MAX_DOCUMENT, MAX_MEDIA, media_limit};
-pub use checkpoint::{
-    CheckpointCreate, CheckpointPolicy, CheckpointPruneRules, CheckpointUpdate,
-};
+pub use checkpoint::{CheckpointCreate, CheckpointPolicy, CheckpointPruneRules, CheckpointUpdate};
 
 pub const STORES: [&str; 19] = [
     "decks",

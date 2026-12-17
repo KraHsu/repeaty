@@ -128,6 +128,19 @@ async function ensureChinese(returnTo) {
   if (await execute("return document.documentElement.lang==='zh-CN'")) return
   await navigate('settings')
   await until(
+    () => execute('return Boolean(document.querySelector(\'[data-category-key="general"]\'))'),
+    'general settings category',
+  )
+  await execute(
+    'const g=document.querySelector(\'[data-category-key="general"]\');if(g&&g.getAttribute("aria-expanded")==="false"){g.focus();g.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true,cancelable:true}))}',
+  )
+  await until(
+    () =>
+      execute('return Boolean(document.querySelector(\'[data-category-key="general.language"]\'))'),
+    'language settings category',
+  )
+  await execute('document.querySelector(\'[data-category-key="general.language"]\').click()')
+  await until(
     () =>
       execute(
         'return [...document.querySelectorAll(".ui-setting-field")].some(f=>/^(界面语言|Interface language)$/.test(f.querySelector("label")?.textContent?.trim()??"")&&Boolean(f.querySelector(\'[role="combobox"]\')))',
@@ -422,22 +435,18 @@ try {
       ),
     'retirement restored after restart',
   )
-  // Keep a different type selected to verify that restore uses the archived metadata.
-  const other = (await nativeLibrary()).library.notes.find(
-    (note) =>
-      note.type !== beforeRemoval.library.notes.find((note) => note.id === gradedCard.noteId).type,
+  // Retired notes moved to 备份与恢复 → 存储空间 in Wave 2; restore uses archived metadata.
+  await navigate('backup')
+  await until(
+    () =>
+      execute(
+        `${visibleButtonTextFn}return [...document.querySelectorAll('[role="tab"]')].some(t=>label(t)==='存储空间')`,
+      ),
+    'backup storage tab',
   )
-  if (other) {
-    active = (await invoke('workspace_status')).active
-    const [otherDoc] = await invoke('workspace_read', {
-      token: active.token,
-      request: { type: 'documents', ids: [other.id] },
-    })
-    await execute(
-      "[...document.querySelectorAll('.workspace-file')].find(b=>b.textContent.includes(arguments[0])).click()",
-      otherDoc.path,
-    )
-  }
+  await execute(
+    `${visibleButtonTextFn}const tab=[...document.querySelectorAll('[role="tab"]')].find(t=>label(t)==='存储空间');if(!tab)throw Error('Missing storage tab');tab.click()`,
+  )
   await click('恢复笔记')
   await click('确认恢复')
   await until(
@@ -449,6 +458,7 @@ try {
   assert.deepEqual(byId(saved.library.cards), byId(beforeRemoval.library.cards))
   assert.deepEqual(saved.library.reviews, beforeRemoval.library.reviews)
   assert.equal(await readFile(join(selected, removedDoc.path), 'utf8'), removedDoc.raw)
+  await enter()
   await until(
     () =>
       execute(
@@ -525,7 +535,7 @@ try {
       'source reader ready',
     )
     if (await execute("return Boolean(document.querySelector('.source-markdown-preview'))"))
-      await click('查看 Markdown 原文')
+      await clickMenuAction('材料操作', '查看 Markdown 原文')
     await until(
       () =>
         execute(
@@ -534,7 +544,7 @@ try {
         ),
       'source text loaded',
     )
-    await click('阅读 Markdown 预览')
+    await clickMenuAction('材料操作', '阅读 Markdown 预览')
   }
   await showSourceBody(sourceBody)
   const previewReady = (selector, width) =>

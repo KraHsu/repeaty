@@ -259,9 +259,8 @@ pub fn purge(tx: &Transaction<'_>, ids: &[String]) -> Result<Value> {
 
     for card_id in &purged_cards {
         {
-            let mut stmt = tx.prepare(
-                "SELECT json_array(store,id) FROM retired_records WHERE card_id=?1",
-            )?;
+            let mut stmt =
+                tx.prepare("SELECT json_array(store,id) FROM retired_records WHERE card_id=?1")?;
             for row in stmt.query_map([card_id], |r| r.get::<_, String>(0))? {
                 purged_records.insert(row?);
             }

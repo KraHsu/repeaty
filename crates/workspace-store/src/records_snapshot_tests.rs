@@ -629,7 +629,10 @@ fn checkpoint_lifecycle_supports_source_only_accurate_space_accounting_diff_and_
     assert_eq!(mid_preview["deleted"], 1);
     let mid_freed_preview = mid_preview["freedBytes"].as_u64().unwrap();
     // Should be tiny (row metadata only, strictly < 500 bytes, NOT naively totalHistory / 3!).
-    assert!(mid_freed_preview < 500, "unexpected mid freed: {mid_freed_preview}");
+    assert!(
+        mid_freed_preview < 500,
+        "unexpected mid freed: {mid_freed_preview}"
+    );
     let mid_real = library
         .db
         .checkpoint_prune(
@@ -652,7 +655,13 @@ fn checkpoint_lifecycle_supports_source_only_accurate_space_accounting_diff_and_
         .find(|c| c["id"] == cp1_id)
         .unwrap();
     assert_eq!(cp1_after["estimatedPinnedBytes"], total_history);
-    assert_eq!(library.db.backup(&cp1_id).unwrap()["notes"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        library.db.backup(&cp1_id).unwrap()["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 
     // Update metadata: rename & unpin cp1, then delete cp1 -> frees ALL history up to rev 3!
     let updated = library
@@ -669,10 +678,16 @@ fn checkpoint_lifecycle_supports_source_only_accurate_space_accounting_diff_and_
     assert_eq!(updated["pinned"], false);
     assert_eq!(updated["estimatedPinnedBytes"], 0);
 
-    let del_oldest = library.db.checkpoint_delete(std::slice::from_ref(&cp1_id)).unwrap();
+    let del_oldest = library
+        .db
+        .checkpoint_delete(std::slice::from_ref(&cp1_id))
+        .unwrap();
     assert_eq!(del_oldest["deleted"], 1);
     assert!(del_oldest["freedBytes"].as_u64().unwrap() >= total_history);
-    assert_eq!(library.db.checkpoint_list().unwrap()["totalHistoryBytes"], 0);
+    assert_eq!(
+        library.db.checkpoint_list().unwrap()["totalHistoryBytes"],
+        0
+    );
 
     // Delete remaining checkpoint cp3 -> clean empty state.
     let del_last = library.db.checkpoint_delete(&[cp3_id]).unwrap();
@@ -718,7 +733,10 @@ fn attachment_linkage_and_retired_purge_break_the_cleanup_deadlock() {
 
     // Put an image asset and create a note referencing it.
     let img_bytes = b"fake-png-binary-payload-for-deadlock-test";
-    library.db.put_media("img-1", "image/png", img_bytes).unwrap();
+    library
+        .db
+        .put_media("img-1", "image/png", img_bytes)
+        .unwrap();
     let deck = json!({
         "id": "d1",
         "name": "Deck",
@@ -804,7 +822,9 @@ fn attachment_linkage_and_retired_purge_break_the_cleanup_deadlock() {
         .unwrap();
 
     // Attachment inventory must report concrete blocking checkpointIds/checkpointRevisions & retiredNoteIds!
-    let inv = library.read(json!({"type": "attachment-inventory"})).unwrap();
+    let inv = library
+        .read(json!({"type": "attachment-inventory"}))
+        .unwrap();
     let entry = inv["entries"]
         .as_array()
         .unwrap()
@@ -836,7 +856,9 @@ fn attachment_linkage_and_retired_purge_break_the_cleanup_deadlock() {
     assert!(purged["freedBytes"].as_u64().unwrap() > 0);
 
     // Now the attachment MUST be completely unreferenced (state == "unused") and trashable/purgeable!
-    let inv_after = library.read(json!({"type": "attachment-inventory"})).unwrap();
+    let inv_after = library
+        .read(json!({"type": "attachment-inventory"}))
+        .unwrap();
     let entry_after = inv_after["entries"]
         .as_array()
         .unwrap()

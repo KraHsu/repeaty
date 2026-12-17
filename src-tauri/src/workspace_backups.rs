@@ -48,9 +48,7 @@ impl PreviewCache {
         let keys: Vec<String> = self
             .entries
             .iter()
-            .filter(|(_, entry)| {
-                entry.scope == scope && entry.summary.archive_path == archive_path
-            })
+            .filter(|(_, entry)| entry.scope == scope && entry.summary.archive_path == archive_path)
             .map(|(key, _)| key.clone())
             .collect();
         for key in &keys {
@@ -557,13 +555,14 @@ pub async fn workspace_backups(
         let dir_lbl = directory.clone();
         let id_lbl = active_id.clone();
         let summary_lbl = summary.clone();
-        let (saved_label, pinned) = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
-            let catalog = Catalog::open(&dir_lbl)?;
-            catalog.set_label(&id_lbl, &summary_lbl, label)
-        })
-        .await
-        .map_err(|_| "storage-error")?
-        .map_err(|e| e.0.to_owned())?;
+        let (saved_label, pinned) =
+            tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+                let catalog = Catalog::open(&dir_lbl)?;
+                catalog.set_label(&id_lbl, &summary_lbl, label)
+            })
+            .await
+            .map_err(|_| "storage-error")?
+            .map_err(|e| e.0.to_owned())?;
         return Ok(json!({
             "id": summary.id,
             "label": saved_label,
@@ -578,13 +577,14 @@ pub async fn workspace_backups(
         let dir_pin = directory.clone();
         let id_pin = active_id.clone();
         let summary_pin = summary.clone();
-        let (label, saved_pinned) = tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
-            let catalog = Catalog::open(&dir_pin)?;
-            catalog.set_pinned(&id_pin, &summary_pin, pinned)
-        })
-        .await
-        .map_err(|_| "storage-error")?
-        .map_err(|e| e.0.to_owned())?;
+        let (label, saved_pinned) =
+            tauri::async_runtime::spawn_blocking(move || -> StoreResult<_> {
+                let catalog = Catalog::open(&dir_pin)?;
+                catalog.set_pinned(&id_pin, &summary_pin, pinned)
+            })
+            .await
+            .map_err(|_| "storage-error")?
+            .map_err(|e| e.0.to_owned())?;
         return Ok(json!({
             "id": summary.id,
             "label": label,
@@ -966,13 +966,11 @@ mod tests {
     }
     #[test]
     fn request_deserializes_new_complete_backup_management_variants() {
-        let del: Request =
-            serde_json::from_value(json!({"type": "delete", "key": "k1"})).unwrap();
+        let del: Request = serde_json::from_value(json!({"type": "delete", "key": "k1"})).unwrap();
         assert!(matches!(del, Request::Delete { key } if key == "k1"));
-        let prune: Request = serde_json::from_value(
-            json!({"type": "prune", "targetIndex": 1, "dryRun": true}),
-        )
-        .unwrap();
+        let prune: Request =
+            serde_json::from_value(json!({"type": "prune", "targetIndex": 1, "dryRun": true}))
+                .unwrap();
         assert!(matches!(
             prune,
             Request::Prune {
@@ -984,10 +982,9 @@ mod tests {
         let reveal: Request =
             serde_json::from_value(json!({"type": "reveal", "key": "k2"})).unwrap();
         assert!(matches!(reveal, Request::Reveal { key } if key == "k2"));
-        let label: Request = serde_json::from_value(
-            json!({"type": "label", "key": "k3", "label": "Before exam"}),
-        )
-        .unwrap();
+        let label: Request =
+            serde_json::from_value(json!({"type": "label", "key": "k3", "label": "Before exam"}))
+                .unwrap();
         assert!(matches!(
             label,
             Request::Label {

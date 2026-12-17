@@ -472,14 +472,8 @@ impl Library {
             "checkpoint-list" => self.db.checkpoint_list(),
             "checkpoint-diff" => {
                 let id = request["id"].as_str().ok_or_else(Error::invalid)?;
-                let offset = request
-                    .get("offset")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0) as usize;
-                let limit = request
-                    .get("limit")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(50) as usize;
+                let offset = request.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let limit = request.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
                 self.db.checkpoint_diff(id, offset, limit)
             }
             "checkpoint-export" => {

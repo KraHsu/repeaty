@@ -219,9 +219,9 @@ impl Catalog {
             .unwrap_or((None, false)))
     }
     fn all_metadata(&self, id: &str) -> Result<HashMap<String, (Option<String>, bool)>> {
-        let mut stmt = self.db.prepare(
-            "SELECT backup_id, label, pinned FROM backup_metadata WHERE workspace=?1",
-        )?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT backup_id, label, pinned FROM backup_metadata WHERE workspace=?1")?;
         let rows = stmt
             .query_map([id], |r| {
                 Ok((
@@ -250,7 +250,8 @@ impl Catalog {
             return Err(Error("unsafe-backup-file"));
         }
         let parent = archive_path.parent().ok_or(Error("unsafe-backup-file"))?;
-        let canonical_parent = checked_directory(parent).map_err(|_| Error("unsafe-backup-file"))?;
+        let canonical_parent =
+            checked_directory(parent).map_err(|_| Error("unsafe-backup-file"))?;
         let file_meta = std::fs::symlink_metadata(archive_path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 Error::missing()
@@ -356,10 +357,8 @@ impl Catalog {
             match managed_directory(Path::new(&target), id, false).and_then(|p| scan(&p, id)) {
                 Ok(found) => {
                     for summary in found {
-                        let (label, pinned) = metadata
-                            .get(&summary.id)
-                            .cloned()
-                            .unwrap_or((None, false));
+                        let (label, pinned) =
+                            metadata.get(&summary.id).cloned().unwrap_or((None, false));
                         let counts = BackupCounts::from_map(&summary.counts);
                         entries.push(CatalogEntry {
                             summary,
@@ -474,8 +473,7 @@ impl Catalog {
                 }
                 let dir =
                     cap_std::fs::Dir::open_ambient_dir(&dir_path, cap_std::ambient_authority())?;
-                let dir_identity =
-                    same_file::Handle::from_file(dir.try_clone()?.into_std_file())?;
+                let dir_identity = same_file::Handle::from_file(dir.try_clone()?.into_std_file())?;
                 let path = Path::new(&entry.archive_path);
                 let file_name = path.file_name().ok_or(Error("invalid-path"))?;
                 let before = crate::files::open_cap_file(&dir, Path::new(file_name))?;
@@ -1053,11 +1051,16 @@ mod tests {
         assert!(Path::new(&b3.archive_path).exists());
 
         // Path safety: outside archive is rejected by resolve_managed_backup and delete_backup.
-        let outside_archive = outside.join(format!("backup-{}.repeaty-workspace", uuid::Uuid::new_v4()));
+        let outside_archive =
+            outside.join(format!("backup-{}.repeaty-workspace", uuid::Uuid::new_v4()));
         std::fs::copy(&b3.archive_path, &outside_archive).unwrap();
         let mut fake_summary = b3.clone();
         fake_summary.archive_path = outside_archive.to_string_lossy().into_owned();
-        assert!(catalog.resolve_managed_backup(&id, &outside_archive).is_err());
+        assert!(
+            catalog
+                .resolve_managed_backup(&id, &outside_archive)
+                .is_err()
+        );
         assert!(catalog.delete_backup(&id, &fake_summary).is_err());
         assert!(outside_archive.exists());
 
@@ -1079,11 +1082,9 @@ mod tests {
         assert_eq!(stages.last().map(|(_, pct)| *pct), Some(100));
 
         let mut inspect_stages = Vec::new();
-        let inspected = Sessions::inspect_backup_with_progress(
-            &progress_out,
-            &cancel,
-            &mut |p| inspect_stages.push((p.stage, p.percent)),
-        )
+        let inspected = Sessions::inspect_backup_with_progress(&progress_out, &cancel, &mut |p| {
+            inspect_stages.push((p.stage, p.percent))
+        })
         .unwrap();
         assert_eq!(inspected.sha256, summary.sha256);
         assert_eq!(inspect_stages.last().map(|(_, pct)| *pct), Some(100));

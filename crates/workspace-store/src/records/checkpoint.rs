@@ -182,7 +182,9 @@ fn history_bytes_by_revision(db: &Connection) -> Result<BTreeMap<i64, u64>> {
     let mut stmt = db.prepare(
         "SELECT revision, COALESCE(SUM(length(CAST(store AS BLOB)) + length(CAST(id AS BLOB)) + COALESCE(length(CAST(data AS BLOB)), 0)), 0) FROM history GROUP BY revision",
     )?;
-    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64)))? {
+    for row in stmt.query_map([], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64))
+    })? {
         let (rev, bytes) = row?;
         *map.entry(rev).or_insert(0) += bytes;
     }
@@ -190,7 +192,9 @@ fn history_bytes_by_revision(db: &Connection) -> Result<BTreeMap<i64, u64>> {
         let mut stmt = db.prepare(
             "SELECT revision, COALESCE(SUM(length(CAST(table_name AS BLOB)) + length(CAST(id AS BLOB)) + COALESCE(length(CAST(data AS BLOB)), 0)), 0) FROM retired_history GROUP BY revision",
         )?;
-        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64)))? {
+        for row in stmt.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64))
+        })? {
             let (rev, bytes) = row?;
             *map.entry(rev).or_insert(0) += bytes;
         }
@@ -328,7 +332,8 @@ fn apply_retention(
         match row.kind.as_str() {
             "operation" => {
                 let within_days = policy.keep_operation_days > 0
-                    && (time > now_time || age <= Duration::days(i64::from(policy.keep_operation_days)));
+                    && (time > now_time
+                        || age <= Duration::days(i64::from(policy.keep_operation_days)));
                 if op_kept < policy.keep_operation_count && within_days {
                     keep.insert(row.id.clone());
                     op_kept += 1;
@@ -337,7 +342,8 @@ fn apply_retention(
             "safety" => {
                 let safety_cap = policy.keep_operation_count.min(10);
                 let within_days = policy.keep_operation_days > 0
-                    && (time > now_time || age <= Duration::days(i64::from(policy.keep_operation_days)));
+                    && (time > now_time
+                        || age <= Duration::days(i64::from(policy.keep_operation_days)));
                 if safety_kept < safety_cap && within_days {
                     keep.insert(row.id.clone());
                     safety_kept += 1;
@@ -526,11 +532,9 @@ impl Database {
         let tx = self.connection.transaction()?;
         let rev = revision(&tx)?;
         let existing_id: Option<String> = tx
-            .query_row(
-                "SELECT id FROM checkpoints WHERE revision=?1",
-                [rev],
-                |r| r.get(0),
-            )
+            .query_row("SELECT id FROM checkpoints WHERE revision=?1", [rev], |r| {
+                r.get(0)
+            })
             .optional()?;
         let (created, id) = if let Some(id) = existing_id {
             (false, id)

@@ -460,8 +460,13 @@ impl Sessions {
         {
             return Err(Error("backup-target-in-workspace"));
         }
-        let restored =
-            crate::backup::restore_with_progress(archive, target, expected_digest, cancel, on_progress)?;
+        let restored = crate::backup::restore_with_progress(
+            archive,
+            target,
+            expected_digest,
+            cancel,
+            on_progress,
+        )?;
         let active = self.open_library(&restored, None, false)?;
         self.index.execute("INSERT INTO recent VALUES(?1,?2,?3) ON CONFLICT(path) DO UPDATE SET id=excluded.id,used=excluded.used",params![restored.to_str().ok_or(Error("invalid-path"))?,active.library.id,chrono::Utc::now().timestamp_millis()])?;
         self.index.execute("DELETE FROM recent WHERE path NOT IN (SELECT path FROM recent ORDER BY used DESC,path LIMIT 8)",[])?;

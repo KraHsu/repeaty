@@ -1246,8 +1246,7 @@ pub fn restore_items_with_progress(
     let target = target_path(target)?;
     let source = Scratch::new_unsynced(target.parent().unwrap())?;
     let output = Scratch::new(target.parent().unwrap())?;
-    let (manifest, digest) =
-        unpack_with_progress(archive, &source.0, cancel, false, on_progress)?;
+    let (manifest, digest) = unpack_with_progress(archive, &source.0, cancel, false, on_progress)?;
     if digest != expected {
         return Err(Error("backup-files-changed"));
     }
