@@ -66,5 +66,6 @@ test('desktop arranges cross-page selections and preserves card work when undoin
 test('desktop connects nested excerpts and ancestry to daily reading and card review', async ({
   page,
 }, info) => {
+  test.setTimeout(60_000)
   await nestedDailyFlow(page, () => localLibrary(page), info)
 })

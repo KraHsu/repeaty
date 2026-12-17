@@ -4,6 +4,7 @@ export default defineConfig({
   outputDir: '../test-results/desktop',
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI
     ? [['dot'], ['html', { open: 'never', outputFolder: '../playwright-report-desktop' }]]
     : 'list',

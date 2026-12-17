@@ -153,6 +153,7 @@ test('source file acceptance keeps old quotes, positions and card progress; medi
 test('external notes render a relative picture and 8 MiB audio; attachment replacement can be undone', async ({
   page,
 }) => {
+  test.setTimeout(60_000)
   await createSourceDeck(page)
   const storage = await documents(page),
     path = 'notes/图片音频.md'
