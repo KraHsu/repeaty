@@ -68,7 +68,7 @@ async function openLanguageSettings() {
   // Follow the category containing this control. Waiting for every dynamic import
   // also waits for unrelated gesture, language-pack and plugin settings in the parent
   // category; those panels have their own tests and need not mount for this flow.
-  const category = '[data-category-key="general.appearance"]'
+  const category = '[data-category-key="general.language"]'
   await vi.waitFor(() => expect(host.querySelector(category)).not.toBeNull())
   host.querySelector<HTMLButtonElement>(category)!.click()
   await vi.waitFor(() => expect(languageInput()).toBeInstanceOf(HTMLButtonElement))

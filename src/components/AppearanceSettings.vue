@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import UFormField from '@nuxt/ui/components/FormField.vue'
+import UInputMenu from '@nuxt/ui/components/InputMenu.vue'
 import { t } from '../i18n'
 import { useOptionalNotifications } from '../notifications'
 import {
@@ -60,6 +62,87 @@ const contrast = computed(() =>
     ),
   ),
 )
+type FontKey = 'font' | 'readingFont' | 'monoFont'
+const fontFields: readonly [FontKey, string][] = [
+  ['font', '界面字体'],
+  ['readingFont', '阅读字体'],
+  ['monoFont', '等宽字体'],
+]
+/** Reka reserves empty values, so 系统默认 uses a sentinel and is stored as ''. */
+const SYSTEM_FONT = '__system__'
+const FONT_NAME = /^[\p{L}\p{N} ,.'_-]*$/u
+/** Curated macOS / Windows / Linux families; any installed font can still be typed in. */
+const fontChoices: Record<FontKey, readonly string[]> = {
+  font: [
+    'IBM Plex Sans',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Noto Sans CJK SC',
+    'Source Han Sans SC',
+    'Helvetica Neue',
+    'Segoe UI',
+    'Inter',
+    'Arial',
+  ],
+  readingFont: [
+    'IBM Plex Serif',
+    'Songti SC',
+    'Noto Serif CJK SC',
+    'Source Han Serif SC',
+    'LXGW WenKai',
+    'Georgia',
+    'Charter',
+    'Iowan Old Style',
+    'IBM Plex Sans',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+  ],
+  monoFont: [
+    'IBM Plex Mono',
+    'SF Mono',
+    'Menlo',
+    'Monaco',
+    'JetBrains Mono',
+    'Cascadia Code',
+    'Consolas',
+    'Fira Code',
+    'Source Code Pro',
+  ],
+}
+const fontErrors = reactive<Record<FontKey, string>>({ font: '', readingFont: '', monoFont: '' })
+function fontItems(key: FontKey) {
+  const current = appearance[key]
+  const names = fontChoices[key]
+  return [
+    { value: SYSTEM_FONT, label: t('系统默认') },
+    ...(current && !names.includes(current)
+      ? [{ value: current, label: current, description: t('自定义字体') }]
+      : []),
+    ...names.map((name) => ({ value: name, label: name })),
+  ]
+}
+function fontPreview(value: unknown) {
+  return typeof value === 'string' && value !== SYSTEM_FONT
+    ? { fontFamily: `"${value}", var(--font-ui)` }
+    : undefined
+}
+/** Typing replaces the shown family instead of appending to it (macOS combo box behavior). */
+function selectFontText(event: FocusEvent) {
+  const input = event.target
+  if (input instanceof HTMLInputElement) requestAnimationFrame(() => input.select())
+}
+/** Keeps the exact stored string preference; only the sentinel maps back to ''. */
+function chooseFont(key: FontKey, value: unknown) {
+  if (!props.isCurrent() || typeof value !== 'string') return
+  const name = value === SYSTEM_FONT ? '' : value.trim()
+  if (name.length > 120 || !FONT_NAME.test(name)) {
+    fontErrors[key] = t("字体名称只能包含文字、数字、空格和 , . ' _ -，且不超过 120 个字符。")
+    return
+  }
+  fontErrors[key] = ''
+  if (name !== appearance[key]) update(key, name)
+}
 function update(key: keyof Appearance, value: SettingValue) {
   if (props.isCurrent()) setAppearance(key, value as never)
 }
@@ -122,20 +205,45 @@ function importPalette() {
           </p>
         </article>
       </div>
-      <SettingField
-        v-for="[key, label] in [
-          ['font', '界面字体'],
-          ['readingFont', '阅读字体'],
-          ['monoFont', '等宽字体'],
-        ] as const"
+      <UFormField
+        v-for="[key, label] in fontFields"
         :key="key"
+        :name="`appearance-${key}`"
         :label="t(label)"
-        :model-value="appearance[key]"
-        :placeholder="t('系统默认')"
-        :maxlength="120"
-        commit="change"
-        @update:model-value="update(key, $event)"
-      />
+        :error="fontErrors[key] || undefined"
+        orientation="horizontal"
+        class="ui-setting-field appearance-font-field"
+        :ui="{ root: 'min-w-0 w-full', wrapper: 'min-w-0', container: 'min-w-0' }"
+      >
+        <template v-if="fontErrors[key]" #error="{ error: message }"
+          ><span role="alert">{{ message }}</span></template
+        >
+        <UInputMenu
+          :id="`appearance-${key}`"
+          :model-value="appearance[key] || undefined"
+          :items="fontItems(key)"
+          value-key="value"
+          open-on-click
+          :create-item="{ when: 'always', position: 'bottom' }"
+          :placeholder="t('系统默认')"
+          :aria-label="t(label)"
+          class="w-full"
+          :ui="{ content: 'min-w-[15rem]', itemDescription: 'text-xs' }"
+          @update:model-value="chooseFont(key, $event)"
+          @create="chooseFont(key, $event)"
+          @focus="selectFontText"
+        >
+          <template #item-label="{ item }"
+            ><span :style="fontPreview((item as { value?: unknown }).value)">{{
+              (item as { label?: string }).label
+            }}</span></template
+          >
+          <template #create-item-label="{ item }">{{
+            t('使用「{name}」', { name: String(item) })
+          }}</template>
+          <template #empty>{{ t('没有匹配的字体') }}</template>
+        </UInputMenu>
+      </UFormField>
       <SettingField
         v-for="field in scales"
         :key="field.key"
@@ -308,15 +416,35 @@ function importPalette() {
   gap: 1.25rem;
   min-width: 0;
 }
+/* No box-in-box: the preview sits on the group surface between two inset hairlines. */
 .appearance-reading-preview-wrap {
-  padding: 0.875rem 1rem;
-  border-bottom: 1px solid var(--app-soft-line);
+  position: relative;
+  padding: 1rem;
+  background: transparent;
+}
+.appearance-reading-preview-wrap::before,
+.appearance-reading-preview-wrap::after {
+  content: '';
+  position: absolute;
+  inset-inline: 1rem 0;
+  height: 1px;
+  background: var(--app-soft-line);
+  pointer-events: none;
+}
+.appearance-reading-preview-wrap::before {
+  inset-block-start: 0;
+}
+.appearance-reading-preview-wrap::after {
+  inset-block-end: 0;
+}
+.appearance-reading-preview-wrap:first-child::before {
+  display: none;
 }
 .appearance-reading-preview {
-  padding: 0.875rem 1rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   font-size: var(--font-size-reading);
   max-width: min(100%, var(--reading-width));
   overflow-wrap: anywhere;

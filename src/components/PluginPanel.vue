@@ -22,11 +22,13 @@ import {
   type PackageEntry,
 } from '../plugins/manager'
 import { comparePluginVersions } from '../plugins/versions'
+import { pluginAvatar, pluginDisplay } from '../plugins/catalog-display'
 import { UiButton, UiCollapsible, UiNotice, UiInput } from './ui'
 import CardContent from './CardContent.vue'
 import AppModal from './AppModal.vue'
 import AppPage from './AppPage.vue'
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -105,8 +107,19 @@ const entries = computed(() => {
     const official = catalog.value.find((entry) => entry.id === id)
     const active = installedPlugins.find(({ plugin }) => plugin.id === id)
     const bundle = installed?.bundle ?? previews.value.get(id)
+    const manifest = bundle?.manifest ?? official
+    const display = pluginDisplay({
+      id,
+      official: Boolean(official) || manifest?.author?.replace(/^@+/, '') === 'repeaty',
+      label: active?.plugin.label,
+      name: manifest?.name,
+      description: active?.plugin.description ?? manifest?.description,
+      kind: manifest?.kind,
+    })
     return {
       id,
+      display,
+      avatar: pluginAvatar(id, display.name),
       installed,
       official,
       bundle,
@@ -136,6 +149,8 @@ const visibleEntries = computed(() => {
       !text ||
       [
         entry.id,
+        entry.display.name,
+        entry.display.description,
         entry.manifest?.name,
         entry.plugin?.label,
         entry.manifest?.description,
@@ -461,6 +476,20 @@ function officialAction(entry: OfficialPluginEntry) {
   const order = comparePluginVersions(installed.manifest.version, entry.version)
   return order > 0 ? '已安装较新版本' : order === 0 ? '已安装' : '更新'
 }
+/** Compact text for the 56px directory row; the full sentence stays in the tooltip. */
+function officialStateLabel(entry: OfficialPluginEntry) {
+  const action = officialAction(entry)
+  return action === '此插件仅在桌面版可用。' ? '仅桌面版' : action
+}
+function installStateLabel(entry: { error?: string; trusted: boolean; id: string }) {
+  return entry.error
+    ? '加载失败'
+    : !entry.trusted
+      ? '尚未信任'
+      : pluginEnabled(entry.id)
+        ? '已启用'
+        : '未启用'
+}
 function canInstallOfficial(entry: OfficialPluginEntry) {
   const action = officialAction(entry)
   return action === '安装' || action === '更新'
@@ -574,20 +603,21 @@ async function refreshPlugins() {
               :aria-pressed="selectedPlugin === entry.id"
               @click="selectPlugin(entry.id, false, true)"
             >
-              <span class="plugin-directory-mark" aria-hidden="true"><Puzzle :size="18" /></span>
-              <span class="plugin-directory-copy"
-                ><span class="plugin-directory-name">
-                  <strong>{{ t(entry.plugin?.label ?? entry.manifest?.name ?? entry.id) }}</strong>
-                  <span class="plugin-author">{{
-                    authorLabel(entry.manifest, !!entry.official)
-                  }}</span>
-                </span>
-                <span>{{
-                  t(
-                    entry.plugin?.description ??
-                      entry.manifest?.description ??
-                      (entry.manifest?.kind === 'local' ? '桌面应用' : '桌面与网页'),
-                  )
+              <span class="plugin-avatar" :data-tone="entry.avatar.tone" aria-hidden="true"
+                >{{ entry.avatar.letter
+                }}<span
+                  v-if="entry.installed"
+                  class="plugin-avatar-state"
+                  :class="{
+                    enabled: pluginEnabled(entry.id),
+                    issue: entry.error || !entry.trusted,
+                  }"
+              /></span>
+              <span class="plugin-directory-copy">
+                <strong class="plugin-directory-title">{{ entry.display.name }}</strong>
+                <span class="plugin-directory-description">{{ entry.display.description }}</span>
+                <span v-if="entry.installed" class="plugin-install-state sr-only">{{
+                  t(installStateLabel(entry))
                 }}</span>
               </span>
               <ChevronRight
@@ -598,39 +628,28 @@ async function refreshPlugins() {
               />
             </UiButton>
             <div class="plugin-directory-actions">
-              <span v-if="entry.installed" class="plugin-install-state">
-                <span
-                  class="plugin-directory-state"
-                  :class="{
-                    enabled: pluginEnabled(entry.id),
-                    issue: entry.error || !entry.trusted,
-                  }"
-                  aria-hidden="true"
-                />
-                {{
-                  t(
-                    entry.error
-                      ? '加载失败'
-                      : !entry.trusted
-                        ? '尚未信任'
-                        : pluginEnabled(entry.id)
-                          ? '已启用'
-                          : '未启用',
-                  )
-                }}
-              </span>
               <UiButton
                 v-if="entry.official && canInstallOfficial(entry.official)"
                 variant="secondary"
-                class="plugin-install-button px-3 text-xs font-medium"
+                class="plugin-install-button"
                 :disabled="locked"
                 :busy="installingId === entry.id"
                 @click="installOfficial(entry.official)"
                 >{{ t(officialAction(entry.official)) }}</UiButton
               >
-              <span v-else-if="entry.official" class="plugin-version-state">{{
-                t(officialAction(entry.official))
-              }}</span>
+              <span
+                v-else-if="entry.official"
+                class="plugin-version-state"
+                :title="t(officialAction(entry.official))"
+                ><Check
+                  v-if="officialAction(entry.official) === '已安装'"
+                  :size="13"
+                  aria-hidden="true"
+                />{{ t(officialStateLabel(entry.official)) }}</span
+              >
+              <span v-else-if="entry.installed" class="plugin-version-state"
+                ><Check :size="13" aria-hidden="true" />{{ t('已安装') }}</span
+              >
             </div>
           </article>
         </nav>
@@ -664,13 +683,7 @@ async function refreshPlugins() {
             <ChevronLeft :size="20" aria-hidden="true" />
             <span>{{ t('插件') }}</span>
           </UiButton>
-          <span class="plugin-mobile-detail-title">{{
-            t(
-              selectedEntries[0].plugin?.label ??
-                selectedEntries[0].manifest?.name ??
-                selectedEntries[0].id,
-            )
-          }}</span>
+          <span class="plugin-mobile-detail-title">{{ selectedEntries[0].display.name }}</span>
         </header>
         <UCard
           v-for="entry in selectedEntries"
@@ -683,11 +696,16 @@ async function refreshPlugins() {
         >
           <template #header>
             <div class="plugin-detail-heading">
-              <span class="plugin-detail-mark" aria-hidden="true"><Puzzle :size="28" /></span>
+              <span
+                class="plugin-avatar plugin-avatar--large"
+                :data-tone="entry.avatar.tone"
+                aria-hidden="true"
+                >{{ entry.avatar.letter }}</span
+              >
               <div class="plugin-detail-copy">
                 <div class="plugin-detail-title">
                   <h2 :id="`${panelId}-${entry.id}`">
-                    {{ t(entry.plugin?.label ?? entry.manifest?.name ?? entry.id) }}
+                    {{ entry.display.name }}
                   </h2>
                   <span class="plugin-author">{{
                     authorLabel(entry.manifest, !!entry.official)
@@ -706,7 +724,7 @@ async function refreshPlugins() {
                   >
                 </div>
                 <p v-if="entry.plugin?.description || entry.manifest?.description">
-                  {{ t(entry.plugin?.description ?? entry.manifest!.description!) }}
+                  {{ entry.display.description }}
                 </p>
               </div>
               <div v-if="!isMobile" class="plugin-primary-actions">
@@ -738,7 +756,7 @@ async function refreshPlugins() {
                   :label="t('启用')"
                   :aria-label="
                     t('启用 {name}', {
-                      name: t(entry.plugin?.label ?? entry.manifest?.name ?? entry.id),
+                      name: entry.display.name,
                     })
                   "
                   :title="t(pluginEnabled(entry.id) ? '已启用' : '未启用')"
@@ -858,7 +876,7 @@ async function refreshPlugins() {
               :label="t('启用')"
               :aria-label="
                 t('启用 {name}', {
-                  name: t(entry.plugin?.label ?? entry.manifest?.name ?? entry.id),
+                  name: entry.display.name,
                 })
               "
               :title="t(pluginEnabled(entry.id) ? '已启用' : '未启用')"

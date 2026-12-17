@@ -1,4 +1,4 @@
-import { defineAsyncComponent, defineComponent, h, markRaw, type Component } from 'vue'
+import { defineAsyncComponent, defineComponent, h, markRaw, ref, type Component } from 'vue'
 import { license, version } from '../../package.json'
 import { desktopEdition } from '../edition'
 import { SettingGroup, UiButton, UiStatus } from '../components/ui'
@@ -6,6 +6,7 @@ import { t, languagePreference, languageOptions, isLocale, setLanguagePreference
 import { preferences, setPreference, preferenceError } from '../preferences'
 import type { SettingsCategory, SettingsContribution, SettingsEntry, SettingsField } from './types'
 import { createAppearanceSettings } from './appearance'
+import { rebuildMaterialSearchIndex } from './search-index'
 
 const AiCardSkill = defineAsyncComponent(() => import('../components/AiCardSkill.vue'))
 const StudySettings = defineAsyncComponent(() => import('../components/StudySettings.vue'))
@@ -130,6 +131,59 @@ function createAboutSettingsComponent(options: ApplicationSettingsOptions) {
   })
 }
 
+/** 通用 → 搜索 maintenance row; rebuilding only drops in-memory indexes for this library. */
+function createSearchIndexComponent(scope: () => string, isCurrent: () => boolean) {
+  return defineComponent({
+    name: 'SearchIndexSettingsEntry',
+    setup() {
+      const done = ref(false)
+      function rebuild() {
+        if (!isCurrent()) return
+        rebuildMaterialSearchIndex(scope())
+        done.value = true
+      }
+      return () =>
+        h(
+          SettingGroup,
+          {
+            title: t('检索索引'),
+            description: t('材料全文搜索在本机按需建立索引，重建不会修改材料内容。'),
+          },
+          {
+            default: () => [
+              h('div', { class: 'settings-action-row' }, [
+                h('div', { class: 'settings-action-row__copy' }, [
+                  h('span', { class: 'settings-action-row__label' }, t('重建检索索引')),
+                  h(
+                    'span',
+                    { class: 'settings-action-row__description' },
+                    t('搜索结果缺失或过期时使用。下次搜索材料时会重新读取全部材料。'),
+                  ),
+                  h(
+                    'span',
+                    { class: 'settings-action-status', role: 'status' },
+                    done.value ? t('检索索引已清除，下次搜索材料时将重新读取全部材料。') : '',
+                  ),
+                ]),
+                h(
+                  UiButton,
+                  {
+                    variant: 'secondary',
+                    type: 'button',
+                    'data-search-index-rebuild': '',
+                    disabled: !isCurrent(),
+                    onClick: rebuild,
+                  },
+                  () => t('重建'),
+                ),
+              ]),
+            ],
+          },
+        )
+    },
+  })
+}
+
 function category(id: string, title: string): SettingsCategory {
   return {
     id,
@@ -150,16 +204,16 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
     isCurrent,
     standalone,
   })
-  const entries = [
+  const languageEntry = () =>
     entry({
-      id: 'appearance',
+      id: 'language',
       get title() {
-        return t('界面')
+        return t('显示语言')
       },
-      get error() {
-        return preferenceError.value ? t(preferenceError.value) : undefined
+      get description() {
+        return t('选择软件界面使用的语言。跟随系统时随设备语言自动切换。')
       },
-      category: [category('general', '通用'), category('appearance', '界面')],
+      category: [category('general', '通用'), category('language', '语言')],
       fields: [
         {
           key: 'locale',
@@ -178,6 +232,19 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
             if (isCurrent() && (value === 'system' || isLocale(value))) setLanguagePreference(value)
           },
         },
+      ],
+    })
+  const entries = [
+    entry({
+      id: 'appearance',
+      get title() {
+        return t('界面')
+      },
+      get error() {
+        return preferenceError.value ? t(preferenceError.value) : undefined
+      },
+      category: [category('general', '通用'), category('appearance', '界面')],
+      fields: [
         {
           key: 'theme',
           id: 'settings-theme',
@@ -264,6 +331,8 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
     ['menus', '菜单与工具栏', 'input', '操作', MenuSettings],
     ['material-search', '材料搜索', 'search', '搜索', SearchSynonymSettings],
   ] as const) {
+    // Language choice and language packs live together under 通用 → 语言.
+    if (id === 'language-packs') entries.push(languageEntry())
     entries.push(
       entry(
         {
@@ -283,6 +352,19 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
       ),
     )
   }
+  entries.push(
+    entry(
+      {
+        id: 'search-index',
+        get title() {
+          return t('检索索引')
+        },
+        category: [category('general', '通用'), category('search', '搜索')],
+        component: markRaw(createSearchIndexComponent(options.scope, isCurrent)),
+      },
+      true,
+    ),
+  )
   for (const [section, title] of [
     ['review', '复习'],
     ['queue', '队列'],
@@ -341,15 +423,15 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
                     ? t('桌面')
                     : section === 'capture'
                       ? t('快捷收集')
-                      : t(section === 'workspace' ? '工作目录' : 'MCP 连接')
+                      : t(section === 'workspace' ? '学习库' : 'MCP 连接')
             },
             category:
               section === 'experience'
                 ? [category('general', '通用'), category('desktop', '桌面')]
                 : section === 'workspace'
-                  ? [category('workspace', '工作目录')]
+                  ? [category('workspace', '学习库')]
                   : section === 'sync'
-                    ? [category('workspace', '工作目录'), category('sync', '设备同步')]
+                    ? [category('workspace', '学习库'), category('sync', '设备同步')]
                     : [
                         category('connections', '连接'),
                         section === 'proxy'
@@ -378,7 +460,7 @@ export function createApplicationSettings(options: ApplicationSettingsOptions): 
           get title() {
             return t('设备同步')
           },
-          category: [category('workspace', '工作目录'), category('sync', '设备同步')],
+          category: [category('workspace', '学习库'), category('sync', '设备同步')],
           component: markRaw(
             defineComponent({
               name: 'SyncSettingsEntry',

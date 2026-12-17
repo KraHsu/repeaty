@@ -238,17 +238,36 @@ it.each([
       manifest: { ...bundle.manifest, author },
     }
     await mount()
-    expect(host.querySelector('.plugin-directory-item .plugin-author')?.textContent).toBe(label)
+    // The 56px directory row keeps name + one-line description; the author lives in details.
+    expect(host.querySelector('.plugin-directory-item .plugin-author')).toBeNull()
     expect(host.querySelector('.plugin-detail-title .plugin-author')?.textContent).toBe(label)
     expect(host.querySelector('.readme-rendered')?.textContent).toContain('Example documentation')
   },
 )
 
-it('identifies official catalog entries as @repeaty in the directory and details', async () => {
+it('identifies official catalog entries as @repeaty in details', async () => {
   offer(bundle)
   await mount()
-  expect(officialRow('example').querySelector('.plugin-author')?.textContent).toBe('@repeaty')
   expect(host.querySelector('.plugin-detail-title .plugin-author')?.textContent).toBe('@repeaty')
+})
+
+it('renders compact single-row directory entries with a letter avatar and inline action', async () => {
+  offer(bundle)
+  await mount()
+  const row = officialRow('example')
+  const avatar = row.querySelector('.plugin-avatar')!
+  expect(avatar.getAttribute('aria-hidden')).toBe('true')
+  expect(avatar.textContent?.trim()).toMatch(/^\S$/u)
+  expect(avatar.getAttribute('data-tone')).toBeTruthy()
+  expect(row.querySelector('.plugin-directory-title')).not.toBeNull()
+  expect(row.querySelector('.plugin-directory-description')).not.toBeNull()
+  // Install / installed / update sit in the same row as the name.
+  expect(row.querySelector('.plugin-directory-actions')?.parentElement).toBe(row)
+  expect(
+    row.querySelector(
+      '.plugin-directory-actions .plugin-install-button, .plugin-directory-actions .plugin-version-state',
+    ),
+  ).not.toBeNull()
 })
 
 it.each([false, true])(
