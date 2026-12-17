@@ -115,6 +115,7 @@ const originalMediaName = computed(
 )
 
 const readerReady = computed(() => Boolean(reader.value?.ready))
+const readerTools = computed(() => reader.value?.toolbarActions ?? [])
 
 defineExpose({
   readerReady,
@@ -148,6 +149,8 @@ defineExpose({
       :exporting="exporting"
       :saving-details="savingDetails"
       :can-move="canMove"
+      :tool-actions="mobileReaderActive ? [] : readerTools"
+      @run-tool-action="reader?.runToolbarAction($event)"
       @close-mobile-reader="emit('closeMobileReader')"
       @open-mobile-context="emit('openMobileContext')"
       @open-mobile-actions="emit('openMobileActions')"
@@ -220,6 +223,7 @@ defineExpose({
           :key="source.id + ':' + source.mediaId"
           ref="reader"
           :actions="readerActions"
+          :toolbar-in-menu="!mobileReaderActive"
           :hold-reading="reading.holdForAction"
           :editable="!!workbench && !hasSession"
           :busy="busy"

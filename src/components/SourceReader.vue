@@ -47,6 +47,8 @@ const props = defineProps<{
   initialSelection?: MaterialSelection
   holdReading?: () => Promise<() => void>
   actions?: MenuAction[]
+  /** The host shows the configurable reading-toolbar actions in its own "…" menu. */
+  toolbarInMenu?: boolean
 }>()
 const emit = defineEmits<{
   select: [sourceId: string, start: number, end: number, locator?: MaterialLocator]
@@ -743,7 +745,19 @@ onUnmounted(() => {
   observer?.disconnect()
   mirror?.dispose()
 })
-defineExpose({ resume, restart, locate, capture: update, ready: computed(() => !restoring.value) })
+defineExpose({
+  resume,
+  restart,
+  locate,
+  capture: update,
+  ready: computed(() => !restoring.value),
+  // Evaluated lazily, after the menu actions below are set up.
+  toolbarActions: computed(() => surfaceActions('reading-toolbar')),
+  runToolbarAction(id: string) {
+    const action = menuActions.value.find((entry) => entry.id === id)
+    if (action) executeAction(action)
+  },
+})
 
 async function copySelection() {
   const text = currentSelection.value?.text
@@ -851,7 +865,7 @@ watch(
       }}
     </p>
     <UiButton
-      v-for="action in surfaceActions('reading-toolbar')"
+      v-for="action in toolbarInMenu ? [] : surfaceActions('reading-toolbar')"
       :key="action.id"
       variant="ghost"
       :disabled="action.disabled"
@@ -972,8 +986,13 @@ watch(
 .source-selection-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 0.25rem 0.6rem;
   align-items: center;
+}
+.source-selection-tools > .form-note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-dimmed);
 }
 :deep(.source-text) {
   min-height: 28rem;

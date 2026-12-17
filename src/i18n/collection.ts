@@ -191,4 +191,5 @@ export const collectionMessages = {
   '移动 / 标签…': 'Move / Tags…',
   更多: 'More',
   '删除 {notes} 条内容（共 {cards} 张卡片）': 'Delete {notes} items ({cards} cards total)',
+  附件限制: 'Attachment limits',
 } as const

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { FileText, Plus } from '@lucide/vue'
 import { UiButton } from './ui'
 import '../styles/content-pages.css'
@@ -138,6 +138,28 @@ function handleUnifiedImported(ids: readonly string[]) {
   handleImported(ids)
 }
 
+// The section switch joins the library toolbar row so the reader starts
+// higher; inbox and connections keep it on its own line above their panels.
+const sectionsVisible = computed(
+  () =>
+    !!props.collection &&
+    !props.session &&
+    !rounds.inRound.value &&
+    !mobile.mobileReaderActive.value,
+)
+const sectionsInToolbar = computed(
+  () => section.value === 'library' && (!!props.library.sources.length || !!props.workbench),
+)
+async function selectSection(value: 'library' | 'inbox' | 'connections') {
+  const focused = document.activeElement?.closest('.material-sections')
+  await changeSection(value)
+  if (!focused) return
+  await nextTick()
+  document
+    .querySelector<HTMLElement>('.sources-page .material-sections [aria-pressed="true"]')
+    ?.focus()
+}
+
 function triggerEmptyImport() {
   if (props.collection) void openCollection()
   else void importer.openImport()
@@ -207,12 +229,12 @@ defineExpose({
       </UiButton>
     </template>
     <MaterialSections
-      v-if="collection && !session && !rounds.inRound.value && !mobile.mobileReaderActive.value"
+      v-if="sectionsVisible && !sectionsInToolbar"
       :model-value="section"
       :inbox-count="inboxCount"
       :connections="!!$slots.connections"
       :disabled="busy || rounds.moving.value"
-      @update:model-value="changeSection"
+      @update:model-value="selectSection"
     />
     <InboxPanel
       v-if="collection && section === 'inbox' && !rounds.inRound.value"
@@ -296,7 +318,17 @@ defineExpose({
         @select-filtered="queue.selectSources(queue.filteredSources.value)"
         @clear-bulk="queue.clearBulk"
         @open-batch="rounds.openBatch"
-      />
+      >
+        <template v-if="sectionsVisible && sectionsInToolbar" #leading>
+          <MaterialSections
+            :model-value="section"
+            :inbox-count="inboxCount"
+            :connections="!!$slots.connections"
+            :disabled="busy || rounds.moving.value"
+            @update:model-value="selectSection"
+          />
+        </template>
+      </SourceStudioToolbar>
       <div
         class="sources-layout"
         :class="{

@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ChevronRight } from '@lucide/vue'
-import { UiButton, UiCheckbox } from '../ui'
+import { BookOpenText, ChevronRight } from '@lucide/vue'
+import { UiButton, UiCheckbox, UiIconButton } from '../ui'
 import MaterialTree from '../MaterialTree.vue'
 import type { MaterialWorkbenchActions } from '../material-workbench-actions'
 import { t, locale } from '../../i18n'
 import type { Library } from '../../core/model'
 import type { Source } from '../../core/source-data'
 import { materialLocked } from '../../core/material-sequence'
+import { formatFullDateTime, formatSmartDateTime } from '../../core/format-time'
 import { sourceQueueState } from '../../core/source-queue'
 import {
   formatReadingDate,
@@ -105,6 +106,7 @@ function queueStatusText(entry: Source): string {
             :aria-pressed="entry.id === selectedId"
             :disabled="busy || moving || inRound"
             @click="emit('open', entry.id)"
+            @dblclick="entry.reading && emit('resume', entry.id)"
           >
             <strong>{{ entry.title }}</strong></UiButton
           >
@@ -121,9 +123,12 @@ function queueStatusText(entry: Source): string {
             entry.document?.format.toUpperCase() ??
             (entry.format === 'markdown' ? 'MD' : t('纯文本'))
           }}</span>
-          <span class="source-meta-date">{{
-            new Date(entry.createdAt).toLocaleDateString(locale)
-          }}</span>
+          <time
+            class="source-meta-date"
+            :datetime="entry.createdAt"
+            :title="formatFullDateTime(entry.createdAt)"
+            >{{ formatSmartDateTime(entry.createdAt) }}</time
+          >
           <span class="source-queue-state">{{ queueStatusText(entry) }}</span>
           <span
             v-if="effectivePriorityGroups.get(entry.id) !== 'normal'"
@@ -143,20 +148,21 @@ function queueStatusText(entry: Source): string {
           <span class="source-mobile-progress-pct">{{ sourceProgressPercent(entry) }}%</span>
         </div>
         <div v-if="entry.reading" class="source-item-reading">
-          <span>{{
-            t('上次阅读 {date}', {
-              date: new Date(entry.reading.updatedAt).toLocaleString(locale),
-            })
-          }}</span>
-          <UiButton
-            variant="ghost"
-            type="button"
+          <time
+            :datetime="entry.reading.updatedAt"
+            :title="formatFullDateTime(entry.reading.updatedAt)"
+            >{{
+              t('上次阅读 {date}', { date: formatSmartDateTime(entry.reading.updatedAt) })
+            }}</time
+          >
+          <UiIconButton
             class="source-continue"
+            :label="t('继续阅读')"
             :disabled="busy || moving || inRound"
             @click="emit('resume', entry.id)"
           >
-            {{ t('继续阅读') }}
-          </UiButton>
+            <BookOpenText :size="15" aria-hidden="true" />
+          </UiIconButton>
         </div>
       </div>
       <nav v-if="pages > 1" class="source-list-pages" :aria-label="t('材料列表分页')">
@@ -226,15 +232,15 @@ function queueStatusText(entry: Source): string {
   gap: 0.4rem;
   padding-top: 0.375rem;
   border-top: 1px solid var(--ui-border-muted);
-  font-family: var(--font-mono);
   font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
   color: var(--ui-text-muted);
 }
 .source-list-item {
   text-align: left;
   display: grid;
-  gap: 0.3rem;
-  padding: 0.625rem 0.75rem;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
   color: inherit;
   background: transparent;
   border: 1px solid transparent;
@@ -248,8 +254,11 @@ function queueStatusText(entry: Source): string {
   background: var(--app-fill-subtle);
 }
 .source-list-item.selected {
-  border-color: var(--app-focus-border);
-  background: var(--app-selected);
+  background: var(--app-accent-tint);
+}
+.source-list-item:has(.source-list-title:focus-visible) {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
 }
 .source-selection {
   display: flex;
@@ -298,30 +307,38 @@ function queueStatusText(entry: Source): string {
   align-items: center;
   gap: 0.25rem 0.5rem;
 }
-.source-format-chip {
-  padding: 0.05rem 0.35rem;
-  border: 1px solid var(--ui-border-muted);
+.source-list-item .source-format-chip {
+  padding: 0 0.3rem;
   border-radius: var(--radius-xs);
-  background: var(--app-code-bg);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
+  background: var(--app-fill-subtle);
+  font-size: 0.6875rem;
+  letter-spacing: 0.02em;
   color: var(--ui-text-muted);
 }
 .source-meta-date {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+.source-item-meta,
+.source-item-reading {
+  font-size: var(--font-size-caption);
+  color: var(--ui-text-muted);
 }
 .source-item-reading {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.25rem 0.5rem;
-  padding-top: 0.3rem;
-  border-top: 1px solid var(--ui-border-muted);
+  min-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
 }
-.source-continue {
-  justify-self: start;
+.source-item-reading :deep(.source-continue) {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  margin: -0.25rem -0.25rem -0.25rem 0;
+  color: var(--ui-text-muted);
+}
+.source-item-reading :deep(.source-continue:hover) {
+  color: var(--ui-primary);
 }
 .source-list-item span {
   font-size: var(--font-size-caption);
@@ -356,7 +373,6 @@ function queueStatusText(entry: Source): string {
   background: var(--ui-primary);
 }
 .source-mobile-progress-pct {
-  font-family: var(--font-mono);
   font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-muted);

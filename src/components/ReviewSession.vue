@@ -7,7 +7,7 @@ import { t, msg } from '../i18n'
 import { useNotifications } from '../notifications'
 
 import { defineAsyncComponent, computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, Check, RotateCcw, Ellipsis, Layers, Pencil, Undo2, X } from '@lucide/vue'
+import { ArrowLeft, Check, RotateCcw, Ellipsis, Pencil, Undo2, X } from '@lucide/vue'
 import '../styles/review-deck.css'
 import { shortcutBlocked } from '../shortcuts'
 import { useOptionalInputCommands } from '../input/controller'
@@ -68,6 +68,8 @@ const props = defineProps<{
   getMedia: (id: string) => Promise<Blob | undefined>
   getSource: (id: string, signal?: AbortSignal, mediaId?: string) => Promise<string>
   getAttempt: (id: string, signal?: AbortSignal) => Promise<Attempt>
+  /** Completion button label; follows the page the session returns to. */
+  returnLabel?: string
 }>()
 const emit = defineEmits<{
   close: []
@@ -268,6 +270,11 @@ const nextCard = computed(
           new Date(card.schedule.due) > clock.value,
       )
       .sort((a, b) => a.schedule.due.localeCompare(b.schedule.due))[0],
+)
+const headerDeck = computed(
+  () =>
+    deck.value ??
+    (props.deckId ? props.library.decks.find((entry) => entry.id === props.deckId) : undefined),
 )
 const grades = [
   { value: 1, label: '重来', hint: '未能答对', class: 'again' },
@@ -642,15 +649,13 @@ onUnmounted(() => {
           <X :size="20" class="b-review-close-mobile-icon" aria-hidden="true" />
           <span class="b-review-close-label">{{ study ? t('结束专项练习') : t('结束复习') }}</span>
         </UiButton>
-        <span
-          v-if="deck || deckId"
-          class="b-review-deck"
-          :title="deck?.name ?? library.decks.find((entry) => entry.id === deckId)?.name"
-        >
-          <Layers :size="18" aria-hidden="true" />
-          <span class="b-review-deck-name">{{
-            deck?.name ?? library.decks.find((entry) => entry.id === deckId)?.name
-          }}</span>
+        <span v-if="headerDeck" class="b-review-deck" :title="headerDeck.name">
+          <span
+            class="deck-dot b-review-deck-dot"
+            :data-deck-color="headerDeck.color"
+            aria-hidden="true"
+          />
+          <span class="b-review-deck-name">{{ headerDeck.name }}</span>
         </span>
         <span
           class="muted b-review-counter"
@@ -664,9 +669,9 @@ onUnmounted(() => {
         v-if="!mixedCardId"
         class="b-review-progress"
         :ui="{
-          base: 'h-[3px] rounded-[4px] bg-[var(--app-fill-subtle)]',
+          base: 'h-[4px] rounded-[4px] bg-[var(--app-soft-line)]',
           indicator:
-            'bg-[var(--green)] transition-colors duration-200 ease-out motion-reduce:transition-none',
+            'bg-[var(--ui-primary)] rounded-[4px] transition-[transform,background-color] duration-200 ease-out motion-reduce:transition-none',
         }"
         :model-value="
           Math.min(100, (completed / Math.max(startedWith, completed + queue.length, 1)) * 100)
@@ -839,6 +844,7 @@ onUnmounted(() => {
                   v-for="item in grades"
                   :key="item.value"
                   :aria-label="gradeAriaLabel(item)"
+                  :title="t(item.hint)"
                   :class="[
                     'grade-button px-3 py-2.5 text-[var(--rating-foreground)] bg-[var(--rating-background)] hover:bg-[var(--rating-hover)]',
                     item.class,
@@ -859,7 +865,6 @@ onUnmounted(() => {
                       bindingLabel(`review.${item.class}`, String(item.value))
                     }}</kbd></span
                   >
-                  <small>{{ t(item.hint) }}</small>
                   <strong>{{
                     practice
                       ? t('不改进度')
@@ -925,27 +930,26 @@ onUnmounted(() => {
         }}
       </p>
       <UiButton variant="primary" class="button primary" @click="emit('close')">
-        {{ t('回到学习概览') }}<ArrowLeft :size="16" />
+        <ArrowLeft :size="16" aria-hidden="true" />{{ t(returnLabel ?? '返回学习概览') }}
       </UiButton>
-      <UiButton
-        v-if="!mixedCardId && canUndo"
-        variant="ghost"
-        class="text-button"
-        :disabled="busy || questionState.busy || grading"
-        @click="undoLast"
-      >
-        {{ t('撤销上次评分') }}
-      </UiButton>
-      <UiButton variant="ghost" v-if="!study" class="text-button" @click="selectNext">
-        <RotateCcw :size="15" />{{ t('检查到期卡片') }}
-      </UiButton>
+      <div class="b-done-secondary">
+        <UiButton
+          v-if="!mixedCardId && canUndo"
+          variant="ghost"
+          class="text-button"
+          :disabled="busy || questionState.busy || grading"
+          @click="undoLast"
+        >
+          <Undo2 :size="15" aria-hidden="true" />{{ t('撤销上次评分') }}
+        </UiButton>
+        <UiButton variant="ghost" v-if="!study" class="text-button" @click="selectNext">
+          <RotateCcw :size="15" />{{ t('检查到期卡片') }}
+        </UiButton>
+      </div>
     </div>
   </section>
 </template>
 <style scoped>
-.review-menu {
-  margin-right: auto;
-}
 kbd {
   margin-left: auto;
   font: inherit;
@@ -956,27 +960,32 @@ kbd {
 .review-context.b-card-meta .b-card-deck-label.is-deck-scoped {
   display: none;
 }
+/* Frosted macOS rating dock: one translucent floating surface holding undo,
+   the reveal / rating controls and edit. It stays in flow, so the end of a
+   long card always scrolls clear of it. */
 .b-dock-bar {
+  --b-dock-side: 2rem;
   width: min(46rem, 100%);
-  margin: 1rem auto 0;
-  padding: 0 0 0.75rem;
+  margin: 1.25rem auto 0;
+  padding: 0.25rem;
   display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  grid-template-columns: var(--b-dock-side) minmax(0, 1fr) var(--b-dock-side);
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--paper) 76%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: var(--shadow-popover);
 }
 .b-review-space:has(.plugin-card) .b-dock-bar {
   width: min(65rem, 100%);
 }
 .b-review-dock.is-revealed .b-dock-bar {
   position: sticky;
-  bottom: 0;
+  bottom: 0.75rem;
   z-index: 3;
-  margin-top: 0;
-  padding: 0.75rem 0 0.625rem;
-  background: color-mix(in srgb, var(--app-canvas) 82%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
 }
 .b-dock-slot {
   display: flex;
@@ -991,6 +1000,12 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  border-radius: var(--radius-sm);
   color: var(--ui-text-muted);
 }
 .b-dock-bar .b-dock-side-action:hover:not(:disabled) {
@@ -999,7 +1014,7 @@ kbd {
 .b-dock-bar .reveal-action {
   width: 100%;
   margin: 0;
-  padding: 0;
+  padding: 0.125rem 0;
 }
 .b-dock-bar .grade-area {
   position: static;
@@ -1009,6 +1024,19 @@ kbd {
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+.b-done-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  margin-top: -0.5rem;
+}
+.b-done-secondary:empty {
+  display: none;
+}
+.b-done-secondary .ui-button {
+  color: var(--ui-text-muted);
 }
 .review-done h2 {
   margin: 0;
@@ -1020,6 +1048,13 @@ kbd {
 @media (max-height: 560px) {
   .b-review-dock.is-revealed .b-dock-bar {
     position: static;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .b-dock-bar {
+    background: var(--paper);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 @media (max-width: 499px) {
@@ -1092,6 +1127,9 @@ kbd {
     padding: 0;
     gap: 6px;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     background: transparent;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

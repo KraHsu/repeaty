@@ -1,4 +1,13 @@
 export const studyControlMessages = {
+  '结束混合学习？': 'End mixed study?',
+  '已完成的评分和阅读安排都已保存。本轮剩余的卡片和材料可以稍后重新开始。':
+    'Ratings and reading schedules so far are saved. You can start the remaining cards and materials later.',
+  继续学习: 'Keep studying',
+  返回全部卡片: 'Back to all cards',
+  返回学习材料: 'Back to learning materials',
+  今日已完成: 'All done for today',
+  '添加学习材料，开启渐进阅读与混合学习':
+    'Add learning materials to start incremental reading and mixed study',
   '学习活动记录尚未保存，请重试后再关闭或切换学习库。':
     'Study activity has not been saved. Retry before closing or switching libraries.',
   '继承来源：{p0}。': 'Inherited from: {p0}.',

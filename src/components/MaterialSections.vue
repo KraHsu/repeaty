@@ -52,7 +52,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: 'library' | 'inbox' | 'c
   background: var(--app-code-bg);
 }
 .material-sections > :deep(button.ui-button) {
-  min-height: 1.875rem;
+  gap: 0.3125rem;
+  min-height: 1.75rem;
   padding-inline: 0.75rem;
   border: 0;
   border-radius: var(--radius-sm);
@@ -81,7 +82,6 @@ const emit = defineEmits<{ 'update:modelValue': [value: 'library' | 'inbox' | 'c
   border-radius: var(--radius-xs);
   background: var(--app-selected);
   color: var(--green);
-  font-family: var(--font-mono);
   font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
 }

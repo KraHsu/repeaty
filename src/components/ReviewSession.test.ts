@@ -63,6 +63,7 @@ async function mountReview(filtered: boolean, plainPractice = false, commands?: 
     busy: false,
     workspaceScope: 'local:test',
     lastOperationId: undefined as string | undefined,
+    returnLabel: undefined as string | undefined,
     study:
       filtered || plainPractice
         ? ({
@@ -454,7 +455,29 @@ it('uses an h2 heading and explicit Back to overview CTA on review completion', 
     expect(done.querySelector('h1')).toBeNull()
     expect(done.querySelector('h2')?.textContent?.trim()).toBe('本轮复习结束')
     const primaryBtn = done.querySelector<HTMLButtonElement>('button[data-variant="primary"]')!
-    expect(primaryBtn.textContent?.trim()).toBe('回到学习概览')
+    expect(primaryBtn.textContent?.trim()).toBe('返回学习概览')
+    test.props.returnLabel = '返回全部卡片'
+    await flush()
+    expect(primaryBtn.textContent?.trim()).toBe('返回全部卡片')
+  } finally {
+    test.close()
+  }
+})
+
+it('marks the session deck with its color dot and keeps rating hints as tooltips', async () => {
+  const test = await mountReview(false)
+  try {
+    const dot = test.host.querySelector('.b-review-deck .deck-dot')!
+    expect(dot.getAttribute('data-deck-color')).toBe('sage')
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }),
+    )
+    await flush()
+    const again = test.host.querySelector<HTMLButtonElement>('.grade-button.again')!
+    expect(again.getAttribute('title')).toBe('未能答对')
+    expect(again.querySelector('small')).toBeNull()
+    expect(test.host.querySelector('.b-dock-bar .b-dock-undo')).not.toBeNull()
+    expect(test.host.querySelector('.b-dock-bar .b-dock-edit')).not.toBeNull()
   } finally {
     test.close()
   }
