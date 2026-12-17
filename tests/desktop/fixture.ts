@@ -161,7 +161,7 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
           autostart: desktopAutostart,
           autostartSupported: true,
           trayAvailable: true,
-          version: '0.29.0',
+          version: '0.30.0',
           platform: 'linux',
           architecture: 'x86_64',
           signedUpdates: false,
@@ -462,7 +462,7 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
                 return
               if (command === 'desktop_close_action') return 'close'
               if (command === 'desktop_diagnostics')
-                return { version: '0.29.0', platform: 'linux', architecture: 'x86_64' }
+                return { version: '0.30.0', platform: 'linux', architecture: 'x86_64' }
               if (command === 'desktop_proxy_status') return desktopProxyStatus()
               if (command === 'desktop_proxy_configure') {
                 const next = args.configuration as {

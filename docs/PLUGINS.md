@@ -6,7 +6,7 @@ SDK 1.15 新增[插件本地化与可靠设置保存](INTERFACE_LANGUAGES.md#插
 
 设置与表单使用 SDK 的 `SettingGroup`、`SettingSection`、`SettingField`，状态和提示分别使用 `UiStatus`、`UiNotice`，操作使用 `UiButton`、`UiIconButton`。这些接口由宿主中的 Nuxt UI 绘制；官方插件的编辑、答题、提交恢复及历史交互使用同一实现。复杂编辑器使用 `UiInput`、`UiTextarea` 等公开控件，不导入 Nuxt UI 或软件内部模块。见[界面规范](DESIGN_SYSTEM.md)及[控件独立示例](examples/settings-plugin/README.md)。
 
-本页描述当前版本（0.29.0）的外置插件机制与公开 SDK 契约。旧版安装包不包含新增接口，相关能力需要配套的宿主版本。
+本页描述当前版本（0.30.0）的外置插件机制与公开 SDK 契约。旧版安装包不包含新增接口，相关能力需要配套的宿主版本。
 
 Repeaty 在运行时加载外置插件。官方答题历史、LeetCode、复习热力图和第三方插件使用同一包格式与公开 SDK；安装、更新或移除插件不需要重新编译主程序。普通卡片渲染和缺失插件提示保留为核心能力。
 
