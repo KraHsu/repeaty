@@ -268,6 +268,25 @@ describe('SyncSetupWizard (unconfigured state)', () => {
     expect(host.querySelector('#sync-relay-url')).toBeNull()
   })
 
+  it('explains how sync works below the two choices before any step begins', async () => {
+    const { host } = await mount({ groupId: null, enabled: false, relayUrl: '' })
+    const explainer = host.querySelector('.sync-explainer')!
+    expect(explainer).not.toBeNull()
+    expect(explainer.textContent).toContain('同步如何工作')
+    const items = [...explainer.querySelectorAll('.sync-explainer-item')].map(
+      (item) => item.textContent,
+    )
+    expect(items).toHaveLength(3)
+    expect(items[0]).toContain('端到端加密')
+    expect(items[1]).toContain('需要自建 HTTPS 中继服务器')
+    expect(items[2]).toContain('设备凭据和插件信任')
+    // Placed after the choice cards, so the onboarding decision stays first.
+    const choice = host.querySelector('.sync-choice-grid')!
+    expect(
+      choice.compareDocumentPosition(explainer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
   it('runs Route A 3-step linear flow: check then configure, start, then open invite dialog', async () => {
     const calls: SyncAction[] = []
     let failCheck = true
@@ -446,6 +465,12 @@ describe('SyncSettings configured 5-section IA and actions', () => {
     expect(host.textContent).toContain('这台设备（本机）')
     expect(host.textContent).toContain('另一台设备 · device-p')
     expect(host.textContent).toContain('relay.example.com · 未配置访问令牌')
+    // Honest copy: auto-apply merges after a manual exchange; there is no background sync.
+    expect(host.querySelector('.sync-auto-apply-caption')?.textContent).toContain(
+      '同步仍需手动点击「立即同步」',
+    )
+    // Configured pages do not repeat the onboarding explainer.
+    expect(host.querySelector('.sync-explainer')).toBeNull()
     expect(host.textContent).not.toContain('刷新状态')
     expect(host.textContent).not.toContain('待处理')
     // No permanent blocked helper text when unblocked
