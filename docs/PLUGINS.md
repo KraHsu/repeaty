@@ -6,7 +6,7 @@ SDK 1.15 新增[插件本地化与可靠设置保存](INTERFACE_LANGUAGES.md#插
 
 设置与表单使用 SDK 的 `SettingGroup`、`SettingSection`、`SettingField`，状态和提示分别使用 `UiStatus`、`UiNotice`，操作使用 `UiButton`、`UiIconButton`。这些接口由宿主中的 Nuxt UI 绘制；官方插件的编辑、答题、提交恢复及历史交互使用同一实现。复杂编辑器使用 `UiInput`、`UiTextarea` 等公开控件，不导入 Nuxt UI 或软件内部模块。见[界面规范](DESIGN_SYSTEM.md)及[控件独立示例](examples/settings-plugin/README.md)。
 
-本页描述当前版本（0.29.0）的外置插件机制与公开 SDK 契约。旧版安装包不包含新增接口，相关能力需要配套的宿主版本。
+本页描述当前版本（0.30.0）的外置插件机制与公开 SDK 契约。旧版安装包不包含新增接口，相关能力需要配套的宿主版本。
 
 Repeaty 在运行时加载外置插件。官方答题历史、LeetCode、复习热力图和第三方插件使用同一包格式与公开 SDK；安装、更新或移除插件不需要重新编译主程序。普通卡片渲染和缺失插件提示保留为核心能力。
 
@@ -323,6 +323,8 @@ registerSettings(configuration)
 `UiStatus`提供中性、成功、警告、危险和忙碌外观，不自带实况播报；`UiNotice`支持信息、成功、警告和错误，可设置标题及操作插槽，默认语义分别为 `note`、`status`、`note` 和 `alert`，也可覆盖 `role`。字体和布局约定见[插件设置的信息结构](DESIGN_SYSTEM.md#插件设置的信息结构)。
 
 SDK1.6.0提供 `UiInput`、`UiTextarea`、`UiSelect`、`UiCheckbox`、`UiProgress` 和 `UiCollapsible`。前两者是保留组字提交和 DOM 引用的薄适配；其余控件同样复用宿主 Nuxt UI。`UiSelect`通过 `items`声明选项，选择器是具有 `combobox`语义的按钮；`UiCheckbox`使用复选框语义控件，`UiProgress`使用 `modelValue` / `max`，`UiCollapsible`通过 `#content`提供折叠内容。动作使用 `UiButton`，评分使用 `rating`变体及四档 `tone`。
+
+SDK 1.17.0 导出宿主 `AppModal`：`size`（`sm` / `md` / `lg` / `xl`，即 420 / 560 / 760 / 1080px）、`role="alertdialog"`（初始焦点在底栏第一个“取消”按钮）、`dirty`（Esc、关闭按钮、背景点击和 `requestClose()` 均先询问是否放弃修改）、`bodyPadding`、`busy`、`error`、`preventOutsideClose`；插槽 `#default`、`#footer-start`（安静的破坏性或次要操作）和 `#footer`（取消 + 主操作），两个底栏插槽都提供 `requestClose`。表单正文可直接使用宿主的 `.sheet-form` / `.sheet-section` / `.sheet-group` / `.sheet-group-title` / `.sheet-group-footnote` / `.sheet-row` / `.sheet-row-label` / `.sheet-row-control` 内嵌分组样式，无需导入宿主源码或样式文件；规范见[弹窗与 Sheet](DESIGN_SYSTEM.md#弹窗与-sheet)。
 
 复杂编辑器的组件引用通过 `inputRef` / `textareaRef`访问原生元素：
 

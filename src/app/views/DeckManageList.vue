@@ -95,6 +95,7 @@ function onDrop(targetId: string, event: DragEvent) {
         v-for="(deck, index) in decks"
         :key="deck.id"
         class="deck-manage-row"
+        :aria-current="focusedDeckId === deck.id ? 'true' : undefined"
         :class="{
           'is-focused': focusedDeckId === deck.id,
           'is-dragging': draggingId === deck.id,
@@ -110,7 +111,11 @@ function onDrop(targetId: string, event: DragEvent) {
         <span class="deck-manage-grip" aria-hidden="true">
           <GripVertical :size="16" />
         </span>
-        <span :class="['deck-manage-swatch', deck.color]" aria-hidden="true" />
+        <span
+          class="deck-dot deck-manage-swatch"
+          :data-deck-color="deck.color"
+          aria-hidden="true"
+        />
         <button
           type="button"
           class="deck-manage-main"
@@ -122,6 +127,7 @@ function onDrop(targetId: string, event: DragEvent) {
         </button>
         <div class="deck-manage-actions">
           <UiIconButton
+            class="deck-manage-move"
             :label="t('上移 {p0}', { p0: deck.name })"
             :disabled="busy || index === 0"
             @click="moveByDelta(index, -1)"
@@ -129,6 +135,7 @@ function onDrop(targetId: string, event: DragEvent) {
             <ArrowUp :size="15" aria-hidden="true" />
           </UiIconButton>
           <UiIconButton
+            class="deck-manage-move"
             :label="t('下移 {p0}', { p0: deck.name })"
             :disabled="busy || index === decks.length - 1"
             @click="moveByDelta(index, 1)"
@@ -192,7 +199,8 @@ function onDrop(targetId: string, event: DragEvent) {
   background: var(--app-fill-subtle);
 }
 .deck-manage-row.is-focused {
-  background: var(--app-nav-active);
+  /* Quiet 2px accent bar marks the overview's focused deck without looking "selected". */
+  box-shadow: inset 2px 0 0 var(--ui-primary);
 }
 .deck-manage-row.is-dragging {
   opacity: 0.45;
@@ -225,10 +233,8 @@ function onDrop(targetId: string, event: DragEvent) {
   cursor: grabbing;
 }
 .deck-manage-swatch {
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: 3px;
-  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
 }
 .deck-manage-main {
   flex: 1;
@@ -260,8 +266,29 @@ function onDrop(targetId: string, event: DragEvent) {
   gap: 0.125rem;
   flex-shrink: 0;
 }
-.deck-manage-delete {
+.deck-manage-actions :deep(.ui-icon-button),
+.deck-manage-actions :deep(button) {
+  color: var(--ui-text-muted);
+}
+/* Reorder buttons stay in the tab order and appear on hover or keyboard focus. */
+.deck-manage-move {
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.deck-manage-row:hover .deck-manage-move,
+.deck-manage-row:focus-within .deck-manage-move,
+.deck-manage-move:focus-visible {
+  opacity: 1;
+}
+.deck-manage-actions :deep(.deck-manage-delete:hover:not(:disabled)),
+.deck-manage-actions :deep(.deck-manage-delete:focus-visible) {
   color: var(--ui-error);
+  background: color-mix(in srgb, var(--ui-error) 10%, transparent);
+}
+@media (hover: none), (pointer: coarse) {
+  .deck-manage-move {
+    opacity: 1;
+  }
 }
 @media (max-width: 640px) {
   .deck-manage-row {

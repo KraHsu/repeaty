@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
-import { Check, ChevronDown, Copy, Ellipsis, Laptop, Monitor, Plus, Terminal, X } from '@lucide/vue'
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Ellipsis,
+  Laptop,
+  Layers,
+  LockKeyhole,
+  Monitor,
+  Plus,
+  Server,
+  Terminal,
+  X,
+} from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
 import {
   SettingField,
@@ -502,6 +515,40 @@ function handleInviteClose() {
         @open-invite="inviteModalOpen = true"
         @finish-wizard="wizardStep3 = false"
       />
+      <!-- Shown under the two onboarding choices only (CSS hides it once a wizard path opens). -->
+      <SettingGroup :title="t('同步如何工作')" class="sync-explainer">
+        <ul class="sync-explainer-list">
+          <li class="sync-explainer-item">
+            <span class="sync-explainer-icon" aria-hidden="true"><LockKeyhole :size="16" /></span>
+            <span class="sync-explainer-copy">
+              <strong>{{ t('端到端加密') }}</strong>
+              <span>{{
+                t('内容在离开这台设备前完成加密，中继服务器无法读取你的卡片、记录和材料。')
+              }}</span>
+            </span>
+          </li>
+          <li class="sync-explainer-item">
+            <span class="sync-explainer-icon" aria-hidden="true"><Server :size="16" /></span>
+            <span class="sync-explainer-copy">
+              <strong>{{ t('需要自建 HTTPS 中继服务器') }}</strong>
+              <span>{{
+                t('目前没有官方托管的同步服务。开始前请准备一个自建或可信的 HTTPS 中继服务器地址。')
+              }}</span>
+            </span>
+          </li>
+          <li class="sync-explainer-item">
+            <span class="sync-explainer-icon" aria-hidden="true"><Layers :size="16" /></span>
+            <span class="sync-explainer-copy">
+              <strong>{{ t('同步范围') }}</strong>
+              <span>{{
+                t(
+                  '同步卡片、复习记录、学习材料与附件；设备凭据和插件信任保留在各自设备上，不会同步。',
+                )
+              }}</span>
+            </span>
+          </li>
+        </ul>
+      </SettingGroup>
       <SyncInviteDialog
         :open="inviteModalOpen"
         :state="state"
@@ -645,6 +692,9 @@ function handleInviteClose() {
             :disabled="unavailable"
             @update:model-value="toggleAutoApply($event === true)"
           />
+          <p class="sync-auto-apply-caption">
+            {{ t('同步仍需手动点击「立即同步」，下载完成后若无冲突将自动合入。') }}
+          </p>
         </div>
       </SettingGroup>
 
@@ -804,7 +854,7 @@ function handleInviteClose() {
               <dl v-if="state.diagnostics" class="sync-facts sync-diagnostics-facts">
                 <div class="sync-fact-row">
                   <dt class="sync-fact-label">{{ t('协议版本') }}</dt>
-                  <dd class="sync-mono-id">v{{ state.diagnostics.protocol }}</dd>
+                  <dd class="sync-fact-number">v{{ state.diagnostics.protocol }}</dd>
                 </div>
                 <div class="sync-fact-row">
                   <dt class="sync-fact-label">{{ t('同步模式') }}</dt>
@@ -1047,6 +1097,66 @@ function handleInviteClose() {
 .sync-auto-apply-row {
   padding-top: 0.5rem;
   border-top: 1px solid var(--ui-border-muted);
+}
+.sync-auto-apply-caption {
+  margin: 0 0 0.25rem;
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-ui);
+}
+.sync-fact-number {
+  font-variant-numeric: tabular-nums;
+}
+/* Only alongside the two onboarding cards; first-device / join steps carry their own copy. */
+.sync-settings:not(:has(.sync-choice-grid)) .sync-explainer {
+  display: none;
+}
+.sync-explainer-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sync-explainer-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+}
+.sync-explainer-item + .sync-explainer-item::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 2.5rem 0;
+  height: 1px;
+  background: var(--app-soft-line);
+}
+.sync-explainer-icon {
+  display: grid;
+  flex: 0 0 1.75rem;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--app-selected);
+  color: var(--ui-primary);
+}
+.sync-explainer-copy {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.sync-explainer-copy strong {
+  color: var(--ui-text);
+  font-size: var(--font-size-control);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-ui);
+}
+.sync-explainer-copy span {
+  color: var(--ui-text-muted);
+  font-size: var(--font-size-meta);
+  line-height: var(--line-height-ui);
 }
 .sync-auto-apply-row :deep(.ui-setting-field),
 .sync-server-form :deep(.ui-setting-field) {

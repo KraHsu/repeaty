@@ -29,6 +29,8 @@ async function files(page: Page) {
 async function scan(page: Page, path: string) {
   await page.getByRole('button', { name: '重新扫描', exact: true }).click()
   await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
+  const browse = page.getByRole('button', { name: /^浏览全部文件/ })
+  if (await browse.isVisible()) await browse.click()
   await page.locator('.workspace-file').filter({ hasText: path }).click()
 }
 const values = <T>(rows: unknown) => (rows as { value: T }[]).map((row) => row.value)
@@ -107,7 +109,8 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
   await remove.getByRole('button', { name: '确认移除', exact: true }).click()
   await expect(remove).toHaveCount(0)
   expect((await storedLibrary(page)).notes).toHaveLength(0)
-  await page.locator('.workspace-retired .workspace-management-toggle').click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '存储空间', exact: true }).click()
   await expect(page.locator('.workspace-retired')).toContainText('恢复笔记')
   // Undo must recreate the original path, including its comments and line endings.
   await page
@@ -118,6 +121,7 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
     .poll(async () => values<{ id: string }>((await storedLibrary(page)).notes).length)
     .toBe(1)
   expect(await readFile(join(directory, path), 'utf8')).toBe(registered)
+  await files(page)
   await scan(page, path)
   await rm(join(directory, path))
   await scan(page, path)
@@ -128,7 +132,8 @@ test('external create, cloze retirement, restore, deletion and undo preserve stu
   await files(page)
   // A newly occupied path is preserved; restoration can choose a different file name.
   await writeFile(join(directory, path), 'This is another file')
-  await page.locator('.workspace-retired .workspace-management-toggle').click()
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '存储空间', exact: true }).click()
   await page
     .locator('.workspace-retired-entry')
     .filter({ hasText: path })
@@ -251,9 +256,9 @@ test('removed-note search stays paginated when the last page is restored', async
   )
   await repo.save(removeNotes(saved.library, new Set(notes.map((note) => note.id))), saved.revision)
   await page.reload()
-  await files(page)
+  await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '存储空间', exact: true }).click()
   const archive = page.locator('.workspace-retired')
-  await archive.locator('.workspace-management-toggle').click()
   await archive.getByLabel('查找已移除的笔记').fill('Paging note ')
   await archive.getByRole('button', { name: '查找', exact: true }).click()
   await expect(archive).toContainText('共 55 条')
@@ -265,7 +270,7 @@ test('removed-note search stays paginated when the last page is restored', async
     const recover = page.getByRole('dialog', { name: '恢复笔记', exact: true })
     await recover.getByRole('button', { name: '确认恢复', exact: true }).click()
     await expect(recover).toHaveCount(0)
-    await expect(page.locator('.workspace-manager')).toHaveAttribute('aria-busy', 'false')
+    await expect(archive).toHaveAttribute('aria-busy', 'false')
   }
   await expect(archive).toContainText('共 50 条')
   await expect(archive.locator('.workspace-retired-entry')).toHaveCount(50)

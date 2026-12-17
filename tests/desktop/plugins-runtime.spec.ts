@@ -118,7 +118,7 @@ test('installs independent code, reloads versions and retains records and privat
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   const original = await storedLibrary(page)
   await openPluginManager(page)
   await install(page, standaloneBundle())

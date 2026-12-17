@@ -2,7 +2,7 @@
 use repeaty_workspace::{
     backup::Summary,
     error::{Error, Result},
-    recovery_catalog::{Catalog, Policy},
+    recovery_catalog::{BackupCounts, Catalog, Policy},
     sessions::Sessions,
 };
 use serde_json::{Value, json};
@@ -62,7 +62,15 @@ fn backups(
     };
     let key = || request["key"].as_str().ok_or_else(Error::invalid);
     match request["type"].as_str().ok_or_else(Error::invalid)? {
-        "configuration" => Ok(serde_json::to_value(catalog.configuration(id)?)?),
+        "configuration" => {
+            let config = catalog.configuration(id)?;
+            let runs = catalog.runs(id)?;
+            Ok(json!({
+                "policy": config.policy,
+                "targets": config.targets,
+                "runs": runs,
+            }))
+        }
         "target" => {
             let path = if request["clear"] == true {
                 None
@@ -81,17 +89,118 @@ fn backups(
             serde_json::from_value::<Policy>(request["policy"].clone())?,
         )?)?),
         "list" => {
-            let (items, errors) = catalog.list(id)?;
+            let (items, errors) = catalog.list_enriched(id)?;
             let entries = items
                 .into_iter()
-                .map(|summary| {
-                    let key = uuid::Uuid::new_v4().to_string();
-                    let view = json!({"key":key,"summary":summary});
-                    previews.insert(key, (scope.clone(), summary));
+                .map(|item| {
+                    let key = previews
+                        .iter()
+                        .find(|(_, (prior, value))| {
+                            prior == &scope
+                                && value.archive_path == item.summary.archive_path
+                                && value.verified == item.summary.verified
+                                && value.sha256 == item.summary.sha256
+                        })
+                        .map(|(existing, _)| existing.clone())
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                    let view = json!({
+                        "key": key,
+                        "summary": item.summary,
+                        "targetIndex": item.target_index,
+                        "target": item.target,
+                        "pinned": item.pinned,
+                        "label": item.label,
+                        "counts": item.counts,
+                    });
+                    previews.insert(key, (scope.clone(), item.summary));
                     view
                 })
                 .collect::<Vec<_>>();
             Ok(json!({"entries":entries,"errors":errors}))
+        }
+        "delete" => {
+            let k = key()?;
+            let summary = preview(k)?;
+            let freed_bytes = catalog.delete_backup(id, &summary)?;
+            previews.retain(|_, (_, value)| value.archive_path != summary.archive_path);
+            Ok(json!({"deleted": true, "freedBytes": freed_bytes}))
+        }
+        "prune" => {
+            let target_index = request
+                .get("targetIndex")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize);
+            let dry_run = request
+                .get("dryRun")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let outcome = catalog.prune(id, target_index, dry_run, &AtomicBool::new(false))?;
+            let mut keys = Vec::with_capacity(outcome.entries.len());
+            if outcome.dry_run {
+                for entry in &outcome.entries {
+                    let key = previews
+                        .iter()
+                        .find(|(_, (prior, value))| {
+                            prior == &scope
+                                && value.archive_path == entry.archive_path
+                                && value.verified == entry.verified
+                                && value.sha256 == entry.sha256
+                        })
+                        .map(|(existing, _)| existing.clone())
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                    previews.insert(key.clone(), (scope.clone(), entry.clone()));
+                    keys.push(key);
+                }
+            } else {
+                for entry in &outcome.entries {
+                    let existing = previews
+                        .iter()
+                        .find(|(_, (prior, value))| {
+                            prior == &scope && value.archive_path == entry.archive_path
+                        })
+                        .map(|(k, _)| k.clone());
+                    previews.retain(|_, (_, value)| value.archive_path != entry.archive_path);
+                    keys.push(existing.unwrap_or_else(|| entry.id.clone()));
+                }
+            }
+            Ok(json!({
+                "keys": keys,
+                "deleted": outcome.entries.len(),
+                "freedBytes": outcome.freed_bytes,
+                "dryRun": outcome.dry_run,
+            }))
+        }
+        "reveal" => {
+            let summary = preview(key()?)?;
+            let (_, managed_dir, _) =
+                catalog.resolve_managed_backup(id, Path::new(&summary.archive_path))?;
+            Ok(json!({
+                "revealed": true,
+                "directory": managed_dir.to_string_lossy(),
+            }))
+        }
+        "label" => {
+            let summary = preview(key()?)?;
+            let label = request
+                .get("label")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let (saved_label, pinned) = catalog.set_label(id, &summary, label)?;
+            Ok(json!({
+                "id": summary.id,
+                "label": saved_label,
+                "pinned": pinned,
+            }))
+        }
+        "pin" => {
+            let summary = preview(key()?)?;
+            let pinned = request["pinned"].as_bool().ok_or_else(Error::invalid)?;
+            let (label, saved_pinned) = catalog.set_pinned(id, &summary, pinned)?;
+            Ok(json!({
+                "id": summary.id,
+                "label": label,
+                "pinned": saved_pinned,
+            }))
         }
         "run" => Ok(serde_json::to_value(catalog.run(
             sessions,
@@ -107,8 +216,26 @@ fn backups(
                 selected()?
             };
             let summary = Sessions::inspect_backup(&path)?;
+            let (target_index, label, pinned) = if !closed && !id.is_empty() {
+                let target_index = catalog
+                    .resolve_managed_backup(id, Path::new(&summary.archive_path))
+                    .ok()
+                    .map(|(index, _, _)| index);
+                let (label, pinned) = catalog.metadata(id, &summary.id)?;
+                (target_index, label, pinned)
+            } else {
+                (None, None, false)
+            };
+            let counts = BackupCounts::from_map(&summary.counts);
             let key = uuid::Uuid::new_v4().to_string();
-            let view = json!({"key":key,"summary":summary});
+            let view = json!({
+                "key": key,
+                "summary": summary,
+                "targetIndex": target_index,
+                "pinned": pinned,
+                "label": label,
+                "counts": counts,
+            });
             previews.insert(key, (scope.clone(), summary));
             Ok(view)
         }

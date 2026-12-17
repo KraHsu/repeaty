@@ -1,43 +1,72 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import '../app/views/backup/backup.css'
+import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
+import USwitch from '@nuxt/ui/components/Switch.vue'
 import {
-  ArchiveRestore,
+  AlertCircle,
   Archive,
-  ChevronDown,
+  ArchiveRestore,
+  Ellipsis,
   FolderOpen,
-  Search,
-  Settings2,
+  Pin,
   RefreshCw,
-  Wrench,
+  Search,
 } from '@lucide/vue'
 import AppModal from '../components/AppModal.vue'
 import {
-  SettingField,
   SettingGroup,
-  SettingSection,
   UiButton,
   UiCheckbox,
-  UiCollapsible,
+  UiIconButton,
   UiInput,
   UiNotice,
+  UiProgress,
   UiStatus,
 } from '../components/ui'
-import { locale, t } from '../i18n'
+import { t } from '../i18n'
 import { useOptionalLogs } from '../logs'
 import { useOptionalNotifications } from '../notifications'
+import {
+  abbreviateHomePath,
+  formatBytes,
+  formatFullDateTime,
+  formatRelativeTime,
+  formatSmartDateTime,
+} from '../core/format-time'
 import { currentWorkspace, nativeError, recentWorkspace, workspaceStatus } from './workspaces'
 import { displayFilesystemPath } from './display-path'
 import {
-  createWorkspaceBackups,
+  activeBackupJob,
   automaticBackupReport,
+  createWorkspaceBackups,
+  listenBackupProgress,
   type BackupEntry,
   type BackupHit,
-  type BackupReport,
   type BackupPolicy,
+  type BackupProgress,
+  type BackupReport,
 } from './workspace-backups'
 import WorkspaceAttachments from './WorkspaceAttachments.vue'
+import RetiredNotesPanel from '../app/views/backup/RetiredNotesPanel.vue'
+import SnapshotRenameDialog from '../app/views/backup/SnapshotRenameDialog.vue'
+import type { BackupTab } from '../app/views/backup/backup-view-store'
 
-const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
+const props = withDefaults(
+  defineProps<{
+    standalone?: boolean
+    /** Which part of 备份与恢复 this instance renders (desktop-only pieces of the shared page). */
+    view?: 'full' | 'overview' | 'storage'
+  }>(),
+  { standalone: false, view: 'full' },
+)
+const emit = defineEmits<{
+  openTab: [tab: BackupTab]
+  attention: [messages: string[]]
+  focusSnapshots: [input: { revisions: number[]; ids: string[]; cleanup: boolean }]
+  changed: []
+}>()
 const logs = useOptionalLogs()
 const notifications = useOptionalNotifications()
 let client: ReturnType<typeof createWorkspaceBackups> | undefined
@@ -69,16 +98,12 @@ const config =
 const policy = ref<BackupPolicy>(),
   entries = shallowRef<BackupEntry[]>([]),
   reports = shallowRef<BackupReport[]>([])
-const policyDirty = computed(
-  () => !!policy.value && JSON.stringify(policy.value) !== JSON.stringify(config.value?.policy),
-)
 const searched = ref(false)
 const preview = shallowRef<BackupEntry>(),
   hits = shallowRef<BackupHit[]>([]),
   query = ref(''),
   selected = ref<string[]>([])
-const restored = shallowRef<{ path: string; id?: string }>(),
-  page = ref(1)
+const restored = shallowRef<{ path: string; id?: string }>()
 const diagnostics =
   shallowRef<Awaited<ReturnType<ReturnType<typeof createWorkspaceBackups>['maintenance']>>>()
 const auto = computed(() =>
@@ -87,11 +112,31 @@ const auto = computed(() =>
 const errors = computed(() =>
   [...reports.value, ...(auto.value?.reports ?? [])].filter((report) => report.error),
 )
-const visible = computed(() => entries.value.slice(0, page.value * 12))
-const date = (value: string) => new Date(value).toLocaleString(locale.value)
-const bytes = (value: number) =>
-  new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(value / 1024 / 1024) +
-  ' MB'
+const bytes = formatBytes
+
+// Determinate progress (S11): our own job, or the app-wide automatic one for this library.
+const progress = shallowRef<BackupProgress>()
+const automaticJob = computed(() =>
+  activeBackupJob.value?.token === token.value && activeBackupJob.value.automatic
+    ? activeBackupJob.value
+    : undefined,
+)
+const stageLabels: Record<string, string> = {
+  preparing: '正在准备…',
+  snapshotting: '正在读取学习库…',
+  streaming: '正在写入备份…',
+  verifying: '正在校验备份…',
+  unpacking: '正在解包…',
+  finalizing: '正在完成…',
+}
+const progressLabel = computed(() => {
+  const value = progress.value
+  if (value) return t(stageLabels[value.stage] ?? '正在处理…')
+  if (automaticJob.value) return t('自动备份进行中…')
+  return t('正在读取或校验备份…')
+})
+let stopProgress: (() => void) | undefined
+
 async function act(action: () => Promise<void>) {
   if (!alive || busy.value || !client) return
   busy.value = true
@@ -102,15 +147,17 @@ async function act(action: () => Promise<void>) {
   } catch (issue) {
     if (alive) error.value = t(issue instanceof Error ? issue : String(issue))
   } finally {
-    if (alive) busy.value = false
+    if (alive) {
+      busy.value = false
+      progress.value = undefined
+    }
   }
 }
 async function refresh() {
-  const keepDraft = policyDirty.value
   const [configuration, list] = await Promise.all([client!.configuration(), client!.list()])
   if (!alive) return
   config.value = configuration
-  if (!keepDraft) policy.value = { ...configuration.policy }
+  policy.value = { ...configuration.policy }
   entries.value = list.entries
   reports.value = list.errors
 }
@@ -119,20 +166,27 @@ onMounted(async () => {
     if (props.standalone) {
       initialEpoch = workspaceStatus.value?.epoch
       client = createWorkspaceBackups('')
-      return
+    } else {
+      const active = await currentWorkspace()
+      if (!alive) return
+      initialEpoch = workspaceStatus.value?.epoch
+      token.value = active.token
+      client = createWorkspaceBackups(active.token)
     }
-    const active = await currentWorkspace()
-    if (!alive) return
-    initialEpoch = workspaceStatus.value?.epoch
-    token.value = active.token
-    client = createWorkspaceBackups(active.token)
-    await act(refresh)
+    const stop = await listenBackupProgress((event) => {
+      if (!alive) return
+      if (event.job === job.value || event.job === automaticJob.value?.job) progress.value = event
+    })
+    if (!alive) stop()
+    else stopProgress = stop
+    if (!props.standalone && props.view !== 'storage') await act(refresh)
   } catch (issue) {
     if (alive) error.value = t(issue instanceof Error ? issue : String(issue))
   }
 })
 onScopeDispose(() => {
   alive = false
+  stopProgress?.()
   if (job.value) void client?.cancel(job.value).catch(() => {})
 })
 watch(
@@ -153,6 +207,14 @@ watch(
   },
   { flush: 'sync' },
 )
+// Finishing an automatic run refreshes the list so new archives appear without a manual reload.
+watch(automaticJob, (value, previous) => {
+  if (previous && !value) {
+    progress.value = undefined
+    if (props.view !== 'storage' && !props.standalone) void act(refresh)
+  }
+})
+
 async function chooseTarget(slot: number, clear = false) {
   await act(async () => {
     const value = await client!.target(slot, clear)
@@ -163,6 +225,7 @@ async function chooseTarget(slot: number, clear = false) {
   })
 }
 async function backup() {
+  if (automaticJob.value) return
   await act(async () => {
     job.value = crypto.randomUUID()
     try {
@@ -172,7 +235,11 @@ async function backup() {
         reports.value = result
         if (automaticBackupReport.value?.token === token.value)
           automaticBackupReport.value = undefined
-        if (result.some((report) => report.backup)) message.value = t('完整备份已写入并通过校验。')
+        const pruned = result.reduce((sum, report) => sum + (report.backup ? report.pruned : 0), 0)
+        if (result.some((report) => report.backup))
+          message.value = pruned
+            ? t('完整备份已写入并校验，已按保留规则清理 {count} 份旧备份。', { count: pruned })
+            : t('完整备份已写入并通过校验。')
       }
     } finally {
       job.value = undefined
@@ -277,27 +344,233 @@ const previewCounts = computed(() => {
     ]),
   )
 })
-const savePolicy = () =>
-  act(async () => {
-    const value = await client!.policy(policy.value!)
+
+// Instant-save policy (S9): the switch applies at once; numbers save when committed.
+async function savePolicy(next: BackupPolicy, note = '备份规则已保存。') {
+  if (!client || !config.value) return
+  await act(async () => {
+    const value = await client!.policy(next)
     if (alive) {
       config.value = value
-      message.value = t('备份规则已保存。')
+      policy.value = { ...value.policy }
+      message.value = t(note)
     }
   })
+  if (alive && config.value) policy.value = { ...config.value.policy }
+}
+function setEnabled(enabled: boolean) {
+  if (!config.value) return
+  void savePolicy(
+    { ...config.value.policy, enabled },
+    enabled ? '自动备份已开启。' : '自动备份已关闭。',
+  )
+}
+function commitPolicyField(key: Exclude<keyof BackupPolicy, 'enabled'>) {
+  const saved = config.value?.policy
+  const draft = policy.value
+  if (!saved || !draft) return
+  const value = draft[key]
+  const min = key === 'intervalMinutes' ? 15 : 0
+  const max = key === 'intervalMinutes' ? 10080 : 1000
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    policy.value = { ...saved }
+    return
+  }
+  if (saved[key] === Math.round(value)) return
+  void savePolicy({ ...saved, [key]: Math.round(value) })
+}
+const retentionFields = [
+  ['hourly', '每小时一份，保留'],
+  ['daily', '每天一份，保留'],
+  ['weekly', '每周一份，保留'],
+  ['monthly', '每月一份，保留'],
+] as const
+const numberUi = { base: 'text-right tabular-nums' }
+const numberFormat = { useGrouping: false, maximumFractionDigits: 0 }
+
+// Target folders and grouping (S12).
+function runTime(target: string) {
+  const run = config.value?.runs?.[target]
+  const value = run?.succeededAt
+  if (!value) return undefined
+  return new Date(value < 1e12 ? value * 1000 : value).toISOString()
+}
+const groups = computed(() => {
+  const targets = config.value?.targets ?? []
+  const result = targets.map((target, index) => ({
+    key: `target-${index}`,
+    title: index === 0 ? '备份目录' : '额外副本',
+    path: target,
+    lastSuccess: runTime(target),
+    items: entries.value.filter(
+      (entry) =>
+        entry.targetIndex === index || (entry.targetIndex == null && entry.target === target),
+    ),
+  }))
+  const rest = entries.value.filter((entry) => !result.some((group) => group.items.includes(entry)))
+  if (rest.length)
+    result.push({ key: 'other', title: '其他位置', path: '', lastSuccess: undefined, items: rest })
+  return result
+})
+const groupPages = ref<Record<string, number>>({})
+function visibleItems(group: { key: string; items: BackupEntry[] }) {
+  return group.items.slice(0, (groupPages.value[group.key] ?? 1) * 12)
+}
+function entryTitle(entry: BackupEntry) {
+  return entry.label?.trim() || formatSmartDateTime(entry.summary.createdAt)
+}
+function entryCounts(entry: BackupEntry) {
+  const counts = entry.counts ?? {
+    notes: entry.summary.counts.notes ?? 0,
+    cards: entry.summary.counts.cards ?? 0,
+    sources: entry.summary.counts.sources ?? 0,
+    reviews: entry.summary.counts.reviews ?? 0,
+  }
+  return t('{notes} 条笔记 · {cards} 张卡片 · {sources} 份材料 · {reviews} 次复习', counts)
+}
+const labelTarget = shallowRef<BackupEntry>()
+const deleteTarget = shallowRef<BackupEntry>()
+function entryMenu(entry: BackupEntry): DropdownMenuItem[][] {
+  return [
+    [
+      {
+        label: t('预览与恢复…'),
+        icon: 'i-lucide-archive-restore',
+        disabled: busy.value,
+        onSelect: () => void inspect(entry.key),
+      },
+    ],
+    [
+      {
+        label: t('在文件管理器中显示'),
+        icon: 'i-lucide-folder-open',
+        disabled: busy.value,
+        onSelect: () => void reveal(entry),
+      },
+      {
+        label: t('重命名标签…'),
+        icon: 'i-lucide-pencil',
+        disabled: busy.value,
+        onSelect: () => (labelTarget.value = entry),
+      },
+      {
+        label: entry.pinned ? t('取消固定') : t('固定'),
+        icon: entry.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
+        disabled: busy.value,
+        onSelect: () => void pin(entry),
+      },
+    ],
+    [
+      {
+        label: t('删除…'),
+        icon: 'i-lucide-trash-2',
+        color: 'error' as const,
+        disabled: busy.value,
+        onSelect: () => (deleteTarget.value = entry),
+      },
+    ],
+  ]
+}
+async function reveal(entry: BackupEntry) {
+  await act(async () => {
+    await client!.reveal(entry.key)
+  })
+}
+async function pin(entry: BackupEntry) {
+  await act(async () => {
+    await client!.pin(entry.key, !entry.pinned)
+    await refresh()
+    if (alive)
+      message.value = t(
+        entry.pinned ? '已取消固定，此备份会按保留规则清理。' : '已固定，此备份不会被自动清理。',
+      )
+  })
+}
+async function saveLabel(label: string | null) {
+  const entry = labelTarget.value
+  if (!entry) return
+  await act(async () => {
+    await client!.label(entry.key, label)
+    await refresh()
+    if (alive) labelTarget.value = undefined
+  })
+}
+async function confirmDelete() {
+  const entry = deleteTarget.value
+  if (!entry) return
+  await act(async () => {
+    const result = await client!.delete(entry.key)
+    await refresh()
+    if (alive) {
+      deleteTarget.value = undefined
+      message.value = t('已删除完整备份，释放 {size}。', { size: bytes(result.freedBytes) })
+    }
+  })
+}
+
+// Overview rows + attention (only when warranted).
+const STALE_MS = 7 * 86_400_000
+const primaryTarget = computed(() => config.value?.targets[0])
+const primaryLast = computed(() => (primaryTarget.value ? runTime(primaryTarget.value) : undefined))
+const extraTarget = computed(() => config.value?.targets[1])
+const extraLast = computed(() => (extraTarget.value ? runTime(extraTarget.value) : undefined))
+const latestEntry = computed(
+  () =>
+    [...entries.value].sort((a, b) => b.summary.createdAt.localeCompare(a.summary.createdAt))[0],
+)
+const lastFull = computed(() => primaryLast.value ?? latestEntry.value?.summary.createdAt)
+const stale = computed(() => !!lastFull.value && Date.now() - Date.parse(lastFull.value) > STALE_MS)
+const attention = computed(() => {
+  if (!config.value) return []
+  const list: string[] = []
+  if (!config.value.targets.length)
+    list.push('还没有设置完整备份目录，硬盘故障时快照无法保护学习库。')
+  else if (!lastFull.value) list.push('还没有完整备份，建议立即备份一次。')
+  else if (stale.value) list.push('完整备份已超过 7 天未执行。')
+  if (auto.value?.error) list.push(t(auto.value.error))
+  for (const report of errors.value)
+    list.push(
+      `${abbreviateHomePath(displayFilesystemPath(report.target))} · ${t(nativeError(report.error))}`,
+    )
+  return list
+})
+watch(attention, (value) => emit('attention', value), { immediate: true })
+
+// Storage tab: check + vacuum (S13: releasing space runs the integrity check first when needed).
+const retiredHighlight = shallowRef<string[]>([])
 const maintain = (vacuum = false) =>
   act(async () => {
+    if (vacuum && diagnostics.value?.integrity !== 'ok') {
+      const checked = await client!.maintenance(false)
+      if (!alive) return
+      diagnostics.value = checked
+      if (checked.integrity !== 'ok') return
+    }
     const value = await client!.maintenance(vacuum)
     if (alive) {
+      const before = diagnostics.value?.databaseBytes
       diagnostics.value = value
+      if (vacuum)
+        message.value =
+          before !== undefined && before > value.databaseBytes
+            ? t('已释放 {size} 磁盘空间。', { size: bytes(before - value.databaseBytes) })
+            : t('学习库已整理，没有可释放的空间。')
       logs?.appendLog({
         level: value.integrity === 'ok' ? 'info' : 'warning',
         channel: 'workspace',
         summary: '学习库检查与空间释放',
         raw: value,
       })
+      if (vacuum) emit('changed')
     }
   })
+async function showRetired(ids: string[]) {
+  retiredHighlight.value = ids
+  await nextTick()
+  document
+    .getElementById('backup-retired-notes')
+    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 </script>
 
 <template>
@@ -317,289 +590,457 @@ const maintain = (vacuum = false) =>
     </template>
     <UiNotice v-if="!notifications && error" tone="error">{{ error }}</UiNotice>
     <UiNotice v-if="!notifications && message && !preview" tone="success">{{ message }}</UiNotice>
-    <div v-if="busy" class="recovery-progress" role="status">
-      <span>{{ t('正在读取或校验备份…') }}</span>
-      <UiButton v-if="job" variant="secondary" @click="client?.cancel(job)">
-        {{ t('取消') }}
-      </UiButton>
+    <div v-if="busy" class="bk-progress recovery-progress" role="status">
+      <div class="bk-progress-head">
+        <span>{{ progressLabel }}</span>
+        <UiButton v-if="job" variant="ghost" @click="client?.cancel(job)">{{ t('取消') }}</UiButton>
+      </div>
+      <UiProgress v-if="progress" :model-value="progress.percent" :max="100" />
     </div>
   </SettingGroup>
 
-  <div v-else class="recovery-stack" :aria-busy="busy">
-    <SettingGroup
-      :title="t('保护（备份）')"
-      :description="
-        t(
-          '将整个学习库文件夹保存为完整备份（.repeaty-workspace），包含卡片、材料、已停用内容（保留记录，可恢复）、草稿、附件与插件；设备凭据和代码信任仅留在本机。',
-        )
-      "
-      class="recovery-protect-group"
-    >
-      <template #actions>
-        <UiStatus
-          v-if="config"
-          :tone="!config.targets.length ? 'warning' : config.policy.enabled ? 'success' : 'neutral'"
-        >
-          {{
-            t(
-              !config.targets.length
-                ? '未设置备份目录'
-                : config.policy.enabled
-                  ? '自动备份已开启'
-                  : '自动备份未开启',
-            )
-          }}
-        </UiStatus>
-        <UiButton variant="primary" :disabled="busy || !config?.targets.length" @click="backup">
-          <Archive :size="16" />{{ t('立即备份') }}
+  <!-- 概览: status rows rendered inside the host's grouped list. -->
+  <template v-else-if="view === 'overview'">
+    <li class="bk-row">
+      <span
+        class="bk-dot"
+        :class="
+          !config
+            ? 'is-off'
+            : !config.targets.length || stale || errors.length || auto?.error
+              ? 'is-warn'
+              : lastFull
+                ? 'is-ok'
+                : 'is-warn'
+        "
+        aria-hidden="true"
+      />
+      <div class="bk-row-main">
+        <p class="bk-row-title">{{ t('完整备份') }}</p>
+        <p v-if="automaticJob || (busy && job)" class="bk-row-sub">
+          {{ t('自动备份进行中…') }}
+          <span v-if="progress" class="bk-num">{{ progress.percent }}%</span>
+        </p>
+        <p v-else-if="config && config.targets.length" class="bk-row-sub bk-num">
+          <span v-if="lastFull" :title="formatFullDateTime(lastFull)">
+            {{ t('最近 {time}', { time: formatRelativeTime(lastFull) }) }}
+          </span>
+          <span v-else>{{ t('尚未备份') }}</span>
+          ·
+          <span :title="displayFilesystemPath(primaryTarget!)">{{
+            abbreviateHomePath(displayFilesystemPath(primaryTarget!))
+          }}</span>
+          · {{ t(config.policy.enabled ? '自动备份已开启' : '自动备份未开启') }}
+        </p>
+        <p v-else class="bk-row-sub">{{ t('未设置备份目录') }}</p>
+      </div>
+      <div class="bk-row-actions">
+        <UiButton variant="ghost" class="bk-link" @click="emit('openTab', 'full')">
+          {{ t('管理') }}
         </UiButton>
-      </template>
-
-      <UiNotice v-if="!notifications && error" tone="error">{{ error }}</UiNotice>
-      <UiNotice v-if="!notifications && message && !preview" tone="success">{{ message }}</UiNotice>
-      <div v-if="busy" class="recovery-progress" role="status">
-        <span>{{ t('正在读取或校验备份…') }}</span>
-        <UiButton v-if="job" variant="secondary" @click="client?.cancel(job)">
-          {{ t('取消') }}
+        <UiButton
+          v-if="config && !config.targets.length"
+          variant="primary"
+          :disabled="busy"
+          @click="chooseTarget(0)"
+        >
+          <FolderOpen :size="16" aria-hidden="true" />{{ t('选择备份目录…') }}
+        </UiButton>
+        <UiButton
+          v-else
+          variant="primary"
+          :disabled="busy || !config || !!automaticJob"
+          @click="backup"
+        >
+          <Archive :size="16" aria-hidden="true" />{{
+            automaticJob ? t('自动备份进行中…') : t('立即备份')
+          }}
         </UiButton>
       </div>
-      <UiNotice v-if="auto?.error" tone="error">{{ t(auto.error) }}</UiNotice>
-      <UiNotice v-for="(report, index) in errors" :key="index" tone="error">
-        {{ displayFilesystemPath(report.target) }} · {{ t(nativeError(report.error)) }}
-      </UiNotice>
+    </li>
+    <li class="bk-row">
+      <span class="bk-dot" :class="extraTarget ? 'is-ok' : 'is-off'" aria-hidden="true" />
+      <div class="bk-row-main">
+        <p class="bk-row-title">{{ t('额外副本') }}</p>
+        <p v-if="extraTarget" class="bk-row-sub bk-num">
+          <span v-if="extraLast" :title="formatFullDateTime(extraLast)">
+            {{ t('最近 {time}', { time: formatRelativeTime(extraLast) }) }} ·
+          </span>
+          <span :title="displayFilesystemPath(extraTarget)">{{
+            abbreviateHomePath(displayFilesystemPath(extraTarget))
+          }}</span>
+        </p>
+        <p v-else class="bk-row-sub">{{ t('未设置，可在另一块磁盘或同步盘保存第二份') }}</p>
+      </div>
+      <div class="bk-row-actions">
+        <UiButton
+          v-if="!extraTarget"
+          variant="secondary"
+          :disabled="busy || !config?.targets.length"
+          @click="chooseTarget(1)"
+        >
+          {{ t('设置…') }}
+        </UiButton>
+        <UiButton v-else variant="ghost" class="bk-link" @click="emit('openTab', 'full')">
+          {{ t('管理') }}
+        </UiButton>
+      </div>
+    </li>
+  </template>
 
-      <SettingSection
-        v-if="config"
-        :title="t('完整备份（推荐）')"
-        :description="t('选择独立目录保存完整备份。使用另一块磁盘可减少设备故障造成的损失。')"
+  <!-- 存储空间: desktop-only maintenance, attachments and retired notes. -->
+  <div v-else-if="view === 'storage'" class="bk-stack recovery-storage" :aria-busy="busy">
+    <UiNotice v-if="!notifications && error" tone="error">{{ error }}</UiNotice>
+    <UiNotice v-if="!notifications && message" tone="success">{{ message }}</UiNotice>
+    <WorkspaceAttachments
+      embedded
+      @focus-snapshots="emit('focusSnapshots', $event)"
+      @show-retired="showRetired"
+    />
+    <RetiredNotesPanel :highlight="retiredHighlight" @changed="emit('changed')" />
+    <section class="bk-section" aria-labelledby="bk-maintenance-title">
+      <div class="bk-section-head">
+        <h2 id="bk-maintenance-title" class="bk-section-title">{{ t('学习库检查与空间释放') }}</h2>
+      </div>
+      <ul class="bk-group">
+        <li class="bk-row">
+          <span
+            class="bk-dot"
+            :class="!diagnostics ? 'is-off' : diagnostics.integrity === 'ok' ? 'is-ok' : 'is-warn'"
+            aria-hidden="true"
+          />
+          <div class="bk-row-main" role="status">
+            <p class="bk-row-title">
+              {{
+                t(
+                  !diagnostics
+                    ? '尚未检查'
+                    : diagnostics.integrity === 'ok'
+                      ? '学习库完好'
+                      : '需要检查',
+                )
+              }}
+            </p>
+            <p v-if="diagnostics" class="bk-row-sub bk-num">
+              {{ t('当前占用') }} {{ bytes(diagnostics.databaseBytes) }} · {{ t('可释放空间') }}
+              {{ bytes(diagnostics.reclaimableBytes) }}
+            </p>
+            <p v-else class="bk-row-sub">
+              {{ t('检查是否完好并释放已删除内容占用的空间，不会删除学习内容。') }}
+            </p>
+          </div>
+          <div class="bk-row-actions">
+            <UiButton variant="secondary" :disabled="busy" @click="maintain()">
+              {{ t('检查学习库是否完好') }}
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              :disabled="busy || (!!diagnostics && diagnostics.integrity !== 'ok')"
+              @click="maintain(true)"
+            >
+              {{ t('释放磁盘空间') }}
+            </UiButton>
+          </div>
+        </li>
+      </ul>
+      <p class="bk-footnote">
+        {{ t('释放磁盘空间会先检查学习库；操作期间写入会短暂等待。') }}
+      </p>
+    </section>
+  </div>
+
+  <!-- 完整备份 tab. -->
+  <div v-else class="bk-stack recovery-stack" :aria-busy="busy">
+    <div class="bk-toolbar" role="toolbar" :aria-label="t('完整备份工具栏')">
+      <UiButton
+        variant="primary"
+        :disabled="busy || !config?.targets.length || !!automaticJob"
+        @click="backup"
       >
-        <template #actions>
-          <UiButton
-            v-if="!config.targets.length"
-            variant="secondary"
-            :disabled="busy"
-            @click="chooseTarget(0)"
-          >
-            <FolderOpen :size="16" />{{ t('选择备份目录') }}
-          </UiButton>
-          <UiButton
-            v-else-if="config.targets.length === 1"
-            variant="secondary"
-            :disabled="busy"
-            @click="chooseTarget(1)"
-          >
-            {{ t('添加额外副本位置') }}
-          </UiButton>
-        </template>
+        <Archive :size="16" aria-hidden="true" />{{
+          automaticJob ? t('自动备份进行中…') : t('立即备份')
+        }}
+      </UiButton>
+      <UiButton variant="secondary" :disabled="busy || !alive" @click="inspect()">
+        <ArchiveRestore :size="16" aria-hidden="true" />{{ t('打开完整备份') }}
+      </UiButton>
+      <span class="bk-toolbar-spacer" />
+      <UiButton variant="ghost" :disabled="busy" @click="act(refresh)">
+        <RefreshCw :size="15" aria-hidden="true" />{{ t('刷新') }}
+      </UiButton>
+    </div>
 
-        <ul v-if="config.targets.length" class="recovery-targets">
-          <li v-for="(target, index) in config.targets" :key="target">
-            <div>
-              <strong>{{ t(index === 0 ? '备份目录' : '额外副本') }}</strong>
-              <span class="recovery-path">{{ displayFilesystemPath(target) }}</span>
-            </div>
+    <UiNotice v-if="!notifications && error" tone="error">{{ error }}</UiNotice>
+    <UiNotice v-if="!notifications && message && !preview" tone="success">{{ message }}</UiNotice>
+    <div
+      v-if="(busy && !preview) || automaticJob"
+      class="bk-progress recovery-progress"
+      role="status"
+    >
+      <div class="bk-progress-head">
+        <span>
+          {{ progressLabel }}
+          <span v-if="progress" class="bk-num">{{ progress.percent }}%</span>
+        </span>
+        <UiButton v-if="job" variant="ghost" @click="client?.cancel(job)">{{ t('取消') }}</UiButton>
+      </div>
+      <UiProgress
+        :model-value="progress ? progress.percent : null"
+        :max="100"
+        :aria-label="progressLabel"
+      />
+    </div>
+    <div v-for="(item, index) in attention" :key="index" class="bk-notice" role="status">
+      <AlertCircle :size="16" aria-hidden="true" />
+      <p>{{ item }}</p>
+    </div>
+
+    <section v-if="config" class="bk-section" aria-labelledby="bk-targets-title">
+      <div class="bk-section-head">
+        <h2 id="bk-targets-title" class="bk-section-title">{{ t('备份位置') }}</h2>
+      </div>
+      <ul class="bk-group recovery-targets">
+        <li v-for="(target, index) in config.targets" :key="target" class="bk-row">
+          <FolderOpen :size="18" class="recovery-target-icon" aria-hidden="true" />
+          <div class="bk-row-main">
+            <p class="bk-row-title">{{ t(index === 0 ? '备份目录' : '额外副本') }}</p>
+            <p class="bk-row-sub" :title="displayFilesystemPath(target)">
+              {{ abbreviateHomePath(displayFilesystemPath(target)) }}
+            </p>
+          </div>
+          <div class="bk-row-actions">
             <UiButton variant="ghost" :disabled="busy" @click="chooseTarget(index)">
               {{ t('更换') }}
             </UiButton>
             <UiButton variant="ghost" :disabled="busy" @click="chooseTarget(index, true)">
               {{ t('移除位置') }}
             </UiButton>
-          </li>
-        </ul>
-
-        <template v-if="policy">
-          <SettingField
-            v-model="policy.enabled"
-            type="switch"
-            :label="t('应用运行时自动备份')"
-            :disabled="busy || !config.targets.length"
-          />
-
-          <UiCollapsible class="recovery-policy" :default-open="false" :unmount-on-hide="false">
-            <template #default="{ open }">
-              <UiButton variant="ghost" class="recovery-collapsible-trigger">
-                <Settings2 :size="16" aria-hidden="true" />
-                <span>{{ t('备份频率与保留规则') }}</span>
-                <ChevronDown
-                  :size="16"
-                  class="recovery-chevron"
-                  :class="{ 'is-open': open }"
-                  aria-hidden="true"
-                />
-              </UiButton>
-            </template>
-            <template #content>
-              <div class="recovery-policy-content">
-                <div class="recovery-policy-fields">
-                  <SettingField
-                    v-model="policy.intervalMinutes"
-                    type="number"
-                    :min="15"
-                    :max="10080"
-                    :label="t('间隔（分钟）')"
-                    layout="stack"
-                    :disabled="busy"
-                  />
-                  <SettingField
-                    v-for="[key, label] in [
-                      ['hourly', '小时'],
-                      ['daily', '天'],
-                      ['weekly', '周'],
-                      ['monthly', '月'],
-                    ] as const"
-                    :key="key"
-                    v-model="policy[key]"
-                    type="number"
-                    :min="0"
-                    :max="1000"
-                    :label="t('保留最近 {unit}数', { unit: t(label) })"
-                    layout="stack"
-                    :disabled="busy"
-                  />
-                </div>
-                <p class="form-note">
-                  {{
-                    t(
-                      '每个时间段保留最新一份，按 UTC 分组，始终保留最新备份。新备份校验成功后才清理旧备份；移除位置不会删除文件。',
-                    )
-                  }}
-                </p>
-              </div>
-            </template>
-          </UiCollapsible>
-
-          <div class="recovery-policy-save">
-            <p v-if="policyDirty" class="form-note">
-              {{ t('规则有未保存的更改；立即备份仍使用已保存的规则。') }}
+          </div>
+        </li>
+        <li v-if="config.targets.length < 2" class="bk-row">
+          <FolderOpen :size="18" class="recovery-target-icon" aria-hidden="true" />
+          <div class="bk-row-main">
+            <p class="bk-row-title">
+              {{ t(config.targets.length ? '额外副本' : '备份目录') }}
             </p>
-            <UiButton variant="secondary" :disabled="busy || !policyDirty" @click="savePolicy">
-              {{ t('保存规则') }}
+            <p class="bk-row-sub">
+              {{
+                t(
+                  config.targets.length
+                    ? '可选：在另一块磁盘或同步盘保存第二份'
+                    : '选择独立目录保存完整备份。使用另一块磁盘可减少设备故障造成的损失。',
+                )
+              }}
+            </p>
+          </div>
+          <div class="bk-row-actions">
+            <UiButton
+              :variant="config.targets.length ? 'secondary' : 'primary'"
+              :disabled="busy"
+              @click="chooseTarget(config.targets.length)"
+            >
+              {{ t(config.targets.length ? '添加额外副本位置' : '选择备份目录') }}
             </UiButton>
           </div>
-        </template>
-      </SettingSection>
-    </SettingGroup>
+        </li>
+      </ul>
+    </section>
 
-    <SettingGroup
-      :title="t('恢复（备份与快照）')"
-      :description="
-        t('完整备份会恢复为独立的新学习库，不会覆盖当前数据；库内自动快照会直接替换当前学习库。')
-      "
-      class="recovery-restore-group"
-    >
-      <SettingSection
-        :title="t('完整备份（推荐）')"
-        :description="t('恢复为新学习库，不会覆盖当前数据；也可以搜索并提取单条内容副本。')"
-      >
-        <template #actions>
-          <UiStatus tone="success">{{ t('不覆盖当前库') }}</UiStatus>
-          <UiButton variant="ghost" :disabled="busy" @click="act(refresh)">
-            <RefreshCw :size="15" />{{ t('刷新') }}
-          </UiButton>
-          <UiButton variant="secondary" :disabled="busy || !alive" @click="inspect()">
-            <ArchiveRestore :size="16" />{{ t('打开完整备份') }}
-          </UiButton>
-        </template>
-
-        <ul v-if="entries.length" class="snapshot-list recovery-list">
-          <li v-for="entry in visible" :key="entry.key">
-            <div>
-              <strong>{{ date(entry.summary.createdAt) }}</strong>
-              <span>
-                {{ entry.summary.fileCount }} {{ t('个文件') }} ·
-                {{ bytes(entry.summary.totalBytes) }}
-              </span>
-              <span class="recovery-path">{{
-                displayFilesystemPath(entry.summary.archivePath)
+    <section v-if="config && policy" class="bk-section recovery-policy">
+      <div class="bk-section-head">
+        <h2 class="bk-section-title">{{ t('自动备份') }}</h2>
+      </div>
+      <div class="sheet-form">
+        <div class="sheet-group">
+          <div class="sheet-row">
+            <label class="sheet-row-label" for="recovery-auto">{{ t('应用运行时自动备份') }}</label>
+            <div class="sheet-row-control">
+              <USwitch
+                id="recovery-auto"
+                :model-value="config.policy.enabled"
+                :disabled="busy || !config.targets.length"
+                @update:model-value="setEnabled($event === true)"
+              />
+            </div>
+          </div>
+          <div class="sheet-row">
+            <label class="sheet-row-label" for="recovery-interval">{{ t('间隔（分钟）') }}</label>
+            <div class="sheet-row-control">
+              <UInputNumber
+                id="recovery-interval"
+                v-model="policy.intervalMinutes"
+                class="sheet-number"
+                orientation="vertical"
+                :min="15"
+                :max="10080"
+                :step="15"
+                :format-options="numberFormat"
+                :ui="numberUi"
+                :disabled="busy"
+                @blur="commitPolicyField('intervalMinutes')"
+                @update:model-value="commitPolicyField('intervalMinutes')"
+              />
+              <!-- Reserves the unit column so every stepper shares one right edge. -->
+              <span class="sheet-value recovery-unit-spacer" aria-hidden="true">{{
+                t('份备份')
               }}</span>
             </div>
-            <UiButton variant="secondary" :disabled="busy" @click="inspect(entry.key)">
-              {{ t('恢复为新学习库（不覆盖当前库）') }}
-            </UiButton>
-          </li>
-        </ul>
-        <p v-else class="form-note">
-          {{ t('此位置还没有完整备份。也可以打开其他设备保存的 .repeaty-workspace 文件。') }}
-        </p>
-        <UiButton v-if="visible.length < entries.length" variant="ghost" @click="page++">
-          {{ t('显示更多') }}
-        </UiButton>
-      </SettingSection>
-
-      <slot name="snapshots" />
-    </SettingGroup>
-
-    <slot name="transfer" />
-
-    <UiCollapsible class="recovery-advanced" :default-open="false" :unmount-on-hide="false">
-      <template #default="{ open }">
-        <UiButton variant="ghost" class="recovery-advanced-trigger">
-          <Wrench :size="17" aria-hidden="true" />
-          <span class="recovery-advanced-label">{{ t('高级维护') }}</span>
-          <span class="recovery-advanced-hint">
-            {{ t('检查学习库是否完好、释放磁盘空间与管理附件。') }}
-          </span>
-          <ChevronDown
-            :size="16"
-            class="recovery-chevron"
-            :class="{ 'is-open': open }"
-            aria-hidden="true"
-          />
-        </UiButton>
-      </template>
-      <template #content>
-        <div class="recovery-advanced-body">
-          <SettingSection
-            :title="t('学习库检查与空间释放')"
-            :description="
-              t(
-                '检查学习库是否完好，并释放已删除内容占用的磁盘空间，不会删除学习内容。操作期间写入会短暂等待。',
-              )
-            "
-          >
-            <template #actions>
-              <UiButton variant="secondary" :disabled="busy" @click="maintain()">
-                {{ t('检查学习库是否完好') }}
-              </UiButton>
-              <UiButton
-                variant="secondary"
-                :disabled="busy || diagnostics?.integrity !== 'ok'"
-                @click="maintain(true)"
-              >
-                {{ t('释放磁盘空间') }}
-              </UiButton>
-            </template>
-            <div v-if="diagnostics" class="recovery-diagnostics" role="status">
-              <UiStatus :tone="diagnostics.integrity === 'ok' ? 'success' : 'warning'">
-                {{ t(diagnostics.integrity === 'ok' ? '完好' : '需要检查') }}
-              </UiStatus>
-              <span>
-                {{ t('当前占用') }} {{ bytes(diagnostics.databaseBytes) }} · {{ t('可释放空间') }}
-                {{ bytes(diagnostics.reclaimableBytes) }}
-              </span>
+          </div>
+          <div v-for="[key, label] in retentionFields" :key="key" class="sheet-row">
+            <label class="sheet-row-label" :for="`recovery-${key}`">{{ t(label) }}</label>
+            <div class="sheet-row-control">
+              <UInputNumber
+                :id="`recovery-${key}`"
+                v-model="policy[key]"
+                class="sheet-number"
+                orientation="vertical"
+                :min="0"
+                :max="1000"
+                :step="1"
+                :format-options="numberFormat"
+                :ui="numberUi"
+                :disabled="busy"
+                @blur="commitPolicyField(key)"
+                @update:model-value="commitPolicyField(key)"
+              />
+              <span class="sheet-value">{{ t('份备份') }}</span>
             </div>
-          </SettingSection>
-          <WorkspaceAttachments embedded />
+          </div>
         </div>
-      </template>
-    </UiCollapsible>
+        <p class="sheet-group-footnote">
+          {{
+            t(
+              '修改即时生效。每个时间段保留最新一份，按 UTC 分组，始终保留最新备份；已固定的备份不参与清理。新备份校验成功后才清理旧备份；移除位置不会删除文件。',
+            )
+          }}
+        </p>
+      </div>
+    </section>
+
+    <section
+      v-for="group in groups"
+      :key="group.key"
+      class="bk-section"
+      :aria-label="t(group.title)"
+    >
+      <div class="bk-section-head">
+        <h2 class="bk-section-title">
+          {{ t(group.title) }}
+          <span
+            v-if="group.path"
+            class="bk-section-meta"
+            :title="displayFilesystemPath(group.path)"
+          >
+            · {{ abbreviateHomePath(displayFilesystemPath(group.path)) }}
+          </span>
+        </h2>
+        <span class="bk-section-meta">
+          <template v-if="group.lastSuccess">
+            {{ t('最近成功 {time}', { time: formatRelativeTime(group.lastSuccess) }) }} ·
+          </template>
+          {{ t('{count} 份', { count: group.items.length }) }}
+        </span>
+      </div>
+      <ul v-if="group.items.length" class="bk-group recovery-list">
+        <li
+          v-for="entry in visibleItems(group)"
+          :key="entry.key"
+          class="bk-row recovery-entry"
+          tabindex="0"
+          :aria-label="entryTitle(entry)"
+          @dblclick="inspect(entry.key)"
+          @keydown.enter.prevent="inspect(entry.key)"
+        >
+          <span class="bk-snap-icon" :class="{ 'is-pinned': entry.pinned }" aria-hidden="true">
+            <Pin v-if="entry.pinned" :size="14" />
+            <Archive v-else :size="14" />
+          </span>
+          <div class="bk-row-main">
+            <p class="bk-row-title" :title="formatFullDateTime(entry.summary.createdAt)">
+              {{ entryTitle(entry) }}
+              <span v-if="entry.label" class="bk-section-meta">
+                · {{ formatSmartDateTime(entry.summary.createdAt) }}
+              </span>
+            </p>
+            <p class="bk-row-sub bk-num">
+              {{ entryCounts(entry) }} · {{ bytes(entry.summary.totalBytes) }}
+            </p>
+          </div>
+          <UDropdownMenu :items="entryMenu(entry)" :content="{ align: 'end' }">
+            <UiIconButton :label="t('备份操作')" :disabled="busy" @click.stop>
+              <Ellipsis :size="16" aria-hidden="true" />
+            </UiIconButton>
+          </UDropdownMenu>
+        </li>
+      </ul>
+      <p v-else class="bk-footnote">
+        {{ t('此位置还没有完整备份。也可以打开其他设备保存的 .repeaty-workspace 文件。') }}
+      </p>
+      <UiButton
+        v-if="visibleItems(group).length < group.items.length"
+        variant="ghost"
+        class="bk-link recovery-more"
+        @click="groupPages[group.key] = (groupPages[group.key] ?? 1) + 1"
+      >
+        {{ t('显示更多') }}
+      </UiButton>
+    </section>
+    <p v-if="config && !config.targets.length && !entries.length" class="bk-footnote">
+      {{ t('也可以打开其他设备保存的 .repeaty-workspace 文件，恢复为新学习库。') }}
+    </p>
   </div>
+
+  <SnapshotRenameDialog
+    v-if="labelTarget"
+    :title="t('重命名备份标签')"
+    :initial="labelTarget.label ?? ''"
+    :placeholder="formatSmartDateTime(labelTarget.summary.createdAt)"
+    :busy="busy"
+    @close="labelTarget = undefined"
+    @save="saveLabel"
+  />
+  <AppModal
+    v-if="deleteTarget"
+    :title="t('删除此完整备份？')"
+    size="sm"
+    role="alertdialog"
+    :busy="busy"
+    @close="deleteTarget = undefined"
+  >
+    <p class="confirmation-text">
+      {{
+        t('将删除 {time} 的完整备份文件（{size}），无法恢复。当前学习库不会改变。', {
+          time: formatFullDateTime(deleteTarget.summary.createdAt),
+          size: bytes(deleteTarget.summary.totalBytes),
+        })
+      }}
+    </p>
+    <template #footer>
+      <UiButton variant="secondary" :disabled="busy" @click="deleteTarget = undefined">
+        {{ t('取消') }}
+      </UiButton>
+      <UiButton variant="danger" :busy="busy" @click="confirmDelete">{{ t('删除') }}</UiButton>
+    </template>
+  </AppModal>
 
   <AppModal
     v-if="preview"
     :title="t('预览完整备份')"
-    wide
+    size="lg"
     :busy="busy"
     :error="error"
     @close="preview = undefined"
   >
     <div class="recovery-preview">
-      <p>
-        <strong>{{ date(preview.summary.createdAt) }}</strong> · {{ t('校验通过') }} ·
+      <p class="bk-meta-line">
+        <strong>{{ formatFullDateTime(preview.summary.createdAt) }}</strong> · {{ t('校验通过') }} ·
         {{ bytes(preview.summary.totalBytes) }}
       </p>
-      <p class="form-note recovery-path">
-        {{ displayFilesystemPath(preview.summary.archivePath) }}
+      <p
+        class="bk-meta-line recovery-path"
+        :title="displayFilesystemPath(preview.summary.archivePath)"
+      >
+        {{ abbreviateHomePath(displayFilesystemPath(preview.summary.archivePath)) }}
       </p>
       <dl class="recovery-counts">
         <div v-for="(count, key) in previewCounts" :key="key">
@@ -614,6 +1055,15 @@ const maintain = (vacuum = false) =>
           )
         }}
       </p>
+      <div v-if="busy" class="bk-progress" role="status">
+        <div class="bk-progress-head">
+          <span>
+            {{ progressLabel }}
+            <span v-if="progress" class="bk-num">{{ progress.percent }}%</span>
+          </span>
+        </div>
+        <UiProgress :model-value="progress ? progress.percent : null" :max="100" />
+      </div>
       <form class="recovery-search" @submit.prevent="search">
         <UiInput
           v-model="query"
@@ -672,211 +1122,82 @@ const maintain = (vacuum = false) =>
         </UiButton>
       </div>
     </div>
+    <template #footer-start>
+      <UiButton v-if="job" variant="ghost" @click="client?.cancel(job)">
+        {{ t('取消') }}
+      </UiButton>
+    </template>
     <template #footer>
-      <div class="recovery-footer">
-        <UiButton variant="secondary" :disabled="busy || !selected.length" @click="restore(true)">
-          {{ t('恢复所选文件副本') }}
-        </UiButton>
-        <UiButton variant="primary" :disabled="busy" @click="restore(false)">
-          {{ t('恢复为新学习库（不覆盖当前库）') }}
-        </UiButton>
-        <UiButton v-if="job" variant="ghost" @click="client?.cancel(job)">
-          {{ t('取消') }}
-        </UiButton>
-      </div>
+      <UiButton variant="secondary" :disabled="busy || !selected.length" @click="restore(true)">
+        {{ t('恢复所选文件副本') }}
+      </UiButton>
+      <UiButton variant="primary" :disabled="busy" @click="restore(false)">
+        {{ t('恢复为新学习库（不覆盖当前库）') }}
+      </UiButton>
     </template>
   </AppModal>
 </template>
 
 <style scoped>
-.recovery-stack {
-  display: grid;
-  gap: 1.25rem;
-  min-width: 0;
-}
-.recovery-stack :deep(.ui-setting-group) {
-  margin-bottom: 0;
-}
 .recovery-standalone {
   margin-bottom: 0;
 }
-.recovery-progress {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
-  font-size: var(--font-size-meta);
+.recovery-target-icon {
+  flex-shrink: 0;
+  color: var(--ui-text-muted);
 }
-.recovery-targets {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.recovery-entry {
+  cursor: default;
+  outline: none;
 }
-.recovery-targets li {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.625rem 0;
+.recovery-entry:hover {
+  background: var(--app-fill-subtle);
 }
-.recovery-targets li + li {
-  border-top: 1px solid var(--ui-border-muted);
+.recovery-entry:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-primary) 45%, transparent);
 }
-.recovery-targets li > div {
-  flex: 1;
-  min-width: 0;
+.recovery-more {
+  justify-self: start;
+  margin-left: 0.25rem;
+}
+.recovery-unit-spacer {
+  visibility: hidden;
 }
 .recovery-path {
-  display: block;
   overflow-wrap: anywhere;
-  font-family: var(--font-mono);
   color: var(--ui-text-muted);
-  font-size: var(--font-size-caption);
-}
-.recovery-policy {
-  border-top: 1px solid var(--ui-border-muted);
-  padding-top: 0.5rem;
-}
-.recovery-collapsible-trigger {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 0.5rem;
-  padding-inline: 0.25rem;
-  color: var(--ui-text-muted);
-  font-size: var(--font-size-meta);
-}
-.recovery-chevron {
-  margin-left: auto;
-  transform: rotate(-90deg);
-  transition: transform var(--motion-base, 200ms) ease-out;
-}
-.recovery-chevron.is-open {
-  transform: rotate(0deg);
-}
-.recovery-policy-content {
-  padding-top: 0.75rem;
-}
-.recovery-policy-fields {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.875rem;
-  margin-bottom: 0.75rem;
-}
-.recovery-policy-save {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--ui-border-muted);
-}
-.recovery-policy-save .form-note {
-  margin: 0;
-}
-.recovery-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.recovery-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.875rem;
-}
-.recovery-list li + li {
-  border-top: 1px solid var(--ui-border-muted);
-}
-.recovery-list li > div {
-  display: grid;
-  gap: 0.15rem;
-  min-width: 0;
-}
-.recovery-list li > .ui-button,
-.recovery-targets li > .ui-button {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.recovery-advanced {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-lg);
-  background: var(--ui-bg);
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-}
-.recovery-advanced-trigger {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  justify-content: flex-start;
-  gap: 0.625rem;
-  padding: 0.875rem 1.25rem;
-  border-radius: 0;
-  color: var(--ui-text);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-medium);
-}
-.recovery-advanced-trigger > svg:first-child {
-  color: var(--ui-text-muted);
-  flex-shrink: 0;
-}
-.recovery-advanced-label {
-  flex-shrink: 0;
-}
-.recovery-advanced-hint {
-  color: var(--ui-text-muted);
-  font-size: var(--font-size-meta);
-  font-weight: var(--font-weight-regular);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recovery-advanced-body {
-  display: grid;
-  gap: 1rem;
-  padding: 1rem 1.25rem 1.25rem;
-  border-top: 1px solid var(--ui-border-muted);
-}
-.recovery-diagnostics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.625rem;
-  font-size: var(--font-size-meta);
-  color: var(--ui-text-muted);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
 }
 .recovery-preview {
   display: grid;
-  gap: 1.25rem;
+  gap: 1rem;
 }
 .recovery-preview p {
   margin: 0;
 }
+/* Hairline-divided stat row (tabular numbers) instead of grey boxes. */
 .recovery-counts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-  gap: 0.625rem;
+  display: flex;
+  flex-wrap: wrap;
   margin: 0;
 }
 .recovery-counts > div {
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
+  display: grid;
+  flex: 1 1 6rem;
+  gap: 0.125rem;
+  padding: 0.125rem 0.875rem;
+}
+.recovery-counts > div:first-child {
+  padding-left: 0;
+}
+.recovery-counts > div + div {
+  border-left: 1px solid var(--ui-border-muted);
 }
 .recovery-counts dt {
   color: var(--ui-text-muted);
   font-size: var(--font-size-caption);
 }
 .recovery-counts dd {
-  margin: 0.25rem 0 0;
-  font-family: var(--font-heading);
+  margin: 0;
   font-size: var(--font-size-headline);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
@@ -896,13 +1217,13 @@ const maintain = (vacuum = false) =>
   max-height: 38vh;
   overflow: auto;
   border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
+  border-radius: 8px;
   background: var(--ui-bg);
 }
 .recovery-hits li {
   display: flex;
   gap: 0.75rem;
-  padding: 0.875rem 1rem;
+  padding: 0.75rem 0.875rem;
 }
 .recovery-hits li + li {
   border-top: 1px solid var(--ui-border-muted);
@@ -920,45 +1241,16 @@ const maintain = (vacuum = false) =>
 .recovery-hit-badge {
   margin-left: 0.5rem;
 }
-.recovery-footer {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.625rem;
-}
 .recovery-result {
-  border: 1px solid var(--ui-border-muted);
-  border-left: 1px solid var(--green);
-  border-radius: var(--radius-md);
-  background: var(--app-panel-mid);
-  padding: 0.875rem 1rem;
   display: grid;
   gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 10px;
+  background: var(--app-accent-tint);
 }
 @media (max-width: 850px) {
-  .recovery-policy-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .recovery-targets li {
-    flex-wrap: wrap;
-  }
-  .recovery-targets li > div {
-    flex-basis: 100%;
-  }
-  .recovery-list li {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .recovery-advanced-hint {
-    display: none;
-  }
   .recovery-search {
     flex-wrap: wrap;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .recovery-chevron {
-    transition: none;
   }
 }
 </style>

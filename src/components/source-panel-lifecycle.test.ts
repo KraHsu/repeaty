@@ -100,6 +100,12 @@ vi.mock('./ui', async () => {
         return () => h('button', attrs, slots.default?.())
       },
     }),
+    UiIconButton: defineComponent({
+      props: ['label'],
+      setup(props, { attrs, slots }) {
+        return () => h('button', { ...attrs, 'aria-label': props.label }, slots.default?.())
+      },
+    }),
     UiInput: field,
     UiSelect: field,
     UiTextarea: field,

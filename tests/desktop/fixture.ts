@@ -1,4 +1,5 @@
 import { test as base, expect } from '@playwright/test'
+import { clickDeleteCurrentDeck } from '../fixtures/ui-flow'
 import { workspaceRuntime } from '../fixtures/workspace-runtime'
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -110,6 +111,10 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
           invalidateSnap() {
             emitWindowEvent('window-snap-invalidated', { epoch: desktopWindow.snapEpoch })
           },
+          /** Delivers a native event to the main window (for example a macOS menu command). */
+          emit(event: string, payload: unknown) {
+            emitWindowEvent(event, payload)
+          },
           update(state: { maximized?: boolean; focused?: boolean }) {
             if (state.maximized !== undefined) {
               desktopWindow.maximized = state.maximized
@@ -156,7 +161,7 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
           autostart: desktopAutostart,
           autostartSupported: true,
           trayAvailable: true,
-          version: '0.29.0',
+          version: '0.30.0',
           platform: 'linux',
           architecture: 'x86_64',
           signedUpdates: false,
@@ -457,7 +462,7 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
                 return
               if (command === 'desktop_close_action') return 'close'
               if (command === 'desktop_diagnostics')
-                return { version: '0.29.0', platform: 'linux', architecture: 'x86_64' }
+                return { version: '0.30.0', platform: 'linux', architecture: 'x86_64' }
               if (command === 'desktop_proxy_status') return desktopProxyStatus()
               if (command === 'desktop_proxy_configure') {
                 const next = args.configuration as {
@@ -556,9 +561,9 @@ export const test = base.extend<{ native: void; emptyWorkspace: void }>({
     async ({ page, native: _native }, use) => {
       await page.goto('./')
       await page.locator('.b-browse-deck').click()
-      await page.getByRole('button', { name: '删除当前卡组' }).click()
+      await clickDeleteCurrentDeck(page)
       await page.getByRole('button', { name: '确认删除', exact: true }).click()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
       const dismissButtons = page
         .locator('.notification-center')
         .getByRole('button', { name: '关闭提示', exact: true })

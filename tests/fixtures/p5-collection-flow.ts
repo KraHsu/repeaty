@@ -12,7 +12,7 @@ import {
 import { localLibrary } from './source-excerpt-flow'
 import { confirmPluginAction, enableInstalledPlugin, openPluginManager } from './settings-flow'
 import { selectUiValue } from './ui-flow'
-import { showSourceText } from './source-controls'
+import { clickSourceReaderAction, showSourceText } from './source-controls'
 
 const nav = (page: Page, name: string) =>
   page.locator('.main-nav').getByRole('button', { name, exact: true })
@@ -229,7 +229,7 @@ export async function sourceConnectionFlow(page: Page, info: TestInfo, choose: D
   await page.locator('.inbox-list button').filter({ hasText: '阅读入口' }).click()
   await page.getByRole('button', { name: '查看 Markdown 原文', exact: true }).click()
   await expect(page.locator('.inbox-content .source-original')).toContainText('[[重名]]')
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await expect
     .poll(() =>
       page

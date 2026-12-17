@@ -187,6 +187,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   expect(cards.reviews).toHaveLength(2)
 
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await downloading).path())!)
@@ -197,7 +198,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await page.locator('.source-list-title').filter({ hasText: root.title }).click()
   await clickSourceReaderAction(page, '删除材料')
-  await expect(page.getByRole('dialog')).toContainText('由此保存的摘录仍保留')
+  await expect(page.getByRole('alertdialog')).toContainText('由此保存的摘录仍保留')
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await showSourceText(page)
   await expect(page.locator('.source-text')).toHaveValue(sourceQuote)
@@ -222,7 +223,7 @@ export async function sourceExcerptFlow(page: Page, read: () => Promise<Library>
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'excerpts.repeaty', mimeType: 'application/zip', buffer: bytes })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   const restored = await read()
   expect(restored.sources.find((source) => source.id === child.id)!.origin).toEqual({
     ...child.origin,

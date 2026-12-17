@@ -77,8 +77,8 @@ async function mobileSettingsTypography(page: Page) {
   const checkDetailControls = async () => {
     await expect(page.locator('.settings-mobile-detail')).toBeVisible()
     await expect(page.getByRole('heading', { name: '界面', exact: true }).first()).toBeVisible()
-    await expect(page.getByText('界面语言', { exact: true })).toHaveCSS('font-size', '14px')
-    const select = page.getByRole('combobox', { name: '界面语言', exact: true })
+    await expect(page.getByText('颜色模式', { exact: true })).toHaveCSS('font-size', '14px')
+    const select = page.getByRole('combobox', { name: '颜色模式', exact: true })
     await expect(select).toHaveCSS('font-size', '14px')
     await expect(page.locator('.ui-setting-field [data-slot="description"]').first()).toHaveCSS(
       'font-size',
@@ -294,6 +294,9 @@ test('shared scrollbars remain usable and settings respect high contrast and lar
   await page.mouse.move(-10, -10)
   await expect(page.locator('.mac-scrollbar-thumb.in-modal.is-visible').first()).toBeVisible()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  const discard = dialog.getByRole('button', { name: '放弃并关闭', exact: true })
+  if (await discard.isVisible()) await discard.click()
+  await expect(dialog).toHaveCount(0)
   await openSettings(page)
 
   await page.emulateMedia({ forcedColors: 'active' })

@@ -172,7 +172,7 @@ test('local transport loads, judges, restores drafts, and saves an automatic rat
   await page.screenshot({ path: 'test-results/leetcode-mobile.png', fullPage: true })
   await page.getByRole('button', { name: '保存评分：良好' }).click()
   await expect(page.getByRole('heading', { name: '本轮复习结束' })).toBeVisible()
-  await page.getByRole('button', { name: '回到学习概览', exact: true }).click()
+  await page.getByRole('button', { name: '返回学习概览', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const downloading = page.waitForEvent('download')
   await clickExportLegacyJson(page)
@@ -517,7 +517,7 @@ test('independent history filters, paginates, opens from cards, and stays readab
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   const before = await storedLibrary(page)
   await page.getByRole('button', { name: '练习历史', exact: true }).click()
   await expect(page.getByRole('heading', { name: '练习历史' })).toBeVisible()

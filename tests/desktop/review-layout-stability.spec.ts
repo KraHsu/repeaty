@@ -83,7 +83,7 @@ for (const width of [1440, 500]) {
       buffer: Buffer.from(JSON.stringify(reviewLayoutFixture())),
     })
     await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     const notice = page.getByRole('button', { name: '关闭提示', exact: true })
     if (await notice.isVisible()) await notice.click()
     await page.getByRole('button', { name: '全部卡片', exact: true }).click()

@@ -128,7 +128,9 @@ test('card previews use stacked sections and consistent icon actions while toolb
     }
     const toolbar = await page.locator('.library-toolbar').evaluate((element) => {
       const bounds = element.getBoundingClientRect()
-      const button = element.querySelector('.library-review')!
+      const button =
+        element.querySelector('.library-review') ??
+        element.querySelector('.search-tools-actions button:last-child')!
       const text = [...button.childNodes].find(
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
       )!
@@ -138,6 +140,7 @@ test('card previews use stacked sections and consistent icon actions while toolb
         textLines: range.getClientRects().length,
         fits: [...element.children].every((child) => {
           const box = child.getBoundingClientRect()
+          if (box.width === 0 && box.height === 0) return true
           return box.left >= bounds.left - 1 && box.right <= bounds.right + 1
         }),
       }
@@ -169,7 +172,7 @@ test('card previews use stacked sections and consistent icon actions while toolb
   await expect(editor.getByLabel('正面 · 问题', { exact: true })).toHaveValue(title)
   await editor.getByRole('button', { name: '取消', exact: true }).click()
   await clickCardRowMenuAction(row, '删除')
-  await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click()
   await expect(row).toBeVisible()
 })
 
@@ -198,7 +201,7 @@ test('resets reviewed cards to new from card management and review menu, with un
   const inspector = page.locator('.card-inspector')
   await expect(inspector).toContainText('1 次复习')
   await inspector.getByRole('button', { name: '恢复为新卡', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
+  const dialog = page.getByRole('alertdialog', { name: '恢复为新卡', exact: true })
   await expect(dialog).toBeVisible()
   await page.screenshot({ path: info.outputPath('reset-confirm-dialog.png') })
   await dialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()
@@ -215,7 +218,7 @@ test('resets reviewed cards to new from card management and review menu, with un
   await firstRow.getByRole('checkbox').click()
   await rows.nth(1).getByRole('checkbox').click()
   await clickBatchMoreAction(page, '恢复为新卡')
-  const batchDialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
+  const batchDialog = page.getByRole('alertdialog', { name: '恢复为新卡', exact: true })
   await expect(batchDialog).toContainText('2 张卡片')
   await batchDialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()
   await expect(firstRow).toContainText('新卡片')
@@ -239,7 +242,7 @@ test('resets reviewed cards to new from card management and review menu, with un
 
   await page.getByRole('button', { name: '更多操作', exact: true }).click()
   await page.getByRole('menuitem', { name: /恢复为新卡/ }).click()
-  const reviewDialog = page.getByRole('dialog', { name: '恢复为新卡', exact: true })
+  const reviewDialog = page.getByRole('alertdialog', { name: '恢复为新卡', exact: true })
   await expect(reviewDialog).toBeVisible()
   await reviewDialog.getByRole('button', { name: '恢复为新卡', exact: true }).click()
   await expect(page.locator('.review-context')).toContainText('新卡片')

@@ -96,6 +96,7 @@ test('a real directory supports trial review, editing, source versions and a com
     await page.locator('.attempt-history-trigger').first().click()
     await expect(page.locator('.attempt-body')).toContainText('attempt')
     await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+    await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
     const downloaded = page.waitForEvent('download')
     await page.getByRole('button', { name: '导出数据包', exact: true }).click()
     const download = await downloaded

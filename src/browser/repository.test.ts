@@ -326,8 +326,8 @@ it('garbage-collects uploaded trial blobs once removed from current library, his
   })
   // Blob is still retained for the snapshot just created.
   expect(await context.repo.getMedia(meta.id)).toBeDefined()
-  // Rotate out all 10 backups so no snapshot references the deleted upload anymore.
-  for (let index = 0; index < 12; index++) {
+  // Rotate out all 20 operation backups so no snapshot references the deleted upload anymore.
+  for (let index = 0; index < 22; index++) {
     snap = await context.repo.save(
       {
         ...snap.library,
@@ -338,5 +338,69 @@ it('garbage-collects uploaded trial blobs once removed from current library, his
     )
   }
   expect(await context.repo.getMedia(meta.id)).toBeUndefined()
+  await context.close()
+})
+
+it('mirrors the full enriched snapshot, policy, diff, export, storage and retired purge APIs strictly in RAM', async () => {
+  const original = fixture()
+  const context = await start(original)
+  const initial = await context.repo.load()
+  const created = await context.repo.createCheckpoint(
+    { label: 'Trial anchor', note: 'In RAM only', pinned: true },
+    now,
+  )
+  expect(created.created).toBe(true)
+  expect(created.checkpoint).toMatchObject({
+    kind: 'manual',
+    label: 'Trial anchor',
+    note: 'In RAM only',
+    pinned: true,
+    notes: 1,
+    cards: 1,
+  })
+  expect(created.checkpoint.estimatedPinnedBytes).toBeGreaterThan(0)
+  const dup = await context.repo.createCheckpoint({ label: 'Dup' }, now)
+  expect(dup.created).toBe(false)
+  expect(dup.checkpoint.id).toBe(created.checkpoint.id)
+
+  const edited = saveNote(
+    original,
+    { ...input, front: 'Trial edited', back: 'Updated answer' },
+    original.notes[0]!.id,
+    false,
+    now,
+  )
+  await context.repo.save(edited, initial.revision, { reason: '编辑笔记前' })
+  const diff = await context.repo.diffCheckpoint(created.checkpoint.id, 0, 50)
+  expect(diff.modifiedNotes).toHaveLength(1)
+  expect(diff.totalChanged).toBe(1)
+
+  const exported = await context.repo.exportCheckpoint(created.checkpoint.id)
+  expect(exported.library.notes[0]!.front).toBe(original.notes[0]!.front)
+  expect((await context.repo.load()).library.notes[0]!.front).toBe('Trial edited')
+
+  const updated = await context.repo.updateCheckpoint({
+    id: created.checkpoint.id,
+    label: 'Renamed trial',
+    pinned: false,
+  })
+  expect(updated.label).toBe('Renamed trial')
+  expect(updated.pinned).toBe(false)
+
+  const policy = await context.repo.setCheckpointPolicy({
+    scheduledIntervalMinutes: 15,
+    keepOperationCount: 5,
+    keepOperationDays: 3,
+    keepScheduledHourlyHours: 6,
+    keepScheduledDailyDays: 2,
+  })
+  expect(await context.repo.getCheckpointPolicy()).toEqual(policy)
+  expect((await context.repo.getStorageBreakdown()).dbBytes).toBeGreaterThan(0)
+
+  const del = await context.repo.deleteCheckpoints([created.checkpoint.id])
+  expect(del.deleted).toBe(1)
+  expect(del.freedBytes).toBeGreaterThan(0)
+  // Original fixture object was never mutated.
+  expect(original.notes[0]!.front).not.toBe('Trial edited')
   await context.close()
 })

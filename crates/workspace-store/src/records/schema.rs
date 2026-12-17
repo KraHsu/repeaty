@@ -4,6 +4,7 @@ use crate::{
     error::{Error, Result},
 };
 use rusqlite::{Connection, Transaction};
+use std::collections::HashSet;
 use std::time::Duration;
 
 fn store_relation(store: &str) -> &'static str {
@@ -44,10 +45,45 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL); INSERT OR IGNORE INTO workspace VALUES(1,0);
             CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS checkpoints (id TEXT PRIMARY KEY, revision INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, reason TEXT NOT NULL, cards INTEGER NOT NULL, notes INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS checkpoints (id TEXT PRIMARY KEY, revision INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL, reason TEXT NOT NULL, cards INTEGER NOT NULL, notes INTEGER NOT NULL, label TEXT, note TEXT, pinned INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'operation', sources INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS checkpoint_policy (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS history (revision INTEGER NOT NULL, store TEXT NOT NULL, id TEXT NOT NULL, position INTEGER, data TEXT, PRIMARY KEY(revision,store,id));
             CREATE TABLE IF NOT EXISTS operation_history (id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);",
     )?;
+    let checkpoint_columns: HashSet<String> = {
+        let mut stmt = tx.prepare("PRAGMA table_info(checkpoints)")?;
+        stmt.query_map([], |row| row.get::<_, String>(1))?
+            .collect::<std::result::Result<HashSet<_>, _>>()?
+    };
+    if !checkpoint_columns.contains("label") {
+        tx.execute_batch("ALTER TABLE checkpoints ADD COLUMN label TEXT;")?;
+    }
+    if !checkpoint_columns.contains("note") {
+        tx.execute_batch("ALTER TABLE checkpoints ADD COLUMN note TEXT;")?;
+    }
+    if !checkpoint_columns.contains("pinned") {
+        tx.execute_batch("ALTER TABLE checkpoints ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    let added_kind = !checkpoint_columns.contains("kind");
+    if added_kind {
+        tx.execute_batch(
+            "ALTER TABLE checkpoints ADD COLUMN kind TEXT NOT NULL DEFAULT 'operation';",
+        )?;
+    }
+    if !checkpoint_columns.contains("sources") {
+        tx.execute_batch("ALTER TABLE checkpoints ADD COLUMN sources INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    if added_kind {
+        tx.execute_batch(
+            "UPDATE checkpoints SET kind = CASE
+                WHEN reason = '手动快照' THEN 'manual'
+                WHEN reason IN ('自动备份', '定时快照') THEN 'scheduled'
+                WHEN reason IN ('恢复快照前', '恢复备份前', '升级前快照', '自动化修改前') THEN 'safety'
+                ELSE 'operation'
+            END;
+            UPDATE checkpoints SET reason = '定时快照' WHERE reason = '自动备份';",
+        )?;
+    }
     let history_index_sql = db_util::schema_object_sql(&tx, "index", "history_store")?;
     if history_index_sql
         .as_deref()

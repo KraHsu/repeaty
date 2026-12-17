@@ -9,6 +9,7 @@ import {
   History,
   Keyboard,
   Layers,
+  Library,
   Puzzle,
   Settings,
   Star,
@@ -84,7 +85,8 @@ const LIBRARY_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
   {
     id: 'workspace',
     label: '学习库',
-    icon: FolderOpen,
+    // The sidebar's library switcher already represents the folder; avoid two folder icons.
+    icon: Library,
     group: 'library',
     visible: (ctx) => ctx.hasWorkspaceBrowser,
   },
@@ -98,6 +100,15 @@ const SYSTEM_NAVIGATION_ITEMS: readonly CoreNavigationEntry[] = [
 ]
 
 const LIBRARY_PLUGIN_PATTERN = /(?:^|[-_/])(workspace|library|sync|backup|storage)(?:$|[-_/])/i
+
+/** Untranslated label of a built-in page, shared by the sidebar and the window toolbar title. */
+export function coreNavigationLabel(id: string): string | undefined {
+  return [
+    ...LEARNING_NAVIGATION_ITEMS,
+    ...LIBRARY_NAVIGATION_ITEMS,
+    ...SYSTEM_NAVIGATION_ITEMS,
+  ].find((entry) => entry.id === id)?.label
+}
 
 function pluginPageGroup(entry: NavigationPluginPageEntry): 'learning' | 'library' {
   if (entry.contribution.section === 'library') return 'library'

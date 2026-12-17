@@ -192,7 +192,7 @@ describe('IndexedDB transactions and automatic snapshots', () => {
     const { library, asset } = mediaFixture()
     await repo.save(library, 0, { assets: [asset] })
     let next = removeNotes(library, new Set([library.notes[0]!.id]))
-    for (let revision = 1; revision <= 14; revision++) {
+    for (let revision = 1; revision <= 24; revision++) {
       next = { ...next, decks: [{ ...next.decks[0]!, name: `v${revision}` }] }
       await repo.save(next, revision, {
         reason: '修改前',
@@ -201,9 +201,9 @@ describe('IndexedDB transactions and automatic snapshots', () => {
     }
     expect(await repo.listBackups()).toHaveLength(MAX_AUTO_BACKUPS)
     expect(await repo.getMedia(asset.meta.id)).toBeUndefined()
-    await repo.backupNow(true, new Date(now.getTime() + 20 * 60000))
+    await repo.backupNow(true, new Date(now.getTime() + 30 * 60000))
     const first = await repo.listBackups()
-    await repo.backupNow(true, new Date(now.getTime() + 21 * 60000))
+    await repo.backupNow(true, new Date(now.getTime() + 31 * 60000))
     expect(await repo.listBackups()).toEqual(first)
     await repo.close()
   })
@@ -219,6 +219,142 @@ describe('IndexedDB transactions and automatic snapshots', () => {
     expect(await repo.listBackups()).toHaveLength(1)
     await repo.backupNow(false, new Date(now.getTime() + 30 * 60000))
     expect(await repo.listBackups()).toHaveLength(2)
+    await repo.close()
+  })
+  it('supports full snapshot lifecycle, accurate reverse-delta freedBytes, policy, diff, export and retired purge', async () => {
+    const repo = repository()
+    const base = fixture()
+    await repo.save(base, 0, { now })
+    const cp1 = await repo.createCheckpoint(
+      { label: 'Milestone 1', note: 'Pinned note', pinned: true },
+      now,
+    )
+    expect(cp1.created).toBe(true)
+    expect(cp1.checkpoint).toMatchObject({
+      kind: 'manual',
+      label: 'Milestone 1',
+      note: 'Pinned note',
+      pinned: true,
+      notes: 1,
+      cards: 1,
+      sources: 0,
+    })
+    // Same revision returns created: false truthfully.
+    const dup = await repo.createCheckpoint({ label: 'Ignore me', pinned: false }, now)
+    expect(dup.created).toBe(false)
+    expect(dup.checkpoint.id).toBe(cp1.checkpoint.id)
+    expect(dup.checkpoint.label).toBe('Milestone 1')
+
+    // Rev 2: add a second note with big payload.
+    const rev2Lib = saveNote(
+      base,
+      { ...input, front: 'Second', back: 'B'.repeat(2000) },
+      undefined,
+      false,
+      now,
+    )
+    await repo.save(rev2Lib, 1, { reason: '添加笔记前', now: new Date(now.getTime() + 60_000) })
+    // Rev 3: modify first note and delete second note.
+    const secondId = rev2Lib.notes[1]!.id
+    const rev3Lib = saveNote(
+      removeNotes(rev2Lib, new Set([secondId])),
+      { ...input, front: 'First edited', back: 'C'.repeat(2500) },
+      base.notes[0]!.id,
+      false,
+      now,
+    )
+    await repo.save(rev3Lib, 2, { reason: '编辑笔记前', now: new Date(now.getTime() + 120_000) })
+    const cp3 = await repo.createCheckpoint(
+      { label: 'Latest', pinned: false },
+      new Date(now.getTime() + 180_000),
+    )
+    expect(cp3.created).toBe(true)
+
+    const listed = await repo.listCheckpoints()
+    expect(listed.totalHistoryBytes).toBeGreaterThan(2000)
+    const oldest = listed.checkpoints.find((c) => c.id === cp1.checkpoint.id)!
+    const middle = listed.checkpoints.find((c) => c.revision === 2)!
+    expect(oldest.estimatedPinnedBytes).toBeGreaterThan(0)
+    expect(middle.estimatedPinnedBytes).toBe(0)
+
+    // Diff rev 2 vs current rev 3: 1 modified, 1 removed.
+    const diff = await repo.diffCheckpoint(middle.id, 0, 10)
+    expect(diff.snapshotCounts.notes).toBe(2)
+    expect(diff.currentCounts.notes).toBe(1)
+    expect(diff.modifiedNotes).toHaveLength(1)
+    expect(diff.removedNotes).toHaveLength(1)
+    expect(diff.totalChanged).toBe(2)
+
+    // Export rev 2 without mutating live library.
+    const exported = await repo.exportCheckpoint(middle.id)
+    expect(exported.checkpoint.id).toBe(middle.id)
+    expect(exported.library.notes).toHaveLength(2)
+    expect((await repo.load()).library.notes).toHaveLength(1)
+
+    // Deleting middle unpinned operation checkpoint frees ~0 history bytes (row only).
+    const dryPrune = await repo.pruneCheckpoints(
+      { unpinnedOperations: true },
+      true,
+      new Date(now.getTime() + 180_000),
+    )
+    expect(dryPrune.ids).toEqual([middle.id])
+    expect(dryPrune.freedBytes).toBeLessThan(500)
+    const realPrune = await repo.pruneCheckpoints(
+      { unpinnedOperations: true },
+      false,
+      new Date(now.getTime() + 180_000),
+    )
+    expect(realPrune.freedBytes).toBe(dryPrune.freedBytes)
+
+    // Update & delete oldest pinned checkpoint -> frees all history bytes!
+    const updated = await repo.updateCheckpoint({
+      id: cp1.checkpoint.id,
+      label: 'Updated',
+      note: null,
+      pinned: false,
+    })
+    expect(updated.label).toBe('Updated')
+    expect(updated.note).toBeNull()
+    expect(updated.pinned).toBe(false)
+    const del = await repo.deleteCheckpoints([cp1.checkpoint.id])
+    expect(del.deleted).toBe(1)
+    expect(del.freedBytes).toBeGreaterThanOrEqual(listed.totalHistoryBytes)
+    expect((await repo.listCheckpoints()).totalHistoryBytes).toBe(0)
+
+    // Policy persists across calls.
+    const savedPolicy = await repo.setCheckpointPolicy({
+      scheduledIntervalMinutes: 0,
+      keepOperationCount: 15,
+      keepOperationDays: 10,
+      keepScheduledHourlyHours: 12,
+      keepScheduledDailyDays: 3,
+    })
+    expect(await repo.getCheckpointPolicy()).toEqual(savedPolicy)
+
+    // Storage breakdown & retired purge.
+    const latestSnap = await repo.load()
+    await repo.save(latestSnap.library, latestSnap.revision, {
+      skipCheckpoint: true,
+      retired: [
+        {
+          revision: 0,
+          note: rev2Lib.notes[1]!,
+          document: null,
+          cards: [rev2Lib.cards[1]!],
+          reviews: [],
+          practices: [],
+          attempts: [],
+          media: [],
+        },
+      ],
+    })
+    const breakdownBefore = await repo.getStorageBreakdown()
+    expect(breakdownBefore.dbBytes).toBeGreaterThan(0)
+    expect(breakdownBefore.retiredBytes).toBeGreaterThan(0)
+    const purged = await repo.purgeRetiredNotes([secondId])
+    expect(purged.purged).toBe(1)
+    expect(purged.freedBytes).toBeGreaterThan(0)
+    expect((await repo.getStorageBreakdown()).retiredBytes).toBe(0)
     await repo.close()
   })
 })

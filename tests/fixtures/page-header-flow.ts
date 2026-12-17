@@ -9,19 +9,61 @@ async function navigate(page: Page, name: string, heading = name) {
   await expect(page.locator('.main-content .page')).toHaveCount(1)
 }
 
-async function pageEntrance(page: Page) {
-  const motion = await page.locator('.app-page').evaluate((element) => {
+async function pageEntrance(page: Page, reduced: boolean) {
+  const motion = await page.locator('.app-page').evaluate(async (element, reduced) => {
+    const style = getComputedStyle(element)
     const animation = element
       .getAnimations()
       .find((animation) => (animation as CSSAnimation).animationName === 'app-page-enter')
-    return {
-      animated: !!animation,
-      opacity: Number(getComputedStyle(element).opacity),
+    if (!animation || reduced) {
+      return {
+        animationName: style.animationName,
+        animationDuration: style.animationDuration,
+        animated: !!animation,
+        opacity: Number(style.opacity),
+        samples: [] as { opacity: number; top: number; left: number }[],
+      }
     }
-  })
-  // Decorative page-entry keyframes are intentionally disabled under macOS Vibrancy.
-  expect(motion.animated).toBe(false)
+    animation.pause()
+    const samples: { opacity: number; top: number; left: number }[] = []
+    for (const time of [0, 110, 220]) {
+      animation.currentTime = time
+      await new Promise(requestAnimationFrame)
+      const title = element.querySelector('h1')!.getBoundingClientRect()
+      samples.push({
+        opacity: Number(getComputedStyle(element).opacity),
+        top: title.top,
+        left: title.left,
+      })
+    }
+    animation.finish()
+    return {
+      animationName: style.animationName,
+      animationDuration: style.animationDuration,
+      animated: true,
+      opacity: Number(getComputedStyle(element).opacity),
+      samples,
+    }
+  }, reduced)
+  if (reduced) {
+    expect(motion.animationName).toBe('none')
+    expect(motion.animated).toBe(false)
+    expect(motion.opacity).toBe(1)
+    return false
+  }
+  expect(motion.animationName).toBe('app-page-enter')
+  expect(motion.animationDuration).toBe('0.22s')
   expect(motion.opacity).toBe(1)
+  if (motion.animated) {
+    expect(motion.samples[0]!.opacity).toBeLessThan(motion.samples[1]!.opacity)
+    expect(motion.samples[1]!.opacity).toBeLessThan(motion.samples[2]!.opacity)
+    expect(motion.samples[2]!.opacity).toBe(1)
+    for (const sample of motion.samples.slice(1)) {
+      expect(Math.abs(sample.top - motion.samples[0]!.top)).toBeLessThanOrEqual(1)
+      expect(Math.abs(sample.left - motion.samples[0]!.left)).toBeLessThanOrEqual(1)
+    }
+  }
+  return motion.animated
 }
 
 export async function pageHeaderFlow(
@@ -33,6 +75,7 @@ export async function pageHeaderFlow(
   await page.setViewportSize({ width: 1440, height: 1000 })
   // Use the public restore flow so history is available in both editions without store injection.
   await navigate(page, '备份与恢复')
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'page-header-history.json',
@@ -40,7 +83,7 @@ export async function pageHeaderFlow(
     buffer: Buffer.from(JSON.stringify(practiceHistoryFixture(3))),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   for (const dismiss of await page.getByRole('button', { name: '关闭提示', exact: true }).all()) {
     await dismiss.click()
   }
@@ -78,6 +121,7 @@ export async function pageHeaderFlow(
       await new Promise(requestAnimationFrame)
     }, scale)
     const frames: { left: number; width: number; top: number }[] = []
+    let sampledEntrance = 0
     for (const [name, id] of pages) {
       await navigate(
         page,
@@ -86,7 +130,7 @@ export async function pageHeaderFlow(
       )
       const header = page.locator('.app-page-header')
       await expect(header.locator('.app-page-header__description')).toBeVisible()
-      await pageEntrance(page)
+      if (await pageEntrance(page, reduced)) sampledEntrance++
       const metrics = await header.evaluate((element) => {
         const header = element.getBoundingClientRect()
         const page = element.closest('.page')!
@@ -186,6 +230,7 @@ export async function pageHeaderFlow(
         animations: 'disabled',
       })
     }
+    if (!reduced) expect(sampledEntrance).toBeGreaterThan(0)
     for (const frame of frames.slice(1)) {
       expect(Math.abs(frame.left - frames[0]!.left)).toBeLessThanOrEqual(1)
       expect(Math.abs(frame.width - frames[0]!.width)).toBeLessThanOrEqual(1)

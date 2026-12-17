@@ -137,6 +137,8 @@ function assertChanges(
       command.kind.startsWith('history.') ||
       command.kind.startsWith('collection.') ||
       command.kind === 'checkpoint.restore' ||
+      command.kind === 'checkpoint.update' ||
+      command.kind === 'checkpoint.delete' ||
       command.kind === 'retired.restore' ||
       command.kind === 'note.create' ||
       command.kind.startsWith('deck.')
@@ -173,6 +175,15 @@ function assertChanges(
       fail('permission-denied')
   }
 }
+type CheckpointAutomationAction =
+  | {
+      kind: 'checkpoint.update'
+      checkpointId: string
+      label?: string | null
+      note?: string | null
+      pinned?: boolean
+    }
+  | { kind: 'checkpoint.delete'; checkpointIds: string[] }
 type Plan = {
   public: AutomationPreview
   prepared: PreparedAutomation
@@ -180,6 +191,7 @@ type Plan = {
   grantId: string
   expires: number
   before: Library
+  checkpointAction?: CheckpointAutomationAction
 }
 /** One transaction port for CLI, MCP and installed assistants. Plans never carry client-owned state. */
 export function createAutomationCommands(context: LibraryContext) {
@@ -269,13 +281,29 @@ export function createAutomationCommands(context: LibraryContext) {
         const before = context.library.value,
           first = request.commands[0]!
         let options: CommitOptions = {},
-          prepared: PreparedAutomation
+          prepared: PreparedAutomation,
+          checkpointAction: CheckpointAutomationAction | undefined
         if (first.kind === 'checkpoint.restore') {
           const next = await target.getBackup(first.checkpointId)
           const retired =
             'retiredNotes' in target ? await target.retiredNotes(first.checkpointId) : undefined
           prepared = summarize(before, { ...next, automationReceipts: before.automationReceipts })
           options = { retired, undoBarrier: true }
+        } else if (first.kind === 'checkpoint.update') {
+          const checkpoints = await target.listBackups()
+          if (!checkpoints.some((entry) => entry.id === first.checkpointId))
+            return fail('not-found')
+          prepared = summarize(before, before)
+          options = { skipCheckpoint: true }
+          checkpointAction = first
+        } else if (first.kind === 'checkpoint.delete') {
+          const checkpoints = await target.listBackups()
+          const known = new Set(checkpoints.map((entry) => entry.id))
+          if (first.checkpointIds.some((checkpointId) => !known.has(checkpointId)))
+            return fail('not-found')
+          prepared = summarize(before, before)
+          options = { skipCheckpoint: true }
+          checkpointAction = first
         } else if (first.kind === 'retired.restore') {
           if (!('retiredNote' in target)) return fail('unsupported-operation')
           const prior = await target.retiredNote(first.noteId)
@@ -335,7 +363,7 @@ export function createAutomationCommands(context: LibraryContext) {
           )
             fail('missing-media')
         revision(request.expectedRevision, signal)
-        return { prepared, options, before }
+        return { prepared, options, before, checkpointAction }
       }
       owner.signal.addEventListener(
         'abort',
@@ -480,7 +508,7 @@ export function createAutomationCommands(context: LibraryContext) {
           const value: AutomationPreview = {
             planId: crypto.randomUUID(),
             fingerprint: hash,
-            request,
+            request: request as AutomationPreview['request'],
             revision: context.revision,
             changes: planned.prepared.changes,
             touched: planned.prepared.touched,
@@ -529,6 +557,53 @@ export function createAutomationCommands(context: LibraryContext) {
               !hasAttemptBody(change.before as import('../core/practice-data').AttemptRecord)
             )
               change.before = await target.getAttempt(change.id, input.request.expectedRevision)
+          if (plan.checkpointAction) {
+            const action = plan.checkpointAction
+            await context.withExclusive(async ({ commit }) => {
+              const liveGrant = access(true, signal)
+              if (liveGrant.id !== permitted.id || liveGrant.scope.kind !== 'all')
+                fail('permission-denied')
+              revision(input.request.expectedRevision, signal)
+              if (context.library.value !== plan.before) fail('library-changed')
+              if (context.library.value.automationReceipts.length >= MAX_AUTOMATION_RECEIPTS)
+                fail('receipt-limit')
+              if (action.kind === 'checkpoint.update') {
+                await target.updateCheckpoint({
+                  id: action.checkpointId,
+                  ...(action.label !== undefined ? { label: action.label } : {}),
+                  ...(action.note !== undefined ? { note: action.note } : {}),
+                  ...(action.pinned !== undefined ? { pinned: action.pinned } : {}),
+                })
+              } else {
+                await target.deleteCheckpoints(action.checkpointIds)
+              }
+              await commit(
+                (currentLibrary) => ({
+                  ...currentLibrary,
+                  automationReceipts: [
+                    ...currentLibrary.automationReceipts,
+                    {
+                      id: crypto.randomUUID(),
+                      actorId: owner.actorId,
+                      requestId: input.request.operationId,
+                      fingerprint: hash,
+                      operationId,
+                      result,
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                }),
+                {
+                  skipCheckpoint: true,
+                  undoLabel: false,
+                  backgroundMetadata: false,
+                },
+              )
+            })
+            await context.refreshBackups().catch(() => {})
+            plans.delete(plan.public.planId)
+            return { ...structuredClone(result), operationId, replayed: false }
+          }
           const options: CommitOptions = {
             ...plan.options,
             assets: plan.prepared.assets,

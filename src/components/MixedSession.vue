@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { UiButton } from './ui'
+import AppModal from './AppModal.vue'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { t } from '../i18n'
 import { type Library } from '../core/model'
@@ -30,6 +31,8 @@ const props = defineProps<{
   undoReading: () => Promise<boolean>
   canUndoReading: boolean
   readingUndoId?: string
+  /** Completion button label; follows the page the session returns to. */
+  returnLabel?: string
 }>()
 const emit = defineEmits<{ close: []; clearNotice: [] }>()
 type Task = MixedTask & { key: number }
@@ -125,6 +128,21 @@ async function close() {
   } finally {
     switching.value = false
   }
+}
+// Esc inside an active round asks first instead of silently ending it (P0-6).
+const confirmingClose = ref(false)
+function requestClose() {
+  if (confirmingClose.value) {
+    confirmingClose.value = false
+    return
+  }
+  if (!current.value) return void close()
+  if (locked.value) return
+  confirmingClose.value = true
+}
+async function confirmClose() {
+  confirmingClose.value = false
+  await close()
 }
 async function undoCard() {
   if (locked.value || !canUndoCard.value) return
@@ -279,6 +297,7 @@ const activityKind = computed(() =>
       : 'other',
 )
 defineExpose({
+  requestClose,
   undoCard,
   undoReading,
   canUndoCard,
@@ -353,9 +372,29 @@ defineExpose({
       <h2>{{ t('本轮混合学习结束') }}</h2>
       <p>{{ t('本轮材料已处理完，当前没有可复习卡片。') }}</p>
       <UiButton variant="primary" type="button" :disabled="locked" @click="close">
-        {{ t('回到学习概览') }}
+        {{ t(returnLabel ?? '返回学习概览') }}
       </UiButton>
     </div>
+    <AppModal
+      v-if="confirmingClose"
+      :title="t('结束混合学习？')"
+      size="sm"
+      role="alertdialog"
+      :busy="locked"
+      @close="confirmingClose = false"
+    >
+      <p class="mixed-confirm-copy">
+        {{ t('已完成的评分和阅读安排都已保存。本轮剩余的卡片和材料可以稍后重新开始。') }}
+      </p>
+      <template #footer>
+        <UiButton variant="secondary" type="button" @click="confirmingClose = false">
+          {{ t('继续学习') }}
+        </UiButton>
+        <UiButton variant="primary" type="button" :disabled="locked" @click="confirmClose">
+          {{ t('结束混合学习') }}
+        </UiButton>
+      </template>
+    </AppModal>
   </section>
 </template>
 
@@ -375,6 +414,11 @@ h1 {
 }
 p {
   margin: 0.5rem 0;
+}
+.mixed-confirm-copy {
+  margin: 0;
+  color: var(--ui-text-muted);
+  line-height: var(--line-height-ui);
 }
 .mixed-actions {
   display: flex;

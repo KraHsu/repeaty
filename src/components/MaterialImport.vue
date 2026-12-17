@@ -383,7 +383,7 @@ async function confirmPluginImport() {
       />
       <p v-if="readingFile" role="status">{{ t('正在读取原文…') }}</p>
       <p v-if="importError" class="import-warning" role="alert">{{ t(importError) }}</p>
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton variant="secondary" type="button" :disabled="busy" @click="close">
           {{ t('取消') }}
         </UiButton>
@@ -464,7 +464,7 @@ async function confirmPluginImport() {
           t('确认后使用新的材料格式，旧版本软件将无法打开此学习库。已有学习内容保留。')
         }}</UiNotice>
       </template>
-      <div class="form-actions">
+      <div class="form-actions app-modal-actions">
         <UiButton variant="secondary" type="button" :disabled="committing" @click="close">
           {{ t('取消') }}
         </UiButton>
@@ -482,25 +482,8 @@ async function confirmPluginImport() {
 </template>
 
 <style scoped>
-.source-import-form,
-.material-import-form {
-  overflow: auto;
-  padding: 1.25rem 1.75rem;
-}
 .material-import-form {
   --app-content-gap: 0.75rem;
-}
-.source-import-form .form-actions,
-.material-import-form .form-actions {
-  position: sticky;
-  bottom: -1.25rem;
-  margin-inline: -1.75rem;
-  margin-block-end: -1.25rem;
-  padding-inline: 1.75rem;
-  padding-block-end: 1rem;
-  background: var(--ui-bg);
-  border-top: 1px solid var(--ui-border);
-  box-shadow: none;
 }
 .source-import-form .attachment-button,
 .material-import-form .attachment-button {
@@ -526,18 +509,5 @@ async function confirmPluginImport() {
   gap: 0.5rem;
   padding: 0.65rem 0;
   border-bottom: 1px solid var(--line);
-}
-@media (max-width: 720px) {
-  .source-import-form,
-  .material-import-form {
-    padding: 1rem;
-  }
-  .source-import-form .form-actions,
-  .material-import-form .form-actions {
-    bottom: -1rem;
-    margin-inline: -1rem;
-    margin-block-end: -1rem;
-    padding-inline: 1rem;
-  }
 }
 </style>

@@ -229,6 +229,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
   await setInterfaceLanguage(page, 'zh-CN')
 
   await clickMainNav(page, '备份与恢复')
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)
@@ -247,7 +248,7 @@ export async function readingQueueFlow(page: Page, read: () => Promise<Library>,
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'queue.repeaty', mimeType: 'application/zip', buffer: bytes })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   expect((await read()).sources.find((source) => source.id === first.id)!.queue).toEqual(
     planned.queue,
   )

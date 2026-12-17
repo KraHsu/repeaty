@@ -217,6 +217,7 @@ test('changing priority across list pages keeps the current material and support
   }
   const archive = (await exportArchive(library, async (id) => assets.get(id)))!
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'pages.repeaty',
@@ -224,7 +225,7 @@ test('changing priority across list pages keeps the current material and support
     buffer: Buffer.from(await archive.arrayBuffer()),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await expect(page.locator('.source-list-title')).toHaveCount(20)
   await page.locator('.source-list-title').filter({ hasText: 'Page 01' }).click()

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { ChevronRight } from '@lucide/vue'
 import type { MaterialSearchHit } from '@repeaty/plugin-api'
 import type { Source } from '../core/source-data'
 import type { WikiContext } from '../core/material-search'
@@ -127,7 +128,10 @@ function toggle(event: Event) {
     </section>
     <details :class="{ 'app-section-divider': target }" @toggle="toggle">
       <summary>
-        {{ t('链接与反向链接') }}<span v-if="context"> · {{ count }}</span>
+        <ChevronRight :size="14" class="source-links-chevron" aria-hidden="true" />
+        <span
+          >{{ t('链接与反向链接') }}<span v-if="context"> · {{ count }}</span></span
+        >
       </summary>
       <div class="wiki-link-actions">
         <UiButton variant="ghost" @click="copyLink">{{
@@ -186,9 +190,30 @@ function toggle(event: Event) {
   font-size: var(--text-body-size, 0.875rem);
 }
 .source-links summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
   cursor: pointer;
   padding-block: 0.75rem;
   font-weight: 600;
+  list-style: none;
+}
+/* Same chevron disclosure as the rest of the app instead of the UA triangle. */
+.source-links summary::-webkit-details-marker {
+  display: none;
+}
+.source-links-chevron {
+  flex-shrink: 0;
+  color: var(--ui-text-muted);
+  transition: transform var(--motion-base) ease-out;
+}
+details[open] > summary .source-links-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-links-chevron {
+    transition: none;
+  }
 }
 .wiki-preview-heading,
 .wiki-link-actions {

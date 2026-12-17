@@ -1,6 +1,12 @@
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { createExportFile } from '@repeaty-platform'
 import type { BackupData } from '../core/backups'
+import type {
+  BackupSummary,
+  CheckpointCreateInput,
+  CheckpointCreateResult,
+  CheckpointDiffResult,
+} from '../core/checkpoints'
 import { type Library } from '../core/model'
 import type { useLibrary } from '../composables/useLibrary'
 import type { useStudyClock } from './useStudyClock'
@@ -28,6 +34,9 @@ export function useBackupActions({
 }) {
   const pendingBackup = ref<BackupData>()
   const pendingSnapshot = ref<Library>()
+  /** Summary and (best-effort) diff for the restore confirmation of `pendingSnapshot`. */
+  const pendingSnapshotSummary = shallowRef<BackupSummary>()
+  const pendingSnapshotDiff = shallowRef<CheckpointDiffResult>()
   const upload = ref<HTMLInputElement>()
   const transfer = ref<{ label: string; percent: number }>()
   let transferController: AbortController | undefined
@@ -43,6 +52,8 @@ export function useBackupActions({
       transfer.value = undefined
       pendingBackup.value = undefined
       pendingSnapshot.value = undefined
+      pendingSnapshotSummary.value = undefined
+      pendingSnapshotDiff.value = undefined
     },
     { flush: 'sync' },
   )
@@ -62,8 +73,36 @@ export function useBackupActions({
     transferController?.abort(new DOMException('Canceled', 'AbortError'))
   }
   async function exportData(format: 'archive' | 'json' | 'file' = 'archive') {
-    if (transfer.value || busy.value) return
     const filename = `repeaty-backup-${now.value.toISOString().slice(0, 10)}.${format === 'json' ? 'json' : 'repeaty'}`
+    await exportFile(filename, format, (writable, signal, progress) =>
+      format === 'json'
+        ? workspace.exportData().then((text) => new Blob([text], { type: 'application/json' }))
+        : workspace.exportArchive({ writable, signal, progress }),
+    )
+  }
+  /** Export one library snapshot as a standalone .repeaty package (long-term escape hatch). */
+  async function exportSnapshot(id: string) {
+    const summary = workspace.backups?.value?.find((entry) => entry.id === id)
+    const day = (summary?.createdAt ?? now.value.toISOString()).slice(0, 10)
+    await exportFile(
+      `repeaty-snapshot-${day}.repeaty`,
+      'archive',
+      (writable, signal, progress) =>
+        workspace.exportCheckpointArchive(id, { writable, signal, progress }),
+      '快照已导出为数据包',
+    )
+  }
+  async function exportFile(
+    filename: string,
+    format: 'archive' | 'json' | 'file',
+    produce: (
+      writable: WritableStream<Uint8Array> | undefined,
+      signal: AbortSignal,
+      progress: (percent: number) => void,
+    ) => Promise<Blob | undefined | void>,
+    successText = '学习库与媒体已导出',
+  ) {
+    if (transfer.value || busy.value) return
     let writable: WritableStream<Uint8Array> | undefined
     // Claim the export before the first await. The native save dialog can take a while, and a
     // second click during it must not start a parallel export that shares this state.
@@ -94,17 +133,9 @@ export function useBackupActions({
       if (owner.signal.aborted)
         throw owner.signal.reason ?? new DOMException('Canceled', 'AbortError')
       transfer.value = { label: '正在导出备份…', percent: 0 }
-      const blob =
-        format === 'json'
-          ? new Blob([await workspace.exportData()], { type: 'application/json' })
-          : await workspace.exportArchive({
-              writable,
-              signal: owner.signal,
-              progress: (percent) => {
-                if (generation === transferGeneration && transfer.value)
-                  transfer.value.percent = percent
-              },
-            })
+      const blob = await produce(writable, owner.signal, (percent) => {
+        if (generation === transferGeneration && transfer.value) transfer.value.percent = percent
+      })
       if (isStale()) {
         await writable?.abort().catch(() => {})
         writable = undefined
@@ -122,7 +153,7 @@ export function useBackupActions({
         setTimeout(() => URL.revokeObjectURL(url), 60_000)
       }
       if (generation === transferGeneration && workspace.scope.value === expectedScope) {
-        notice.value = { text: '学习库与媒体已导出', error: false }
+        notice.value = { text: successText, error: false }
       }
     } catch (error) {
       await writable?.abort().catch(() => {})
@@ -150,13 +181,42 @@ export function useBackupActions({
       }
     }
   }
+  /**
+   * Create a manual snapshot and report honestly whether a new one was written: identical content
+   * keeps the latest snapshot (S10), and its label / note / pin are not silently dropped.
+   */
+  async function createSnapshot(
+    input: CheckpointCreateInput,
+  ): Promise<CheckpointCreateResult | undefined> {
+    let result: CheckpointCreateResult | undefined
+    const ok = await run(
+      async () => {
+        result = await workspace.createCheckpoint(input)
+      },
+      undefined,
+      { context: 'modal:snapshot-create' },
+    )
+    if (!ok || !result) return undefined
+    notice.value = result.created
+      ? { text: '快照已创建', error: false }
+      : { text: '内容与最近的快照相同，未新建', error: false }
+    return result
+  }
   async function openSnapshot(id: string) {
     const generation = (snapshotGeneration += 1)
     const expectedScope = workspace.scope.value
     await run(async () => {
-      const snapshot = await workspace.getBackup(id)
+      const [snapshot, diff] = await Promise.all([
+        workspace.getBackup(id),
+        // The diff only enriches the confirmation; a failure must not block restoring.
+        Promise.resolve()
+          .then(() => workspace.diffCheckpoint?.(id, 0, 1))
+          .catch(() => undefined),
+      ])
       if (generation !== snapshotGeneration || workspace.scope.value !== expectedScope) return
       pendingSnapshot.value = snapshot
+      pendingSnapshotSummary.value = workspace.backups?.value?.find((entry) => entry.id === id)
+      pendingSnapshotDiff.value = diff
       modal.value = 'snapshot'
     })
   }
@@ -173,6 +233,8 @@ export function useBackupActions({
       modal.value = null
       selectedDeck.value = ''
       pendingSnapshot.value = undefined
+      pendingSnapshotSummary.value = undefined
+      pendingSnapshotDiff.value = undefined
     }
   }
   async function importData(event: Event) {
@@ -239,11 +301,15 @@ export function useBackupActions({
   return {
     pendingBackup,
     pendingSnapshot,
+    pendingSnapshotSummary,
+    pendingSnapshotDiff,
     upload,
     transfer,
     filePicker,
     cancelTransfer,
     exportData,
+    exportSnapshot,
+    createSnapshot,
     openSnapshot,
     restoreSnapshot,
     importData,

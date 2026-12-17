@@ -49,7 +49,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await page.locator('.source-list-title').filter({ hasText: 'Round A' }).click()
   await selectUiValue(await sourcePriorityControl(page), '1')
   await expect(await sourcePriorityControl(page)).toHaveAttribute('value', '1')
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await moveReading(page, 0.2)
   await saveReading(page)
   const before = await read()
@@ -121,6 +121,7 @@ export async function readingRoundFlow(page: Page, read: () => Promise<Library>,
   await setInterfaceLanguage(page, 'zh-CN')
 
   await clickMainNav(page, '备份与恢复')
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const bytes = await readFile((await (await download).path())!)

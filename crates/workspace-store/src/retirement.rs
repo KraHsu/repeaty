@@ -6,6 +6,7 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 mod portable;
 pub(crate) use portable::{export, history_schema, replace, validate as portable_validate};
 pub fn schema(db: &Connection) -> Result<()> {
@@ -161,4 +162,178 @@ pub fn attempt(db: &Connection, id: &str, revision: i64) -> Result<Value> {
         .optional()?
         .ok_or_else(Error::missing)?;
     Ok(serde_json::from_str(&raw)?)
+}
+
+fn total_retired_bytes(tx: &Transaction<'_>) -> Result<u64> {
+    let mut total = 0u64;
+    for (table, expr) in [
+        (
+            "retired_notes",
+            "length(CAST(id AS BLOB)) + length(CAST(data AS BLOB)) + length(CAST(retired_at AS BLOB))",
+        ),
+        (
+            "retired_cards",
+            "length(CAST(id AS BLOB)) + length(CAST(note_id AS BLOB)) + length(CAST(variant AS BLOB)) + length(CAST(data AS BLOB)) + length(CAST(retired_at AS BLOB))",
+        ),
+        (
+            "retired_records",
+            "length(CAST(store AS BLOB)) + length(CAST(id AS BLOB)) + length(CAST(card_id AS BLOB)) + length(CAST(data AS BLOB))",
+        ),
+        (
+            "retired_media",
+            "length(CAST(id AS BLOB)) + length(CAST(data AS BLOB))",
+        ),
+        (
+            "retired_documents",
+            "length(CAST(id AS BLOB)) + length(CAST(path AS BLOB)) + length(CAST(hash AS BLOB))",
+        ),
+        (
+            "retired_history",
+            "length(CAST(table_name AS BLOB)) + length(CAST(id AS BLOB)) + COALESCE(length(CAST(data AS BLOB)), 0)",
+        ),
+    ] {
+        if crate::db_util::table_exists(tx, table)? {
+            let bytes: i64 = tx.query_row(
+                &format!("SELECT COALESCE(SUM({expr}), 0) FROM {table}"),
+                [],
+                |r| r.get(0),
+            )?;
+            total = total.saturating_add(bytes.max(0) as u64);
+        }
+    }
+    Ok(total)
+}
+
+/// Permanently removes selected retired notes and releases their retired history / media references.
+pub fn purge(tx: &Transaction<'_>, ids: &[String]) -> Result<Value> {
+    if ids.is_empty()
+        || ids.len() > 500
+        || ids
+            .iter()
+            .any(|id| id.is_empty() || id.encode_utf16().count() > 150)
+        || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
+    {
+        return Err(Error::invalid());
+    }
+    for id in ids {
+        let is_active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if is_active {
+            return Err(Error::conflict());
+        }
+    }
+    let before_bytes = total_retired_bytes(tx)?;
+    let has_retired_history = crate::db_util::table_exists(tx, "retired_history")?;
+    let mut purged_notes = BTreeSet::<String>::new();
+    let mut purged_cards = BTreeSet::<String>::new();
+    let mut purged_records = BTreeSet::<String>::new();
+
+    for id in ids {
+        let note_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM retired_notes WHERE id=?1) OR EXISTS(SELECT 1 FROM retired_cards WHERE note_id=?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if !note_exists {
+            continue;
+        }
+        purged_notes.insert(id.clone());
+        {
+            let mut stmt = tx.prepare("SELECT id FROM retired_cards WHERE note_id=?1")?;
+            for row in stmt.query_map([id], |r| r.get::<_, String>(0))? {
+                purged_cards.insert(row?);
+            }
+        }
+        if has_retired_history {
+            let mut stmt = tx.prepare(
+                "SELECT id FROM retired_history WHERE table_name='retired_cards' AND json_extract(data,'$.note_id')=?1",
+            )?;
+            for row in stmt.query_map([id], |r| r.get::<_, String>(0))? {
+                purged_cards.insert(row?);
+            }
+        }
+    }
+
+    for card_id in &purged_cards {
+        {
+            let mut stmt =
+                tx.prepare("SELECT json_array(store,id) FROM retired_records WHERE card_id=?1")?;
+            for row in stmt.query_map([card_id], |r| r.get::<_, String>(0))? {
+                purged_records.insert(row?);
+            }
+        }
+        if has_retired_history {
+            let mut stmt = tx.prepare(
+                "SELECT id FROM retired_history WHERE table_name='retired_records' AND json_extract(data,'$.card_id')=?1",
+            )?;
+            for row in stmt.query_map([card_id], |r| r.get::<_, String>(0))? {
+                purged_records.insert(row?);
+            }
+        }
+    }
+
+    for card_id in &purged_cards {
+        tx.execute("DELETE FROM retired_records WHERE card_id=?1", [card_id])?;
+    }
+    for note_id in &purged_notes {
+        tx.execute("DELETE FROM retired_cards WHERE note_id=?1", [note_id])?;
+        tx.execute("DELETE FROM retired_documents WHERE id=?1", [note_id])?;
+        tx.execute("DELETE FROM retired_notes WHERE id=?1", [note_id])?;
+    }
+
+    let mut orphaned_media = BTreeSet::<String>::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT m.id FROM retired_media m WHERE m.id NOT IN (
+                SELECT value FROM retired_notes n, json_each(json_extract(n.data,'$.frontMedia'))
+                UNION
+                SELECT value FROM retired_notes n, json_each(json_extract(n.data,'$.backMedia'))
+                UNION
+                SELECT json_extract(value,'$.mediaId') FROM retired_notes n, json_each(json_extract(n.data,'$.inlineMedia'))
+            )",
+        )?;
+        for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            orphaned_media.insert(row?);
+        }
+    }
+    for media_id in &orphaned_media {
+        tx.execute("DELETE FROM retired_media WHERE id=?1", [media_id])?;
+    }
+
+    if has_retired_history {
+        for note_id in &purged_notes {
+            tx.execute(
+                "DELETE FROM retired_history WHERE table_name IN ('retired_notes','retired_documents') AND id=?1",
+                [note_id],
+            )?;
+        }
+        for card_id in &purged_cards {
+            tx.execute(
+                "DELETE FROM retired_history WHERE table_name='retired_cards' AND id=?1",
+                [card_id],
+            )?;
+        }
+        for record_key in &purged_records {
+            tx.execute(
+                "DELETE FROM retired_history WHERE table_name='retired_records' AND id=?1",
+                [record_key],
+            )?;
+        }
+        for media_id in &orphaned_media {
+            tx.execute(
+                "DELETE FROM retired_history WHERE table_name='retired_media' AND id=?1",
+                [media_id],
+            )?;
+        }
+    }
+
+    let after_bytes = total_retired_bytes(tx)?;
+    let freed_bytes = before_bytes.saturating_sub(after_bytes);
+    Ok(json!({
+        "purged": purged_notes.len(),
+        "freedBytes": freed_bytes,
+    }))
 }

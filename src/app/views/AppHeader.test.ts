@@ -198,3 +198,23 @@ it('renders Attention Center chip and popover with inline Apply blocking and yie
   expect(host.querySelector('.topbar-attention-trigger')).toBeNull()
   expect(host.querySelector('.topbar-session-title')?.textContent).toBe('复习')
 })
+
+it('shows the current page title in the single-row toolbar and yields to session titles', async () => {
+  const tab = ref('cards')
+  const activePluginPage = ref<unknown>()
+  const review = ref<unknown>()
+  const { host } = mountHeader({ tab, activePluginPage, review })
+  expect(host.querySelector('.topbar-title')?.textContent).toBe('全部卡片')
+  tab.value = 'plugin-page'
+  activePluginPage.value = { contribution: { title: '学习统计' } }
+  await nextTick()
+  expect(host.querySelector('.topbar-title')?.textContent).toBe('学习统计')
+  tab.value = 'unknown-page'
+  await nextTick()
+  expect(host.querySelector('.topbar-title')).toBeNull()
+  tab.value = 'overview'
+  review.value = { deckId: 'deck-1' }
+  await nextTick()
+  expect(host.querySelector('.topbar-title')).toBeNull()
+  expect(host.querySelector('.topbar-session-title')?.textContent).toBe('复习')
+})

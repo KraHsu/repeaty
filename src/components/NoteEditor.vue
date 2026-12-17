@@ -23,6 +23,7 @@ import {
   ChevronDown,
   ChevronUp,
   SlidersHorizontal,
+  Info,
 } from '@lucide/vue'
 import {
   applyMarkdownAction,
@@ -436,9 +437,11 @@ async function navigateSession(step: -1 | 1) {
   if (form.type === 'plugin') backInput.value?.textareaRef?.focus()
   else frontInput.value?.textareaRef?.focus()
 }
-function requestClose(source: 'close-button' | 'escape' | 'cancel' = 'close-button') {
+// Cancel, Escape, the X button and protected backdrop attempts share one guard:
+// unsaved edits always ask before they are discarded.
+function requestClose(_source: 'close-button' | 'escape' | 'cancel' = 'close-button') {
   if (isLocked.value) return
-  if (source === 'cancel' || !hasUnsavedChanges.value) {
+  if (!hasUnsavedChanges.value) {
     confirmDiscard.value = false
     emit('close')
     return
@@ -1168,6 +1171,8 @@ async function keepDraft() {
               :required="form.type === 'cloze' || !form.frontMedia.length"
               maxlength="10000"
               rows="6"
+              :autoresize="!isMobileSheet"
+              :maxrows="0"
               autofocus
               :placeholder="
                 form.type === 'cloze' ? t('法国的首都是 {{c1::巴黎::城市}}。') : t('输入问题')
@@ -1219,6 +1224,8 @@ async function keepDraft() {
               :required="form.type !== 'cloze' && form.type !== 'plugin' && !form.backMedia.length"
               maxlength="10000"
               rows="6"
+              :autoresize="!isMobileSheet"
+              :maxrows="0"
               :placeholder="
                 t(
                   form.type === 'cloze'
@@ -1237,7 +1244,10 @@ async function keepDraft() {
             />
           </section>
         </div>
-        <p class="form-note attachment-hint">{{ t('每面最多 8 个附件，每个不超过 10 MB。') }}</p>
+        <p class="form-note attachment-hint" :title="t('每面最多 8 个附件，每个不超过 10 MB。')">
+          <Info :size="13" aria-hidden="true" /><span aria-hidden="true">{{ t('附件限制') }}</span
+          ><span class="sr-only">{{ t('每面最多 8 个附件，每个不超过 10 MB。') }}</span>
+        </p>
         <div class="form-field note-tags">
           <label for="card-tags"
             >{{ t('标签') }}<span class="optional">{{ t('可选，用逗号分隔') }}</span></label
@@ -1336,20 +1346,10 @@ async function keepDraft() {
       </div>
       <div class="form-actions editor-actions">
         <UiButton
-          variant="ghost"
-          type="button"
-          class="editor-cancel"
-          :class="{ 'editor-actions-push': !saveDraft }"
-          :disabled="isLocked"
-          @click="requestClose('cancel')"
-        >
-          {{ t('取消') }}
-        </UiButton>
-        <UiButton
           v-if="saveDraft"
           variant="secondary"
           type="button"
-          class="editor-save-draft editor-actions-push"
+          class="editor-save-draft"
           :disabled="isLocked"
           @click="keepDraft"
         >
@@ -1368,6 +1368,15 @@ async function keepDraft() {
           <kbd v-if="continuousMode" class="editor-btn-kbd" aria-hidden="true">{{
             saveShortcutLabel
           }}</kbd>
+        </UiButton>
+        <UiButton
+          variant="secondary"
+          type="button"
+          class="editor-cancel"
+          :disabled="isLocked"
+          @click="requestClose('cancel')"
+        >
+          {{ t('取消') }}
         </UiButton>
         <UiButton
           variant="primary"
@@ -1429,11 +1438,22 @@ async function keepDraft() {
 .note-metadata-secondary {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+/* The per-side limit is reference text: a quiet caption with the full rule in a tooltip. */
+.attachment-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  color: var(--ui-text-dimmed);
+  cursor: help;
+}
+
+/* macOS footer: secondary save actions on the left, Cancel beside the primary. */
 .editor-actions .save-continue {
   margin-right: 0;
 }
-.editor-actions .editor-actions-push {
-  margin-right: auto;
+.editor-actions .editor-cancel {
+  margin-left: auto;
 }
 .editor-btn-kbd {
   display: inline-flex;
@@ -1458,8 +1478,8 @@ async function keepDraft() {
   }
 }
 @media (max-width: 720px) {
-  .editor-actions .editor-actions-push {
-    margin-right: 0;
+  .editor-actions .editor-cancel {
+    margin-left: 0;
   }
 }
 </style>

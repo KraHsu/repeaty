@@ -238,17 +238,36 @@ it.each([
       manifest: { ...bundle.manifest, author },
     }
     await mount()
-    expect(host.querySelector('.plugin-directory-item .plugin-author')?.textContent).toBe(label)
+    // The 56px directory row keeps name + one-line description; the author lives in details.
+    expect(host.querySelector('.plugin-directory-item .plugin-author')).toBeNull()
     expect(host.querySelector('.plugin-detail-title .plugin-author')?.textContent).toBe(label)
     expect(host.querySelector('.readme-rendered')?.textContent).toContain('Example documentation')
   },
 )
 
-it('identifies official catalog entries as @repeaty in the directory and details', async () => {
+it('identifies official catalog entries as @repeaty in details', async () => {
   offer(bundle)
   await mount()
-  expect(officialRow('example').querySelector('.plugin-author')?.textContent).toBe('@repeaty')
   expect(host.querySelector('.plugin-detail-title .plugin-author')?.textContent).toBe('@repeaty')
+})
+
+it('renders compact single-row directory entries with a letter avatar and inline action', async () => {
+  offer(bundle)
+  await mount()
+  const row = officialRow('example')
+  const avatar = row.querySelector('.plugin-avatar')!
+  expect(avatar.getAttribute('aria-hidden')).toBe('true')
+  expect(avatar.textContent?.trim()).toMatch(/^\S$/u)
+  expect(avatar.getAttribute('data-tone')).toBeTruthy()
+  expect(row.querySelector('.plugin-directory-title')).not.toBeNull()
+  expect(row.querySelector('.plugin-directory-description')).not.toBeNull()
+  // Install / installed / update sit in the same row as the name.
+  expect(row.querySelector('.plugin-directory-actions')?.parentElement).toBe(row)
+  expect(
+    row.querySelector(
+      '.plugin-directory-actions .plugin-install-button, .plugin-directory-actions .plugin-version-state',
+    ),
+  ).not.toBeNull()
 })
 
 it.each([false, true])(
@@ -810,7 +829,7 @@ it('uses list-to-detail drill-down with a sticky bottom action bar on mobile vie
   expect(host.querySelector('.plugin-detail-pane')).toBeNull()
 })
 
-it('uses danger variant for Uninstall in the detail header and tucks technical info into a collapsible', async () => {
+it('uses a quiet destructive Uninstall in the detail header and tucks technical info into a collapsible', async () => {
   const noPermBundle: PluginBundle = {
     ...bundle,
     manifest: { ...bundle.manifest, permissions: undefined },
@@ -822,11 +841,13 @@ it('uses danger variant for Uninstall in the detail header and tucks technical i
   })
   await mount()
 
-  // Uninstall button uses explicit danger styling right inside the header next to Enable switch.
+  // Uninstall is a quiet destructive action (error-tinted ghost, HIG G5) next to the Enable
+  // switch; the solid danger fill is reserved for the confirmation dialog.
   const headerActions = host.querySelector('.plugin-detail-heading .plugin-primary-actions')!
   const uninstallBtn = button('卸载插件', headerActions)
   expect(uninstallBtn).toBeDefined()
-  expect(uninstallBtn.dataset.variant).toBe('danger')
+  expect(uninstallBtn.dataset.variant).toBe('ghost')
+  expect(uninstallBtn.classList.contains('plugin-uninstall-action')).toBe(true)
   expect(headerActions.querySelector('[role=switch]')).not.toBeNull()
 
   // Rescan is tucked inside Technical info rather than the page action header.

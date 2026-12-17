@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import {
   ChevronDown,
   ChevronUp,
@@ -23,6 +23,9 @@ import { studySettings } from '../core/study-settings'
 import { usePlugins } from '../plugins'
 import { usePluginManager } from '../plugins/manager'
 
+// Markdown faces render like the review card (N13); the renderer loads on demand.
+const CardContent = defineAsyncComponent(() => import('./CardContent.vue'))
+
 const props = defineProps<{
   card: CardView | null
   library: Library
@@ -45,6 +48,9 @@ const canReset = computed(() =>
   Boolean(props.card && canResetCard(props.card, props.now, studySettings(props.library))),
 )
 
+const deck = computed(() =>
+  props.card ? props.library.decks.find((entry) => entry.id === props.card!.deckId) : undefined,
+)
 const deckName = computed(() =>
   props.card
     ? (props.library.decks.find((deck) => deck.id === props.card!.deckId)?.name ?? '')
@@ -152,7 +158,7 @@ const linkedSourceTitle = computed(() => {
             <RotateCcw :size="15" />
           </UiIconButton>
           <UiIconButton
-            class="danger-text"
+            class="card-inspector-delete"
             :label="t('删除')"
             :disabled="busy"
             @click="emit('delete', card.noteId)"
@@ -170,7 +176,13 @@ const linkedSourceTitle = computed(() => {
       <section class="card-inspector-preview">
         <div class="card-inspector-face">
           <span class="card-inspector-label">{{ t('正面 · 问题') }}</span>
-          <p v-if="card.front.trim()" class="card-inspector-front">{{ card.front }}</p>
+          <div
+            v-if="card.front.trim() && card.format === 'markdown'"
+            class="card-inspector-front card-inspector-rendered"
+          >
+            <CardContent :text="card.front" format="markdown" :inline-media="card.inlineMedia" />
+          </div>
+          <p v-else-if="card.front.trim()" class="card-inspector-front">{{ card.front }}</p>
           <p v-else-if="card.frontMedia.length" class="card-inspector-muted">
             {{ t('{p0} 个媒体', { p0: card.frontMedia.length }) }}
           </p>
@@ -178,7 +190,13 @@ const linkedSourceTitle = computed(() => {
         </div>
         <div class="card-inspector-face card-inspector-face-back">
           <span class="card-inspector-label">{{ t('背面 · 答案') }}</span>
-          <p v-if="card.back.trim()" class="card-inspector-back">{{ card.back }}</p>
+          <div
+            v-if="card.back.trim() && card.format === 'markdown'"
+            class="card-inspector-back card-inspector-rendered"
+          >
+            <CardContent :text="card.back" format="markdown" :inline-media="card.inlineMedia" />
+          </div>
+          <p v-else-if="card.back.trim()" class="card-inspector-back">{{ card.back }}</p>
           <p v-else-if="card.backMedia.length" class="card-inspector-muted">
             {{ t('{p0} 个媒体', { p0: card.backMedia.length }) }}
           </p>
@@ -192,7 +210,11 @@ const linkedSourceTitle = computed(() => {
       <dl class="card-inspector-facts">
         <div class="card-inspector-fact">
           <dt>{{ t('所属卡组') }}</dt>
-          <dd>{{ deckName }}</dd>
+          <dd class="card-inspector-deck" :title="deckName">
+            <span v-if="deck" class="deck-dot" :data-deck-color="deck.color" aria-hidden="true" />{{
+              deckName
+            }}
+          </dd>
         </div>
         <div class="card-inspector-fact">
           <dt>{{ t('卡片类型') }}</dt>
@@ -430,9 +452,37 @@ const linkedSourceTitle = computed(() => {
   gap: 0.35rem;
 }
 .card-inspector-mono {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
+}
+.card-inspector-deck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+.card-inspector-tools .card-inspector-delete {
+  color: var(--ui-text-muted);
+}
+.card-inspector-tools .card-inspector-delete:hover:not(:disabled),
+.card-inspector-tools .card-inspector-delete:focus-visible {
+  color: var(--ui-error);
+  background: color-mix(in srgb, var(--ui-error) 10%, transparent);
+}
+/* Rendered Markdown keeps the reading type scale but fits the narrow pane. */
+.card-inspector-rendered {
+  white-space: normal;
+}
+.card-inspector-rendered :deep(.card-content) {
+  font-size: inherit;
+  line-height: 1.55;
+}
+.card-inspector-rendered :deep(.card-content > :first-child) {
+  margin-top: 0;
+}
+.card-inspector-rendered :deep(.card-content > :last-child) {
+  margin-bottom: 0;
+}
+.card-inspector-rendered :deep(pre) {
+  font-size: var(--font-size-caption);
 }
 .card-inspector-details {
   display: grid;

@@ -16,6 +16,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleCheck,
   Ellipsis,
   Layers,
   Pencil,
@@ -204,7 +205,14 @@ function addToFocused() {
             </UDropdownMenu>
           </div>
         </div>
-        <h2>{{ focusedDeck.name }}</h2>
+        <h2 class="b-focus-title">
+          <span
+            class="deck-dot b-focus-dot"
+            :data-deck-color="focusedDeck.color"
+            aria-hidden="true"
+          />
+          <span class="b-focus-name">{{ focusedDeck.name }}</span>
+        </h2>
         <p v-if="focusedDeck.description" class="b-focus-description">
           {{ focusedDeck.description }}
         </p>
@@ -217,16 +225,27 @@ function addToFocused() {
           {{ focusedDueCount }} {{ t('待复习') }} · {{ focusedState.newReady }} {{ t('新卡') }} ·
           {{ t('今日已复习 {count} 次', { count: todayReviews.length }) }}
         </p>
-        <dl class="b-focus-counts" :aria-label="t('今日可学')">
-          <div class="b-focus-count-due">
+        <dl v-if="focusedState.ready" class="b-focus-counts" :aria-label="t('今日可学')">
+          <div class="b-focus-count-due" :data-zero="focusedDueCount === 0 ? 'true' : undefined">
             <dd>{{ focusedDueCount }}</dd>
             <dt>{{ t('待复习') }}</dt>
           </div>
-          <div class="b-focus-count-new">
+          <div
+            class="b-focus-count-new"
+            :data-zero="focusedState.newReady === 0 ? 'true' : undefined"
+          >
             <dd>{{ focusedState.newReady }}</dd>
             <dt>{{ t('新卡') }}</dt>
           </div>
         </dl>
+        <div
+          v-else-if="focusedState.total && !focusedState.limited"
+          class="b-focus-done"
+          role="status"
+        >
+          <CircleCheck :size="28" aria-hidden="true" />
+          <strong>{{ t('今日已完成') }}</strong>
+        </div>
         <div class="b-focus-state">
           <template v-if="focusedState.ready">
             <p v-if="focusedState.learningReady">
@@ -288,16 +307,16 @@ function addToFocused() {
           >
             {{ t('添加卡片') }}<ArrowRight :size="16" />
           </UiButton>
-        </div>
-        <div v-if="focusedState.ready" class="b-focus-secondary-row">
-          <UiButton
-            variant="ghost"
-            class="b-browse-deck"
-            :disabled="busy"
-            @click="openDeck(focusedDeck)"
-          >
-            {{ t('浏览卡片') }}<ArrowRight :size="16" />
-          </UiButton>
+          <div v-if="focusedState.ready" class="b-focus-secondary-row">
+            <UiButton
+              variant="ghost"
+              class="b-browse-deck"
+              :disabled="busy"
+              @click="openDeck(focusedDeck)"
+            >
+              {{ t('浏览卡片') }}<ArrowRight :size="16" />
+            </UiButton>
+          </div>
         </div>
       </article>
     </section>
@@ -341,6 +360,7 @@ function addToFocused() {
           variant="ghost"
           class="b-deck-tile items-stretch gap-0 rounded-[var(--radius-md)] p-4 whitespace-normal"
           :class="{ selected: focusedDeck?.id === deck.id }"
+          :data-deck-color="deck.color"
           :aria-pressed="focusedDeck?.id === deck.id"
           :aria-label="t('选择卡组 {p0}', { p0: deck.name })"
           @click="focusDeck(deck.id)"
@@ -454,6 +474,18 @@ function addToFocused() {
           </div>
         </section>
 
+        <UiButton
+          v-else
+          variant="ghost"
+          class="b-reading-prompt"
+          :disabled="busy"
+          @click="navigate('sources')"
+        >
+          <BookOpen :size="18" aria-hidden="true" />
+          <span>{{ t('添加学习材料，开启渐进阅读与混合学习') }}</span>
+          <ArrowRight :size="15" aria-hidden="true" />
+        </UiButton>
+
         <footer class="b-learning-footer">
           <span class="b-today-reviews">{{
             t('今日已复习 {count} 次', { count: todayReviews.length })
@@ -496,15 +528,7 @@ function addToFocused() {
 .b-focus-state {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.375rem;
-}
-</style>
-
-<style>
-@media (max-width: 720px) {
-  .app-layout:not(.desktop-window) .dashboard.b-deck-overview .b-focus-state {
-    align-items: flex-start;
-  }
 }
 </style>

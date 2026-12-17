@@ -15,20 +15,23 @@ test('complete backups round-trip into a new workspace and restore selected file
   await page.locator('.main-nav').getByRole('button', { name: '学习概览', exact: true }).click()
   await page.getByRole('button', { name: '添加入门卡组', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  const protect = page.locator('.recovery-protect-group')
-  const restore = page.locator('.recovery-restore-group')
-  await protect.getByRole('button', { name: '选择备份目录', exact: true }).click()
-  await protect.getByRole('button', { name: '立即备份', exact: true }).click()
+  await page.getByRole('tab', { name: '完整备份', exact: true }).click()
+  const stack = page.locator('.recovery-stack')
+  await stack.getByRole('button', { name: '选择备份目录', exact: true }).click()
+  await stack.getByRole('button', { name: '立即备份', exact: true }).click()
   await expect(
     page.locator('.notification-center').getByText('完整备份已写入并通过校验。', { exact: true }),
   ).toBeVisible()
-  await expect(
-    restore.getByRole('button', { name: '恢复为新学习库（不覆盖当前库）', exact: true }),
-  ).toHaveCount(1)
-  await expect(protect.getByRole('button', { name: '立即备份', exact: true })).toBeEnabled()
+  await expect(stack.locator('.recovery-entry')).toHaveCount(1)
+  await expect(stack.getByRole('button', { name: '立即备份', exact: true })).toBeEnabled()
   await settle(page)
   await page.screenshot({ path: info.outputPath('complete-backups-light.png'), fullPage: true })
-  await restore.getByRole('button', { name: '恢复为新学习库（不覆盖当前库）', exact: true }).click()
+  await stack
+    .locator('.recovery-entry')
+    .first()
+    .getByRole('button', { name: '备份操作', exact: true })
+    .click()
+  await page.getByRole('menuitem', { name: '预览与恢复…', exact: true }).click()
   let dialog = page.getByRole('dialog')
   await dialog.getByPlaceholder('搜索备份中的标题或正文').fill('FSRS')
   await dialog.getByRole('button', { name: '搜索', exact: true }).click()
@@ -47,11 +50,12 @@ test('complete backups round-trip into a new workspace and restore selected file
   await dialog.getByRole('button', { name: '打开恢复的学习库', exact: true }).click()
   await expect(page.locator('.b-focus-card h2')).toContainText('FSRS')
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '完整备份', exact: true }).click()
   await expect(page.getByRole('button', { name: '选择备份目录', exact: true })).toBeVisible()
-  await page.locator('.recovery-advanced-trigger').click()
+  await page.getByRole('tab', { name: '存储空间', exact: true }).click()
   await page.getByRole('button', { name: '检查学习库是否完好', exact: true }).click()
-  await expect(page.locator('.recovery-diagnostics')).toContainText('完好')
-  await expect(page.locator('.recovery-diagnostics')).toContainText('当前占用')
+  await expect(page.locator('.recovery-storage [role="status"]')).toContainText('完好')
+  await expect(page.locator('.recovery-storage [role="status"]')).toContainText('当前占用')
 })
 
 test('backup policy persists and recovery controls remain usable in dark and narrow layouts', async ({
@@ -59,13 +63,14 @@ test('backup policy persists and recovery controls remain usable in dark and nar
 }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '完整备份', exact: true }).click()
   await page.getByRole('button', { name: '选择备份目录', exact: true }).click()
-  const protect = page.locator('.recovery-protect-group')
-  await protect.getByRole('switch', { name: '应用运行时自动备份', exact: true }).check()
-  await protect.getByRole('button', { name: '保存规则', exact: true }).click()
+  const stack = page.locator('.recovery-stack')
+  await stack.getByRole('switch', { name: '应用运行时自动备份', exact: true }).click()
   await page.reload()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
-  await expect(page.getByText('自动备份已开启', { exact: true })).toBeVisible()
+  await expect(page.getByText(/自动备份已开启/)).toBeVisible()
+  await page.getByRole('tab', { name: '完整备份', exact: true }).click()
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   await expect(page.getByRole('button', { name: '打开完整备份', exact: true })).toBeEnabled()
   await page.mouse.move(700, 80)
@@ -84,11 +89,10 @@ test('backup policy persists and recovery controls remain usable in dark and nar
 
 test('restores a complete backup when there is no open workspace', async ({ page }) => {
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '完整备份', exact: true }).click()
   await page.getByRole('button', { name: '选择备份目录', exact: true }).click()
   await page.getByRole('button', { name: '立即备份', exact: true }).click()
-  await expect(
-    page.getByRole('button', { name: '恢复为新学习库（不覆盖当前库）', exact: true }),
-  ).toHaveCount(1)
+  await expect(page.locator('.recovery-entry')).toHaveCount(1)
   await page.getByRole('button', { name: '学习库', exact: true }).click()
   await page.getByRole('button', { name: '关闭目录', exact: true }).click()
   await page.getByRole('button', { name: '打开完整备份', exact: true }).click()

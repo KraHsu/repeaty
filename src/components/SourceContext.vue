@@ -218,12 +218,12 @@ const initialSelection = computed<MaterialSelection | undefined>(() => {
           ><template v-else>{{ text }}</template>
         </div>
       </template>
-      <div class="form-actions">
-        <UiButton variant="secondary" type="button" @click="emit('close')">
-          {{ t('关闭') }}
-        </UiButton>
-      </div>
     </div>
+    <template #footer>
+      <UiButton variant="secondary" type="button" @click="emit('close')">
+        {{ t('关闭') }}
+      </UiButton>
+    </template>
   </AppModal>
 </template>
 
@@ -232,9 +232,7 @@ const initialSelection = computed<MaterialSelection | undefined>(() => {
   text-align: left;
   display: grid;
   gap: 1rem;
-  padding: 1.3rem 1.75rem;
   min-width: 0;
-  overflow-y: auto;
 }
 .source-context-path,
 .source-context-navigation {
@@ -284,10 +282,5 @@ const initialSelection = computed<MaterialSelection | undefined>(() => {
 }
 .source-context :deep(.card-content) {
   font-size: var(--font-size-reading);
-}
-@media (max-width: 720px) {
-  .source-context {
-    padding: 1.1rem;
-  }
 }
 </style>

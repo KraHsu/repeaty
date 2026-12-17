@@ -106,6 +106,7 @@ export async function pluginPagesFlow(page: Page, info: TestInfo, edition: 'web'
     outdir: info.outputPath('external-plugin'),
   })
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'plugin-pages-library.json',
@@ -115,7 +116,7 @@ export async function pluginPagesFlow(page: Page, info: TestInfo, edition: 'web'
     ),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await install(page, bundle)
 
   await nav(page, '学习概览').click()

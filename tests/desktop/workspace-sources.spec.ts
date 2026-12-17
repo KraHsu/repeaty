@@ -109,7 +109,7 @@ test('source file acceptance keeps old quotes, positions and card progress; medi
   await page.getByRole('button', { name: '学习材料', exact: true }).click()
   await showSourceText(page)
   await expect(page.getByRole('textbox', { name: '材料正文', exact: true })).toHaveValue(body)
-  await page.getByRole('button', { name: '阅读 Markdown 预览', exact: true }).click()
+  await clickSourceReaderAction(page, '阅读 Markdown 预览')
   await expect
     .poll(() =>
       page

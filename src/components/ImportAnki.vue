@@ -355,7 +355,7 @@ function downloadReport() {
       </UiButton>
       <p v-if="!selected.length" class="form-note">{{ t('未选择添加或更新任何笔记。') }}</p>
     </section>
-    <div class="form-actions">
+    <div class="form-actions app-modal-actions">
       <UiButton variant="secondary" type="button" :disabled="busy" @click="emit('close')">
         {{ t('取消') }}
       </UiButton>

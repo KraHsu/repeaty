@@ -8,6 +8,7 @@ import { duration, locale, t } from '../../i18n'
 import type { Source, SourceQueueAction } from '../../core/source-data'
 import type { SourceQueueState } from '../../core/source-queue'
 import { formatReadingDate } from './constants'
+import { formatFullDateTime, formatSmartDateTime } from '../../core/format-time'
 
 const props = defineProps<{
   source: Source
@@ -31,6 +32,8 @@ const props = defineProps<{
   exporting: boolean
   savingDetails: boolean
   canMove: boolean
+  /** Configurable reading-toolbar actions (Markdown source, export original, plugins). */
+  toolActions?: readonly { id: string; title: string; disabled?: boolean }[]
 }>()
 
 const emit = defineEmits<{
@@ -49,6 +52,7 @@ const emit = defineEmits<{
   openDefer: []
   openIntervalReset: []
   arrange: [action: SourceQueueAction]
+  runToolAction: [id: string]
 }>()
 
 const queueStateLabel = computed(() => {
@@ -172,8 +176,31 @@ const materialMenuItems = computed<DropdownMenuItem[][]>(() => {
     },
   ]
 
-  return [manageGroup, destructiveGroup]
+  const toolGroup: DropdownMenuItem[] = (props.toolActions ?? []).map((action) => ({
+    label: action.title,
+    icon: TOOL_ICONS[action.id] ?? 'i-lucide-puzzle',
+    disabled: action.disabled,
+    onSelect: () => emit('runToolAction', action.id),
+  }))
+
+  return toolGroup.length
+    ? [toolGroup, manageGroup, destructiveGroup]
+    : [manageGroup, destructiveGroup]
 })
+
+const TOOL_ICONS: Record<string, string> = {
+  'material.copy': 'i-lucide-copy',
+  'material.excerpt': 'i-lucide-bookmark-plus',
+  'material.card': 'i-lucide-square-plus',
+  'material.cloze': 'i-lucide-brackets',
+  'material.annotation': 'i-lucide-message-square-plus',
+  'material.share': 'i-lucide-send',
+  'material.preview': 'i-lucide-file-code',
+  'material.export': 'i-lucide-file-down',
+}
+
+const savedAt = computed(() => formatSmartDateTime(props.source.createdAt))
+const savedAtFull = computed(() => formatFullDateTime(props.source.createdAt))
 </script>
 
 <template>
@@ -238,9 +265,9 @@ const materialMenuItems = computed<DropdownMenuItem[][]>(() => {
       </div>
       <div class="source-meta-row">
         <UiStatus :tone="queueStatusTone" class="source-state-chip">{{ queueStateLabel }}</UiStatus>
-        <span class="source-meta-item">
-          {{ t('保存于 {date}', { date: new Date(source.createdAt).toLocaleString(locale) }) }}
-        </span>
+        <time class="source-meta-item" :datetime="source.createdAt" :title="savedAtFull">
+          {{ t('保存于 {date}', { date: savedAt }) }}
+        </time>
         <span v-if="intervalText" class="source-meta-item">
           {{ t('上次间隔：{interval}', { interval: intervalText }) }}
         </span>
@@ -248,6 +275,7 @@ const materialMenuItems = computed<DropdownMenuItem[][]>(() => {
           v-if="source.url"
           class="source-meta-link"
           :href="source.url"
+          :title="source.url"
           target="_blank"
           rel="noopener noreferrer"
           >{{ source.url }}</a
@@ -431,21 +459,30 @@ const materialMenuItems = computed<DropdownMenuItem[][]>(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.375rem 0.75rem;
+  gap: 0.375rem 0.5rem;
   font-size: var(--font-size-caption);
   color: var(--ui-text-muted);
 }
 .source-meta-item {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.source-meta-item + .source-meta-item::before,
+.source-meta-link::before {
+  content: '·';
+  margin-right: 0.5rem;
+  color: var(--ui-text-dimmed);
 }
 .source-meta-link {
+  min-width: 0;
+  max-width: 24rem;
+  overflow: hidden;
   color: var(--ui-primary);
   font-size: var(--font-size-caption);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .source-state-chip {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .source-ancestry {
@@ -491,7 +528,7 @@ const materialMenuItems = computed<DropdownMenuItem[][]>(() => {
   padding-inline: 0.375rem;
 }
 .source-more-menu {
-  border: 1px solid var(--ui-border-muted);
+  color: var(--ui-text-muted);
 }
 @media (pointer: coarse) {
   .source-split-trigger {

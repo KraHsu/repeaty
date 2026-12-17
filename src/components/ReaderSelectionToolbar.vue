@@ -232,6 +232,7 @@ const content = computed(() => ({
   'aria-label': t('选区工具栏'),
   onOpenAutoFocus: (event: Event) => event.preventDefault(),
   onCloseAutoFocus: (event: Event) => event.preventDefault(),
+  onFocusOutside: (event: Event) => event.preventDefault(),
   onEscapeKeyDown: (event: Event) => {
     event.preventDefault()
     open.value = false

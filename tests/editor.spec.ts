@@ -189,7 +189,9 @@ test('editor supports CJK comma bold, textarea undo/redo, continuous add navigat
   // Verify all 3 cards exist cleanly in All Cards & Review
   await page.getByRole('button', { name: '全部卡片', exact: true }).click()
   await expect(page.locator('tbody tr')).toHaveCount(3)
-  await expect(page.locator('tbody')).toContainText('**甲**，**123**（已修正）')
+  await expect(page.locator('tbody')).toContainText('甲，123（已修正）')
+  await page.locator('tbody tr').first().click()
+  await expect(page.locator('.card-inspector strong')).toHaveText(['甲', '123'])
   await expect(page.locator('tbody')).toContainText('看图回答')
   await expect(page.locator('tbody')).toContainText('1 个媒体')
 })

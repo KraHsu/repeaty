@@ -29,12 +29,22 @@ interface WindowFixture {
   }[]
   snapState(state: { epoch?: number; hovered: boolean; pressed: boolean }): void
   invalidateSnap(): void
+  emit(event: string, payload: unknown): void
   update(state: { maximized?: boolean; focused?: boolean }): void
 }
 const windowFixture = (page: Page) =>
   page.evaluate(
     () => (window as unknown as { __repeatyTestWindow: WindowFixture }).__repeatyTestWindow.calls,
   )
+/** The window frame and the app toolbar share one row. */
+const TOOLBAR_HEIGHT = 48
+async function openShortcuts(page: Page) {
+  await page.locator('.sidebar-bottom .sidebar-help').click()
+  await page
+    .locator('.sidebar-help-panel')
+    .getByRole('button', { name: '快捷键', exact: true })
+    .click()
+}
 
 for (const [width, height] of [
   [1280, 720],
@@ -51,11 +61,28 @@ for (const [width, height] of [
     await expect(page.locator('.app-layout')).toHaveClass(/desktop-window/)
     const bar = (await titlebar.boundingBox())!
     expect(bar.y).toBe(0)
-    expect(bar.height).toBe(36)
+    expect(bar.height).toBe(TOOLBAR_HEIGHT)
     expect(bar.width).toBe(width)
-    for (const selector of ['.sidebar', '.topbar']) {
-      const box = (await page.locator(selector).boundingBox())!
-      expect(box.y).toBeGreaterThanOrEqual(bar.height)
+    // No stacked titlebar + toolbar: the toolbar and the sidebar's first row are the frame.
+    const toolbar = (await page.locator('.topbar').boundingBox())!
+    const sidebar = (await page.locator('.sidebar').boundingBox())!
+    const sidebarRow = (await page.locator('.sidebar-titlebar').boundingBox())!
+    expect(toolbar).toMatchObject({ y: 0, height: TOOLBAR_HEIGHT })
+    expect(sidebar.y).toBe(0)
+    expect(sidebarRow).toMatchObject({ y: 0, height: TOOLBAR_HEIGHT })
+    expect(toolbar.x).toBeCloseTo(sidebar.x + sidebar.width, 0)
+    expect((await page.locator('.main-content').boundingBox())!.y).toBe(TOOLBAR_HEIGHT)
+    await expect(page.locator('.topbar')).toHaveAttribute('data-tauri-drag-region', 'deep')
+    await expect(page.locator('.sidebar-titlebar')).toHaveAttribute(
+      'data-tauri-drag-region',
+      'deep',
+    )
+    const minimizeBox = (await titlebar
+      .getByRole('button', { name: '最小化窗口', exact: true })
+      .boundingBox())!
+    for (const tool of await page.locator('.topbar-tools > *').all()) {
+      const box = await tool.boundingBox()
+      if (box) expect(box.x + box.width).toBeLessThanOrEqual(minimizeBox.x)
     }
     for (const name of ['最小化窗口', '最大化窗口', '关闭窗口']) {
       const control = titlebar.getByRole('button', { name, exact: true })
@@ -91,10 +118,12 @@ for (const [width, height] of [
   }, info) => {
     await page.setViewportSize({ width, height })
     await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+    await page.getByRole('tab', { name: '存储空间', exact: true }).click()
+    await expect(page.locator('.recovery-storage')).toBeVisible()
     const main = page.locator('.main-content')
     const bar = page.locator('.desktop-titlebar')
     const bounds = (await main.boundingBox())!
-    expect(bounds.y).toBe(36)
+    expect(bounds.y).toBe(TOOLBAR_HEIGHT)
     expect(bounds.y + bounds.height).toBe(height)
     expect(await main.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     await main.focus()
@@ -126,10 +155,10 @@ for (const [width, height] of [
     await page.screenshot({ path: info.outputPath('content-scroll-below-titlebar.png') })
 
     const before = await main.evaluate((element) => element.scrollTop)
-    await page.locator('.sidebar-help').click()
+    await openShortcuts(page)
     const modal = page.locator('[data-app-modal-content]')
     await expect(modal.locator('.desktop-titlebar')).toBeVisible()
-    expect((await modal.boundingBox())!.y).toBe(36)
+    expect((await modal.boundingBox())!.y).toBe(TOOLBAR_HEIGHT)
     const heading = modal.locator('.modal-header h2')
     expect(
       await heading.evaluate((element) => {
@@ -283,7 +312,7 @@ test('a failed window request is visible and can be retried without leaving the 
 test('the same window controls remain accessible inside modal and nested dialogs', async ({
   page,
 }) => {
-  await page.locator('.sidebar-help').click()
+  await openShortcuts(page)
   const modal = page.getByRole('dialog')
   await expect(modal).toBeVisible()
   const controls = page.locator('.desktop-titlebar')
@@ -326,4 +355,73 @@ test('the same window controls remain accessible inside modal and nested dialogs
   await expect
     .poll(() => windowFixture(page))
     .toEqual(['minimize', 'toggle_maximize', 'toggle_maximize', 'minimize'])
+})
+
+test('native menu commands run the shared application commands', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const send = (command: string) =>
+    page.evaluate(
+      (command) =>
+        (window as unknown as { __repeatyTestWindow: WindowFixture }).__repeatyTestWindow.emit(
+          'desktop-menu-command',
+          { command },
+        ),
+      command,
+    )
+  const toggle = page.locator('.sidebar-toggle')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await send('toggle-sidebar')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await send('toggle-sidebar')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await send('toggle-logs')
+  await expect(page.locator('.topbar-log-action')).toHaveAttribute('aria-pressed', 'true')
+  await send('toggle-logs')
+  await expect(page.locator('.topbar-log-action')).toHaveAttribute('aria-pressed', 'false')
+  await send('settings')
+  await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
+  await expect(page.locator('.topbar-title')).toHaveText('设置')
+  await send('shortcuts')
+  const shortcuts = page.getByRole('dialog', { name: '快捷键', exact: true })
+  await expect(shortcuts).toBeVisible()
+  // A dialog owns the window: menu navigation waits until it closes.
+  await send('new-deck')
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await shortcuts.getByRole('button', { name: '关闭弹窗', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await send('unknown-command')
+  await expect(page.locator('.app-layout')).toBeVisible()
+  expect(await windowFixture(page)).toEqual([])
+})
+
+test.describe('macOS window chrome', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+  })
+
+  test('leaves the traffic lights to macOS and keeps one toolbar row', async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(page.locator('html')).toHaveAttribute('data-window-controls', 'native')
+    const titlebar = page.locator('.desktop-titlebar')
+    await expect(titlebar).toHaveCount(1)
+    await expect(titlebar.getByRole('button')).toHaveCount(0)
+    // The first sidebar row stays empty for the native traffic lights.
+    await expect(page.locator('.sidebar-titlebar .sidebar-toggle')).toHaveCount(0)
+    const row = (await page.locator('.sidebar-titlebar').boundingBox())!
+    expect(row).toMatchObject({ y: 0, height: TOOLBAR_HEIGHT })
+    const toggle = page.locator('.sidebar-switcher-row .sidebar-toggle')
+    await expect(toggle).toBeVisible()
+    expect((await toggle.boundingBox())!.y).toBeGreaterThanOrEqual(TOOLBAR_HEIGHT)
+    // Without Windows buttons the toolbar tools reach the right edge.
+    const tools = (await page.locator('.topbar-tools').boundingBox())!
+    expect(1280 - (tools.x + tools.width)).toBeLessThanOrEqual(24)
+    await page.screenshot({ path: info.outputPath('macos-toolbar-expanded.png') })
+    await toggle.click()
+    await expect(page.locator('.app-layout')).toHaveClass(/sidebar-collapsed/)
+    const separator = page.getByRole('separator', { name: '调整侧栏宽度', exact: true })
+    await expect(separator).toHaveAttribute('aria-valuenow', '76')
+    expect((await page.locator('.sidebar').boundingBox())!.width).toBe(76)
+    await page.screenshot({ path: info.outputPath('macos-toolbar-rail.png') })
+  })
 })

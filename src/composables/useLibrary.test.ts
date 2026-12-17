@@ -468,8 +468,9 @@ it('keeps deleted source originals through checkpoint pruning and reopening', as
       { ...input, front: `Revision ${index}` },
       workspace.library.value.notes[0]!.id,
     )
-    await repository.backupNow(true, new Date(Date.now() + (index + 1) * 86400000))
+    await repository.backupNow(false, new Date(Date.now() + (index + 1) * 86400000))
   }
+  await repository.pruneCheckpoints({ unpinnedOperations: true })
   expect((await repository.listBackups()).length).toBeLessThanOrEqual(10)
   expect(await (await repository.getMedia(prepared.source.mediaId))!.text()).toBe('original bytes')
   await workspace.init()

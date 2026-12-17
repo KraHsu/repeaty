@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createApp, nextTick } from 'vue'
+import { createApp, nextTick, type ComponentPublicInstance } from 'vue'
 import WorkspaceRecovery from './WorkspaceRecovery.vue'
 import { currentWorkspace, recentWorkspace, workspaceStatus } from './workspaces'
 import { createWorkspaceBackups } from './workspace-backups'
@@ -18,10 +18,27 @@ const bridge = vi.hoisted(() => ({
   restore: vi.fn(),
   maintenance: vi.fn(),
   cancel: vi.fn(),
+  delete: vi.fn(),
+  reveal: vi.fn(),
+  label: vi.fn(),
+  pin: vi.fn(),
+}))
+const progress = vi.hoisted(() => ({
+  listener: undefined as undefined | ((event: Record<string, unknown>) => void),
 }))
 vi.mock('./workspace-backups', async () => {
   const { shallowRef } = await import('vue')
-  return { createWorkspaceBackups: vi.fn(() => bridge), automaticBackupReport: shallowRef() }
+  return {
+    createWorkspaceBackups: vi.fn(() => bridge),
+    automaticBackupReport: shallowRef(),
+    activeBackupJob: shallowRef(),
+    listenBackupProgress: vi.fn(async (listener: (event: Record<string, unknown>) => void) => {
+      progress.listener = listener
+      return () => {
+        progress.listener = undefined
+      }
+    }),
+  }
 })
 vi.mock('./workspaces', async () => {
   const { shallowRef } = await import('vue')
@@ -35,6 +52,9 @@ vi.mock('./workspaces', async () => {
 vi.mock('./WorkspaceAttachments.vue', () => ({
   default: { template: '<div data-attachment-fixture />' },
 }))
+vi.mock('../app/views/backup/RetiredNotesPanel.vue', () => ({
+  default: { template: '<div data-retired-fixture />' },
+}))
 
 const policy: BackupPolicy = {
   enabled: false,
@@ -45,7 +65,7 @@ const policy: BackupPolicy = {
   monthly: 12,
 }
 const configuration = () => ({ policy: { ...policy }, targets: ['D:/backup'] })
-const entry = (): BackupEntry => ({
+const entry = (overrides: Partial<BackupEntry> = {}): BackupEntry => ({
   key: crypto.randomUUID(),
   summary: {
     id: crypto.randomUUID(),
@@ -60,6 +80,7 @@ const entry = (): BackupEntry => ({
     verified: true,
     counts: { notes: 3, cards: 4, values_store: 2 },
   },
+  ...overrides,
 })
 let unmount: () => void
 beforeEach(() => {
@@ -94,14 +115,18 @@ function button(text: string, root: ParentNode = document) {
     (b) => b.textContent?.trim() === text,
   )!
 }
-async function mount(standalone = false) {
-  const host = document.createElement('div')
+async function mount(
+  standalone = false,
+  view: 'full' | 'overview' | 'storage' = 'full',
+  listeners: Record<string, (...args: unknown[]) => void> = {},
+) {
+  const host = document.createElement(view === 'overview' ? 'ul' : 'div')
   document.body.append(host)
-  const app = createApp(WorkspaceRecovery, { standalone })
-  app.mount(host)
+  const app = createApp(WorkspaceRecovery, { standalone, view, ...listeners })
+  app.mount(host) as ComponentPublicInstance
   unmount = () => app.unmount()
   await nextTick()
-  if (!standalone)
+  if (!standalone && view === 'full')
     await vi.waitFor(() => expect(host.querySelector('.recovery-policy')).not.toBeNull())
   return host
 }
@@ -186,88 +211,151 @@ it('requires verified preview bytes and restores the selected version key instea
   )
 })
 
-it('preserves unsaved retention settings through refresh and backup until explicitly saved', async () => {
+it('saves the automatic backup switch at once and numeric policy fields when committed', async () => {
   const host = await mount()
-  button('备份频率与保留规则', host).click()
-  await nextTick()
-  const input = host.querySelector<HTMLInputElement>('input[type="number"]')!
+  expect(host.textContent).not.toContain('保存规则')
+  host.querySelector<HTMLButtonElement>('#recovery-auto')!.click()
+  await vi.waitFor(() => expect(bridge.policy).toHaveBeenCalledWith({ ...policy, enabled: true }))
+  await vi.waitFor(() => expect(host.textContent).toContain('自动备份已开启。'))
+
+  bridge.policy.mockClear()
+  const input = host.querySelector<HTMLInputElement>('#recovery-interval')!
   input.value = '90'
   input.dispatchEvent(new Event('input', { bubbles: true }))
   input.dispatchEvent(new Event('change', { bubbles: true }))
-  await nextTick()
-  expect(host.textContent).toContain('规则有未保存的更改')
-  button('立即备份', host).click()
-  await vi.waitFor(() => expect(bridge.configuration).toHaveBeenCalledTimes(2))
-  await nextTick()
-  expect(input.value).toBe('90')
-  expect(bridge.policy).not.toHaveBeenCalled()
-  button('保存规则', host).click()
+  input.dispatchEvent(new FocusEvent('blur'))
   await vi.waitFor(() =>
-    expect(bridge.policy).toHaveBeenCalledWith({ ...policy, intervalMinutes: 90 }),
+    expect(bridge.policy).toHaveBeenCalledWith(expect.objectContaining({ intervalMinutes: 90 })),
   )
-  await vi.waitFor(() => expect(host.textContent).not.toContain('规则有未保存的更改'))
 })
 
-it('organizes backup, restore, and advanced maintenance with plain copy and a single primary CTA', async () => {
-  bridge.list.mockResolvedValue({ entries: [entry()], errors: [] })
-  bridge.maintenance.mockResolvedValue({
-    integrity: 'ok',
-    databaseBytes: 2 * 1024 * 1024,
-    reclaimableBytes: 512 * 1024,
+it('groups full backups by location with counts, opens a preview on double-click, and reports pruning', async () => {
+  const first = entry({
+    targetIndex: 0,
+    label: '期末前',
+    counts: { notes: 3, cards: 4, sources: 1, reviews: 9 },
   })
+  const second = entry({ targetIndex: 1, pinned: true })
+  bridge.configuration.mockResolvedValue({
+    ...configuration(),
+    targets: ['D:/backup', 'E:/copy'],
+    runs: { 'D:/backup': { attemptedAt: 1_793_000_000, succeededAt: 1_793_000_000 } },
+  })
+  bridge.list.mockResolvedValue({ entries: [first, second], errors: [] })
   const host = await mount()
 
-  expect(host.textContent).toContain('保护（备份）')
-  expect(host.textContent).toContain('恢复（备份与快照）')
-  expect(host.textContent).toContain('完整备份（推荐）')
-  expect(host.textContent).toContain('恢复为新学习库（不覆盖当前库）')
-  expect(host.textContent).not.toContain('退役')
-  expect(host.textContent).not.toContain('空闲页')
-
-  // Only one primary button on the main page (立即备份)
+  const sections = [...host.querySelectorAll('section[aria-label]')]
+  expect(sections.map((section) => section.getAttribute('aria-label'))).toEqual([
+    '备份目录',
+    '额外副本',
+  ])
+  expect(sections[0]!.textContent).toContain('期末前')
+  expect(sections[0]!.textContent).toContain('3 条笔记 · 4 张卡片 · 1 份材料 · 9 次复习')
+  expect(sections[0]!.textContent).toContain('最近成功')
+  expect(sections[1]!.querySelector('.bk-snap-icon.is-pinned')).not.toBeNull()
+  // Rows carry no inline destructive buttons and only 立即备份 is primary.
+  expect(host.querySelector('.recovery-list button[data-variant="danger"]')).toBeNull()
   const primaries = host.querySelectorAll('button[data-variant="primary"]')
   expect(primaries).toHaveLength(1)
   expect(primaries[0]?.textContent?.trim()).toBe('立即备份')
 
-  // Advanced maintenance is tucked inside a collapsible section
-  const advancedTrigger = [...host.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('高级维护'),
-  )!
-  expect(advancedTrigger.getAttribute('aria-expanded')).toBe('false')
-  advancedTrigger.click()
-  await nextTick()
-  expect(advancedTrigger.getAttribute('aria-expanded')).toBe('true')
-  expect(host.querySelector('[data-attachment-fixture]')).not.toBeNull()
-
-  button('检查学习库是否完好', host).click()
-  await vi.waitFor(() =>
-    expect(host.querySelector('.recovery-diagnostics')?.textContent).toContain('完好'),
+  host
+    .querySelector('.recovery-entry')!
+    .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  await vi.waitFor(() => expect(bridge.inspect).toHaveBeenCalledWith(first.key, expect.any(String)))
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+    '恢复为新学习库（不覆盖当前库）',
   )
-  await vi.waitFor(() => expect(button('释放磁盘空间', host).disabled).toBe(false))
-  button('释放磁盘空间', host).click()
-  await vi.waitFor(() => expect(bridge.maintenance).toHaveBeenCalledWith(true))
-  await vi.waitFor(() => expect(button('打开完整备份', host).disabled).toBe(false))
+  unmount()
+  document.body.innerHTML = ''
 
-  // Preview retired hits use 已停用 instead of 已退役
-  bridge.search.mockResolvedValueOnce([
-    {
-      store: 'retired.notes',
-      id: 'retired-1',
-      title: 'Old card',
-      excerpt: 'body',
-      path: 'notes/old.md',
-      restoreKey: 'retired:1',
-      retired: true,
-    },
+  bridge.run.mockResolvedValue([
+    { target: 'D:/backup', backup: first.summary, error: null, pruned: 2 },
   ])
-  const dialog = await openPreview(host)
-  expect(dialog.textContent).toContain('已停用笔记')
-  expect(dialog.textContent).not.toContain('退役')
-  dialog
-    .querySelector('form')!
-    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  await vi.waitFor(() => expect(dialog.textContent).toContain('已停用'))
-  expect(dialog.textContent).not.toContain('已退役')
+  const again = await mount()
+  button('立即备份', again).click()
+  await vi.waitFor(() =>
+    expect(again.textContent).toContain('完整备份已写入并校验，已按保留规则清理 2 份旧备份。'),
+  )
+})
+
+it('shows determinate progress for the running backup job', async () => {
+  let finish!: (value: unknown[]) => void
+  bridge.run.mockImplementation(
+    (job: string) =>
+      new Promise((resolve) => {
+        finish = resolve
+        progress.listener?.({
+          job,
+          operation: 'run',
+          stage: 'streaming',
+          completedBytes: 40,
+          totalBytes: 100,
+          percent: 40,
+        })
+      }),
+  )
+  const host = await mount()
+  button('立即备份', host).click()
+  await vi.waitFor(() => expect(host.textContent).toContain('正在写入备份…'))
+  expect(host.querySelector('.recovery-progress')?.textContent).toContain('40%')
+  finish([])
+  await vi.waitFor(() => expect(host.querySelector('.recovery-progress')).toBeNull())
+})
+
+it('renders overview rows and raises attention only when the full backup needs it', async () => {
+  const attention = vi.fn()
+  const openTab = vi.fn()
+  bridge.configuration.mockResolvedValue({ ...configuration(), targets: [] })
+  const host = await mount(false, 'overview', { onAttention: attention, onOpenTab: openTab })
+  await vi.waitFor(() => expect(button('选择备份目录…', host)).toBeDefined())
+  expect(host.querySelectorAll('li.bk-row')).toHaveLength(2)
+  expect(host.textContent).toContain('未设置备份目录')
+  expect(attention).toHaveBeenLastCalledWith([
+    '还没有设置完整备份目录，硬盘故障时快照无法保护学习库。',
+  ])
+  button('管理', host).click()
+  expect(openTab).toHaveBeenCalledWith('full')
+})
+
+it('keeps the overview quiet for a recent backup', async () => {
+  const attention = vi.fn()
+  bridge.list.mockResolvedValue({
+    entries: [entry({ summary: { ...entry().summary, createdAt: new Date().toISOString() } })],
+    errors: [],
+  })
+  const host = await mount(false, 'overview', { onAttention: attention })
+  await vi.waitFor(() => expect(button('立即备份', host)).toBeDefined())
+  await vi.waitFor(() => expect(host.textContent).toContain('自动备份未开启'))
+  expect(attention).toHaveBeenLastCalledWith([])
+  expect(host.querySelector('.bk-dot.is-ok')).not.toBeNull()
+})
+
+it('hosts attachments, removed notes and maintenance on the storage view', async () => {
+  bridge.maintenance.mockImplementation(async (vacuum: boolean) => ({
+    integrity: 'ok',
+    pages: 10,
+    freePages: vacuum ? 0 : 2,
+    pageSize: 4096,
+    databaseBytes: vacuum ? 2 * 1024 * 1024 : 2.5 * 1024 * 1024,
+    reclaimableBytes: vacuum ? 0 : 512 * 1024,
+    compacted: vacuum,
+  }))
+  const changed = vi.fn()
+  const host = await mount(false, 'storage', { onChanged: changed })
+  expect(bridge.list).not.toHaveBeenCalled()
+  expect(host.querySelector('[data-attachment-fixture]')).not.toBeNull()
+  expect(host.querySelector('[data-retired-fixture]')).not.toBeNull()
+  expect(host.textContent).not.toContain('立即备份')
+
+  // 释放磁盘空间 runs the integrity check first when nothing was checked yet.
+  button('释放磁盘空间', host).click()
+  await vi.waitFor(() => expect(bridge.maintenance).toHaveBeenCalledTimes(2))
+  expect(bridge.maintenance.mock.calls.map((call) => call[0])).toEqual([false, true])
+  await vi.waitFor(() => expect(host.textContent).toContain('已释放 512 KB 磁盘空间。'))
+  expect(host.textContent).toContain('学习库完好')
+  expect(changed).toHaveBeenCalled()
 })
 
 it('ignores a late standalone inspection when session epoch changes', async () => {

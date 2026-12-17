@@ -12,10 +12,17 @@ export async function showSourceText(page: Page) {
     'false',
     { timeout: 15_000 },
   )
-  if ((await preview.isVisible()) && (await toggle.isVisible())) {
-    await toggle.click({ timeout: 5_000 }).catch(async (error) => {
-      if (!(await text.isVisible())) throw error
-    })
+  if (await preview.isVisible()) {
+    if (await toggle.isVisible()) {
+      await toggle.click({ timeout: 5_000 }).catch(async (error) => {
+        if (!(await text.isVisible())) throw error
+      })
+    } else {
+      await page.locator('.source-reader-heading .source-more-menu').click()
+      await page
+        .getByRole('menuitem', { name: /^(查看 Markdown 原文|View Markdown source)$/ })
+        .click()
+    }
   }
   await expect(text).toHaveAttribute('aria-busy', 'false')
 }
@@ -55,12 +62,20 @@ const SCHEDULE_MENU_ACTIONS = new Set([
 ])
 
 const MATERIAL_MENU_ACTIONS = new Set([
+  '查看 Markdown 原文',
+  '阅读 Markdown 预览',
+  '返回阅读视图',
+  '导出原件',
   '编辑正文',
   '编辑材料信息',
   '历史版本',
   '从头阅读',
   '导出原文',
   '删除材料',
+  'View Markdown source',
+  'Read Markdown preview',
+  'Back to reader',
+  'Export original',
   'Edit text',
   'Edit source details',
   'Previous versions',
@@ -100,8 +115,9 @@ export async function clickSourceReaderAction(page: Page, name: string | RegExp)
     await page.getByRole('menuitem', { name, exact }).click()
     return
   }
-  if (MATERIAL_MENU_ACTIONS.has(label)) {
-    await page.locator('.source-reader-heading .source-more-menu').click()
+  const more = page.locator('.source-reader-heading .source-more-menu')
+  if (MATERIAL_MENU_ACTIONS.has(label) || (await more.isVisible())) {
+    await more.click()
     await page.getByRole('menuitem', { name, exact }).click()
     return
   }
@@ -120,8 +136,9 @@ export async function openSourceContext(page: Page) {
   const panel = page.locator('.source-context-panel')
   if (await panel.isVisible()) return
   const toggle = page
-    .locator('.source-reader-heading')
+    .locator('.sources-page')
     .getByRole('button', { name: /^(上下文|Context)$/ })
+    .first()
   if (await toggle.isVisible()) {
     await toggle.click()
     await expect(panel).toBeVisible()

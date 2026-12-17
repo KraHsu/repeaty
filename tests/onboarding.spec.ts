@@ -1,5 +1,5 @@
 import { setInterfaceLanguage } from './fixtures/settings-flow'
-import { clickExportLegacyJson, openDeckRules } from './fixtures/ui-flow'
+import { clickDeleteCurrentDeck, clickExportLegacyJson, openDeckRules } from './fixtures/ui-flow'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
@@ -68,7 +68,7 @@ test('a fresh workspace teaches FSRS with ordered cards, math, images and playab
     sawCloze: true,
     sawCode: true,
   })
-  await page.getByRole('button', { name: '回到学习概览', exact: true }).click()
+  await page.getByRole('button', { name: '返回学习概览', exact: true }).click()
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
   const download = page.waitForEvent('download')
   await clickExportLegacyJson(page)
@@ -83,9 +83,9 @@ test('deleting the welcome deck persists; adding another language preserves exis
 }) => {
   await page.goto('./')
   await page.getByRole('button', { name: '浏览卡片', exact: true }).click()
-  await page.getByRole('button', { name: '删除当前卡组' }).click()
+  await clickDeleteCurrentDeck(page)
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
   await page.reload()
   await expect(page.getByRole('heading', { name: '还没有卡组' })).toBeVisible()
   await page.getByRole('button', { name: '添加入门卡组', exact: true }).click()
@@ -109,9 +109,9 @@ test('deleting the welcome deck persists; adding another language preserves exis
   // Deleting again and adding starter deck while in English creates the English starter deck.
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
   await page.getByRole('button', { name: 'Browse cards', exact: true }).click()
-  await page.getByRole('button', { name: 'Delete current deck', exact: true }).click()
+  await clickDeleteCurrentDeck(page)
   await page.getByRole('button', { name: 'Confirm delete', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
   await page.getByRole('button', { name: 'Add starter deck', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('Starter deck added')
@@ -166,15 +166,15 @@ test('the focused deck controls browsing, review and daily limits without changi
 
   await page.getByRole('button', { name: '编辑卡组 专注卡组', exact: true }).click()
   await openDeckRules(page.getByRole('dialog'))
-  await page.getByLabel('每日新卡上限', { exact: true }).fill('0')
+  await page.getByRole('spinbutton', { name: '每日上限 新卡片', exact: true }).fill('0')
   await page.getByRole('button', { name: '保存卡组', exact: true }).click()
-  await expect(page.locator('.b-focus-counts dd')).toHaveText(['0', '0'])
+  await expect(page.locator('.b-focus-counts')).toHaveCount(0)
   await expect(page.locator('.b-focus-state')).toContainText('已达到今日上限')
   await expect(page.locator('.b-focus-state')).toContainText('另有 1 张已达今日额度')
   await expect(page.locator('.b-start-review')).toHaveText('浏览卡组')
   await page.locator('.b-start-review').click()
   await expect(page.locator('.cards-page h1')).toHaveText('专注卡组')
-  await page.getByRole('button', { name: '删除当前卡组', exact: true }).click()
+  await clickDeleteCurrentDeck(page)
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await home.click()
   await expect(page.locator('.b-focus-card h2')).toHaveText('从这里开始：FSRS 与 Repeaty')

@@ -1,4 +1,5 @@
 export const readingWorkbenchMessages = {
+  昨天: 'Yesterday',
   切换任务完成状态: 'Toggle task completion',
   '这段内容无法精确定位，请切换原文后选择。':
     'This selection cannot be mapped precisely. Select it in the source view instead.',
@@ -27,4 +28,6 @@ export const readingWorkbenchMessages = {
   '所选文件格式不一致或暂不支持，请重新选择。':
     'The selected files have mixed or unsupported formats. Choose matching files and try again.',
   '已选择 {count} 个文件：{names}': '{count} file(s) selected: {names}',
+  搜索选项: 'Search options',
+  '搜索（回车）': 'Search (Return)',
 } as const

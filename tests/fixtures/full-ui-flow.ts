@@ -25,12 +25,14 @@ async function sharedControls(scope: Locator) {
   expect(await fields.count()).toBeGreaterThan(0)
   for (const field of await fields.all()) await expect(field).toHaveAttribute('data-slot', 'base')
   const actions = scope.locator(
-    'button:visible:not(.desktop-window-button):not(.source-list-title):not([role="checkbox"]):not([role="switch"]):not([role="radio"]):not([role="combobox"])',
+    'button:visible:not(.desktop-window-button):not(.source-list-title):not(.deck-rules-trigger):not([role="checkbox"]):not([role="switch"]):not([role="radio"]):not([role="combobox"])',
   )
   expect(await actions.count()).toBeGreaterThan(0)
   for (const action of await actions.all()) await expect(action).toHaveClass(/\bui-button\b/)
   for (const control of await scope
-    .locator('[role="checkbox"], [role="switch"], [role="radio"], [role="combobox"]')
+    .locator(
+      '[role="checkbox"], [role="switch"], [role="radio"]:not(.deck-swatch), [role="combobox"]',
+    )
     .all())
     await expect(control).toHaveAttribute('data-slot', 'base')
 }
@@ -65,6 +67,7 @@ async function sourcePages(page: Page) {
     async (id) => uploads.find((entry) => entry.meta.id === id)?.blob,
   ))!
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'full-ui-pagination.repeaty',
@@ -72,7 +75,7 @@ async function sourcePages(page: Page) {
     buffer: Buffer.from(await archive.arrayBuffer()),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 }
 
 export async function fullUiFlow(page: Page, info: TestInfo) {
@@ -138,6 +141,7 @@ export async function fullUiFlow(page: Page, info: TestInfo) {
   await sharedControls(dialog)
   await dialog.getByLabel('正面 · 问题', { exact: true }).fill('This edit must be discarded.')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await dialog.getByRole('button', { name: '放弃并关闭', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.locator('.card-answer')).toContainText('The stored answer remains intact.')
   const afterEditing = await readBrowserLibrary(page)

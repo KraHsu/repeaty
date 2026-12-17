@@ -12,5 +12,11 @@ const color = computed(() =>
 )
 </script>
 <template>
-  <UBadge :color="color" variant="soft" class="ui-status"><slot /></UBadge>
+  <UBadge
+    :color="color"
+    variant="soft"
+    class="ui-status"
+    :class="{ 'ui-status--neutral': tone === 'neutral' }"
+    ><slot
+  /></UBadge>
 </template>

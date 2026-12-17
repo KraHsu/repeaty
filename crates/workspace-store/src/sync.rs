@@ -859,10 +859,7 @@ impl crate::library::Library {
                     clear_starter,
                 )?;
                 for path in doc_paths {
-                    if path.starts_with("notes/")
-                        && !path.contains("..")
-                        && !path.contains('\\')
-                    {
+                    if path.starts_with("notes/") && !path.contains("..") && !path.contains('\\') {
                         let _ = self.anchor.remove_file(&path);
                     }
                 }
@@ -1457,7 +1454,9 @@ mod tests {
         let revision: i64 = lib
             .db
             .connection
-            .query_row("SELECT revision FROM workspace WHERE id=1", [], |r| r.get(0))
+            .query_row("SELECT revision FROM workspace WHERE id=1", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(deck_count, 0);
         assert_eq!(retired_count, 0);

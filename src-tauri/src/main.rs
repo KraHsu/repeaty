@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod collection;
 mod desktop_experience;
+mod desktop_menu;
 mod device_sync;
 mod exports;
 mod mcp;
@@ -376,57 +377,73 @@ fn main() {
                 .is_ok();
             app.state::<collection::Capture>()
                 .set_shortcut_available(shortcut_available);
-            let window =
+            let builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Repeaty")
-                    .decorations(false)
                     .resizable(true)
                     .shadow(true)
                     .visible(!app.state::<desktop_experience::Experience>().start_hidden())
                     .inner_size(1280.0, 850.0)
-                    .min_inner_size(500.0, 400.0)
-                    .on_navigation(|url| {
-                        let bundled = matches!(
-                            (url.scheme(), url.host_str()),
-                            ("tauri", Some("localhost"))
-                                | ("http" | "https", Some("tauri.localhost"))
-                        );
-                        let development = cfg!(debug_assertions)
-                            && url.as_str().starts_with("http://localhost:4178/");
-                        bundled || development
-                    })
-                    .on_new_window(|url, _| {
-                        open_external_detached(url.as_str());
-                        tauri::webview::NewWindowResponse::Deny
-                    })
-                    .on_page_load(|window, payload| {
-                        if payload.event() == tauri::webview::PageLoadEvent::Started {
-                            let experience = window.state::<desktop_experience::Experience>();
-                            experience.cancel_transfer();
-                            experience.reset_quit();
-                            window_frame::page_started(&window);
-                            let desktop = window.state::<Desktop>();
-                            desktop.mcp.detach();
-                            let generation =
-                                desktop.export_generation.fetch_add(1, Ordering::AcqRel) + 1;
-                            let exports = desktop.exports.clone();
-                            tauri::async_runtime::spawn(async move {
-                                let mut guard = exports.lock_owned().await;
-                                let _ = tauri::async_runtime::spawn_blocking(move || {
-                                    guard.clear_before(generation);
-                                })
-                                .await;
-                            });
-                            window.state::<workspace_backups::Backups>().cancel_all();
-                            window.state::<collection::Collection>().invalidate();
-                            window.state::<collection::Capture>().invalidate();
-                            window
-                                .state::<workspaces::Workspaces>()
-                                .invalidate_watches();
-                        }
-                    })
-                    .build()?;
+                    .min_inner_size(500.0, 400.0);
+            // macOS keeps the native frame so the system owns the traffic lights, fullscreen,
+            // zoom, dragging and double-click behavior. The overlay title bar lets the web
+            // toolbar share one row with them; the lights are centered in its 48px height.
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .decorations(true)
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(18.0, 17.0));
+            // Windows and Linux draw their own titlebar controls (with the Windows 11 Snap
+            // menu) in the webview.
+            #[cfg(not(target_os = "macos"))]
+            let builder = builder.decorations(false);
+            let window = builder
+                .on_navigation(|url| {
+                    let bundled = matches!(
+                        (url.scheme(), url.host_str()),
+                        ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+                    );
+                    let development = cfg!(debug_assertions)
+                        && url.as_str().starts_with("http://localhost:4178/");
+                    bundled || development
+                })
+                .on_new_window(|url, _| {
+                    open_external_detached(url.as_str());
+                    tauri::webview::NewWindowResponse::Deny
+                })
+                .on_page_load(|window, payload| {
+                    if payload.event() == tauri::webview::PageLoadEvent::Started {
+                        let experience = window.state::<desktop_experience::Experience>();
+                        experience.cancel_transfer();
+                        experience.reset_quit();
+                        window_frame::page_started(&window);
+                        let desktop = window.state::<Desktop>();
+                        desktop.mcp.detach();
+                        let generation =
+                            desktop.export_generation.fetch_add(1, Ordering::AcqRel) + 1;
+                        let exports = desktop.exports.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let mut guard = exports.lock_owned().await;
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                guard.clear_before(generation);
+                            })
+                            .await;
+                        });
+                        window.state::<workspace_backups::Backups>().cancel_all();
+                        window.state::<collection::Collection>().invalidate();
+                        window.state::<collection::Capture>().invalidate();
+                        window
+                            .state::<workspaces::Workspaces>()
+                            .invalidate_watches();
+                    }
+                })
+                .build()?;
             window_frame::install(&window);
+            // The application menu bar exists only on macOS. A menu failure must not prevent
+            // opening the learning library; the toolbar and shortcuts remain available.
+            #[cfg(target_os = "macos")]
+            let _ = desktop_menu::install(app.handle());
             collection::start_capture(app.handle().clone());
             Ok(())
         })

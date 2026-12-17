@@ -2,12 +2,13 @@
 import '../../styles/content-pages.css'
 import { UiButton } from '../../components/ui'
 import { t } from '../../i18n'
-import { ArrowUpFromLine, Pencil, Plus, Trash2 } from '@lucide/vue'
+import UDropdownMenu, { type DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+import { ArrowUpFromLine, Ellipsis, Pencil, Plus, Repeat2 } from '@lucide/vue'
 import CollectionPanel from '../../components/CollectionPanel.vue'
 import DeckStatus from '../../components/DeckStatus.vue'
 import AppPage from '../../components/AppPage.vue'
 import NewCardBalanceDialog from '../../components/NewCardBalanceDialog.vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { studySettings } from '../../core/study-settings'
 import { useApplication } from '../context'
 const {
@@ -35,6 +36,30 @@ const {
   startReview,
 } = useApplication()
 const balanceIds = ref<string[]>()
+// Destructive deck actions live in a quiet menu next to edit, never as a red header button.
+const deckMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const deck = currentDeck.value
+  if (!deck) return []
+  return [
+    [
+      {
+        label: t('编辑卡组'),
+        icon: 'i-lucide-pencil',
+        disabled: busy.value,
+        onSelect: () => editDeck(deck),
+      },
+    ],
+    [
+      {
+        label: t('删除卡组…'),
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        disabled: busy.value,
+        onSelect: () => confirmDeleteDeck(deck),
+      },
+    ],
+  ]
+})
 </script>
 <template>
   <AppPage
@@ -54,21 +79,36 @@ const balanceIds = ref<string[]>()
       >
         <Pencil :size="17" aria-hidden="true" />
       </UiButton>
+      <UDropdownMenu
+        v-if="currentDeck"
+        :items="deckMenuItems"
+        :content="{ align: 'end', sideOffset: 6 }"
+      >
+        <UiButton
+          variant="ghost"
+          icon
+          type="button"
+          class="cards-deck-menu"
+          :aria-label="t('更多卡组操作 {p0}', { p0: currentDeck.name })"
+          :title="t('更多卡组操作')"
+        >
+          <Ellipsis :size="18" aria-hidden="true" />
+        </UiButton>
+      </UDropdownMenu>
+      <UiButton
+        variant="secondary"
+        type="button"
+        class="cards-review"
+        :disabled="busy"
+        @click="startReview(selectedDeck || undefined)"
+      >
+        <Repeat2 :size="15" aria-hidden="true" />{{ t('复习') }}
+      </UiButton>
       <UiButton variant="secondary" type="button" @click="openImport">
         <ArrowUpFromLine :size="15" aria-hidden="true" />{{ t('批量导入') }}
       </UiButton>
       <UiButton variant="primary" type="button" @click="editCard()">
         <Plus :size="16" aria-hidden="true" />{{ t('添加卡片') }}
-      </UiButton>
-      <UiButton
-        v-if="currentDeck"
-        variant="danger"
-        type="button"
-        :aria-label="t('删除当前卡组')"
-        :title="t('删除当前卡组')"
-        @click="confirmDeleteDeck(currentDeck)"
-      >
-        <Trash2 :size="15" aria-hidden="true" />{{ t('删除卡组') }}
       </UiButton>
     </template>
     <DeckStatus v-if="currentDeck" :status="deckStates.get(currentDeck.id)!" />

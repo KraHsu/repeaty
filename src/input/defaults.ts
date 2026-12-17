@@ -21,7 +21,13 @@ export const inputDefaults: readonly InputDefinition[] = [
   { id: 'app.search', title: '搜索卡片', context: 'global', defaultShortcuts: ['/'] },
   { id: 'app.cards', title: '浏览卡片', context: 'global', defaultShortcuts: ['B'] },
   { id: 'app.review', title: '开始复习', context: 'global', defaultShortcuts: ['R'] },
-  { id: 'app.shortcuts', title: '快捷键', context: 'global', defaultShortcuts: ['Shift+?'] },
+  {
+    id: 'app.shortcuts',
+    title: '快捷键',
+    context: 'global',
+    defaultShortcuts: ['Shift+?', 'Mod+/'],
+  },
+  { id: 'app.sidebar', title: '切换侧栏', context: 'global' },
   {
     id: 'app.logs',
     title: '打开 / 关闭输出日志',

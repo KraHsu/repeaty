@@ -199,6 +199,7 @@ export async function reviewHeatmapFlow(page: Page, info: TestInfo, edition: 'we
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'official-heatmap-library.json',
@@ -208,7 +209,7 @@ export async function reviewHeatmapFlow(page: Page, info: TestInfo, edition: 'we
     ),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await nav(page, '学习概览').click()
   await expect(heatmap(page)).toHaveCount(0)
 
@@ -325,6 +326,7 @@ export async function yearlyHeatmapFlow(page: Page, info: TestInfo) {
     }
   }
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'heatmap-year.json',
@@ -332,7 +334,7 @@ export async function yearlyHeatmapFlow(page: Page, info: TestInfo) {
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await installOfficialHeatmap(page)
   await nav(page, '学习概览').click()
   await expect(heatmap(page).locator('.review-heatmap-total')).toHaveText(

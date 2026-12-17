@@ -3,7 +3,8 @@ import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { MaterialSearchHit } from '@repeaty/plugin-api'
 import { usePluginManager } from '../plugins/manager'
 import { t } from '../i18n'
-import { UiButton, UiInput, UiSelect, UiCheckbox } from './ui'
+import { SlidersHorizontal, CornerDownLeft } from '@lucide/vue'
+import { UiButton, UiIconButton, UiInput, UiSelect, UiCheckbox } from './ui'
 import type { MaterialKnowledge } from '../composables/material-knowledge'
 import { readSynonyms } from '../material-search-settings'
 
@@ -112,23 +113,69 @@ async function search(more = false) {
     }
   }
 }
-function rebuild() {
-  clear()
-  props.knowledge?.rebuild()
-  if (query.value.trim()) void search()
+// The results list and the synonym options float below the one-row toolbar so
+// searching never pushes the reader down; both close on Escape or an outside
+// pointer, and stay in this region so its accessible name keeps scoping them.
+const root = ref<HTMLElement>()
+const resultsOpen = ref(false),
+  optionsOpen = ref(false)
+const hasFeedback = computed(
+  () => !!progress.value || !!error.value || searched.value || hits.value.length > 0,
+)
+watch([loading, searched, error], ([busy, done, issue]) => {
+  if (busy || done || issue) {
+    optionsOpen.value = false
+    resultsOpen.value = true
+  }
+})
+function toggleOptions() {
+  optionsOpen.value = !optionsOpen.value
+  if (optionsOpen.value) resultsOpen.value = false
+}
+function formFocusin(event: FocusEvent) {
+  if ((event.target as Element | null)?.closest('.material-search-options-toggle')) return
+  optionsOpen.value = false
+  resultsOpen.value = hasFeedback.value
+}
+function dismiss(event: PointerEvent) {
+  if (root.value && !root.value.contains(event.target as Node)) {
+    resultsOpen.value = false
+    optionsOpen.value = false
+  }
+}
+function escape(event: KeyboardEvent) {
+  if (!resultsOpen.value && !optionsOpen.value) return
+  event.stopPropagation()
+  resultsOpen.value = false
+  optionsOpen.value = false
+}
+watch(
+  () => resultsOpen.value || optionsOpen.value,
+  (open) =>
+    open
+      ? document.addEventListener('pointerdown', dismiss, true)
+      : document.removeEventListener('pointerdown', dismiss, true),
+)
+onUnmounted(() => document.removeEventListener('pointerdown', dismiss, true))
+function openSettings() {
+  optionsOpen.value = false
+  emit('settings')
 }
 </script>
 
 <template>
   <section
     v-if="knowledge || providers.length"
+    ref="root"
     class="material-search"
     :aria-label="t('材料全文搜索')"
+    @keydown.esc="escape"
   >
-    <form class="material-search-form" @submit.prevent="search()">
+    <form class="material-search-form" @submit.prevent="search()" @focusin="formFocusin">
       <UiSelect
         v-if="providers.length"
         v-model="choice"
+        class="material-search-provider"
         :aria-label="t('材料搜索提供方')"
         :items="[
           ...(knowledge ? [{ value: 'library', label: t('当前学习库') }] : []),
@@ -137,79 +184,142 @@ function rebuild() {
       />
       <UiInput
         v-model="query"
+        class="material-search-input"
         icon="i-lucide-search"
+        enterkeyhint="search"
         :placeholder="t('搜索材料内容…')"
         :aria-label="t('材料全文搜索')"
       />
-      <UiButton type="submit" :disabled="loading || !query.trim()">{{ t('搜索') }}</UiButton>
+      <UiIconButton
+        v-if="!loading"
+        type="submit"
+        class="material-search-submit"
+        :class="{ 'is-idle': !query.trim() }"
+        :disabled="!query.trim()"
+        :label="t('搜索')"
+        :title="t('搜索（回车）')"
+        ><CornerDownLeft :size="15" aria-hidden="true"
+      /></UiIconButton>
       <UiButton v-if="loading" variant="ghost" @click="clear">{{ t('取消') }}</UiButton>
+      <UiIconButton
+        v-if="knowledge && choice === 'library'"
+        class="material-search-options-toggle"
+        :label="t('搜索选项')"
+        aria-controls="material-search-options"
+        :aria-expanded="optionsOpen"
+        :data-active="!expand || undefined"
+        @click="toggleOptions"
+        ><SlidersHorizontal :size="15" aria-hidden="true"
+      /></UiIconButton>
     </form>
-    <div v-if="knowledge && choice === 'library'" class="material-search-options">
+    <div
+      v-if="knowledge && choice === 'library'"
+      v-show="optionsOpen"
+      id="material-search-options"
+      class="material-search-options material-search-popover"
+      role="group"
+      :aria-label="t('搜索选项')"
+    >
       <UiCheckbox v-model="expand" :label="t('扩展同义词')" />
-      <UiButton variant="ghost" @click="emit('settings')">{{ t('同义词设置') }}</UiButton>
-      <UiButton variant="ghost" :disabled="loading" @click="rebuild">{{
-        t('重建检索索引')
+      <UiButton variant="ghost" @click="openSettings">{{ t('同义词设置') }}</UiButton>
+    </div>
+    <div
+      v-if="hasFeedback"
+      v-show="resultsOpen"
+      class="material-search-panel material-search-popover"
+    >
+      <p v-if="progress" role="status" class="form-note">{{ progress }}</p>
+      <p v-if="error" role="alert" class="form-note">{{ error }}</p>
+      <p v-if="searched && !hits.length" role="status" class="form-note">
+        {{ t('没有找到材料。') }}
+      </p>
+      <ul v-if="hits.length" class="material-search-results" :aria-label="t('材料搜索结果')">
+        <li v-for="(hit, index) in hits" :key="`${hit.sourceId}:${index}`">
+          <UiButton
+            class="material-search-result"
+            variant="ghost"
+            :disabled="busy"
+            @click="emit('open', hit)"
+          >
+            <span>{{ hit.title }}</span
+            ><span class="form-note">{{ hit.snippet }}</span>
+          </UiButton>
+        </li>
+      </ul>
+      <UiButton v-if="cursor" variant="ghost" :disabled="loading" @click="search(true)">{{
+        t('加载更多')
       }}</UiButton>
     </div>
-    <p v-if="progress" role="status" class="form-note">{{ progress }}</p>
-    <p v-if="error" role="alert" class="form-note">{{ error }}</p>
-    <p v-if="searched && !hits.length" role="status" class="form-note">
-      {{ t('没有找到材料。') }}
-    </p>
-    <ul v-if="hits.length" class="material-search-results" :aria-label="t('材料搜索结果')">
-      <li v-for="(hit, index) in hits" :key="`${hit.sourceId}:${index}`">
-        <UiButton
-          class="material-search-result"
-          variant="ghost"
-          :disabled="busy"
-          @click="emit('open', hit)"
-        >
-          <span>{{ hit.title }}</span
-          ><span class="form-note">{{ hit.snippet }}</span>
-        </UiButton>
-      </li>
-    </ul>
-    <UiButton v-if="cursor" variant="ghost" :disabled="loading" @click="search(true)">{{
-      t('加载更多')
-    }}</UiButton>
   </section>
 </template>
 
 <style scoped>
 .material-search {
-  display: grid;
-  gap: 0.5rem;
+  position: relative;
+  display: flex;
+  min-width: 0;
 }
 .material-search-form {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
   align-items: center;
-  gap: 0.5rem;
+  min-width: 0;
+  gap: 0.25rem;
 }
-.material-search-form :deep(.ui-input),
-.material-search-form > :first-child {
+.material-search-provider {
+  flex: 0 1 9rem;
   min-width: 0;
 }
-.material-search-form :deep([data-slot='root']:has(input)) {
+.material-search-input {
   flex: 1;
-  min-width: min(16rem, 100%);
+  min-width: 8rem;
+}
+.material-search-submit.is-idle {
+  visibility: hidden;
+}
+.material-search-options-toggle[data-active='true'] {
+  color: var(--ui-primary);
+}
+.material-search-options-toggle[aria-expanded='true'] {
+  background: var(--app-selected);
+  color: var(--app-nav-ink);
+}
+.material-search-popover {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  z-index: 40;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  box-shadow: var(--shadow-popover);
 }
 .material-search-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  font-size: var(--font-size-caption);
-  color: var(--ui-text-muted);
+  right: 0;
+  z-index: 41;
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  min-width: 12rem;
+  padding: 0.5rem 0.625rem;
+  font-size: var(--font-size-meta);
+}
+.material-search-panel {
+  right: 0;
+  width: max(100%, min(32rem, 80vw));
+  max-height: min(26rem, 60vh);
+  overflow: auto;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.375rem;
+}
+.material-search-panel > .form-note {
+  margin: 0;
+  padding: 0.375rem 0.5rem;
 }
 .material-search-results {
-  margin: 0.25rem 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--radius-md);
-  background: var(--ui-bg);
-  overflow: hidden;
 }
 .material-search-results li + li {
   border-top: 1px solid var(--ui-border-muted);
@@ -220,8 +330,8 @@ function rebuild() {
   align-items: flex-start;
   text-align: left;
   width: 100%;
-  padding: 0.625rem 0.875rem;
-  border-radius: 0;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-sm);
   white-space: normal;
 }
 .material-search-result .form-note {
@@ -229,5 +339,12 @@ function rebuild() {
   font-weight: 400;
   font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
+}
+@media (prefers-reduced-transparency: no-preference) {
+  .material-search-popover {
+    background: color-mix(in srgb, var(--paper) 94%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
 }
 </style>

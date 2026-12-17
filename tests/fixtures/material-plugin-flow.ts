@@ -17,6 +17,7 @@ import {
   selectPlugin,
 } from './settings-flow'
 import { localLibrary } from './source-excerpt-flow'
+import { clickSourceReaderAction } from './source-controls'
 import { selectUiValue } from './ui-flow'
 
 const id = 'structured-study-example'
@@ -52,6 +53,7 @@ async function prepare(page: Page, info: TestInfo) {
   library.notes = []
   library.cards = []
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'material-plugin-empty.json',
@@ -59,7 +61,7 @@ async function prepare(page: Page, info: TestInfo) {
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   // The host has already been built. The example compiles separately using only the public SDK.
   const bundle = await buildPlugin(resolve('docs/examples/material-plugin'), {
     outdir: info.outputPath('independent-material-plugin'),
@@ -200,7 +202,7 @@ export async function materialPluginFlow(page: Page, info: TestInfo) {
   await expect(page.getByTestId('structured-study-reader')).toBeVisible()
   await expect(page.getByTestId('structured-study-text')).toHaveText(text)
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出原件', exact: true }).click()
+  await clickSourceReaderAction(page, '导出原件')
   const exported = await download
   const path = await exported.path()
   expect(path).not.toBeNull()
@@ -239,7 +241,9 @@ export async function materialPluginFlow(page: Page, info: TestInfo) {
   await expect(page.getByTestId('structured-study-reader')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: '材料正文', exact: true })).toHaveValue(text)
   expect(persistentLearning(await localLibrary(page))).toEqual(learned)
-  await expect(page.getByRole('button', { name: '导出原件', exact: true })).toBeVisible()
+  await page.locator('.source-reader-heading .source-more-menu').click()
+  await expect(page.getByRole('menuitem', { name: '导出原件', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await openPluginManager(page)
   await selectPlugin(page, id)

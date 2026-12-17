@@ -16,7 +16,9 @@ import { appearanceMessages } from './appearance'
 import { syncMessages } from './sync'
 import { proxyMessages } from './proxy'
 import { logMessages } from './logs'
+import { macosSheetMessages } from './macos-sheets'
 export const en = {
+  ...macosSheetMessages,
   ...logMessages,
   ...proxyMessages,
   ...syncMessages,
@@ -114,6 +116,8 @@ export const en = {
   '当前环境不支持插件后台解析。': 'Plugin background parsing is not supported in this environment.',
   展开侧栏: 'Expand sidebar',
   收起侧栏: 'Collapse sidebar',
+  切换侧栏: 'Toggle sidebar',
+  'GitHub 仓库': 'GitHub repository',
   帮助: 'Help',
   '{p0} 个卡组 · {p1} 张卡片': '{p0} decks · {p1} cards',
   当前卡组: 'Current deck',
@@ -1014,6 +1018,7 @@ export const en = {
   '最多保存 100 个常用筛选。': 'Save up to 100 filters.',
   升级前快照: 'Before upgrade',
   自动备份: 'Automatic backup',
+  定时快照: 'Scheduled snapshot',
   '数据已在另一个标签页更新，请刷新页面后重试。':
     'Data was updated in another tab. Refresh the page and try again.',
   '媒体内容与文件信息不一致。': 'Media contents do not match the file metadata.',

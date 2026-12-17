@@ -52,7 +52,7 @@ export async function saveSource(page: Page) {
   if (await dialog.getByRole('button', { name: '预览材料', exact: true }).count())
     await previewCollection(dialog)
   await commitCollection(dialog)
-  await page.getByRole('button', { name: '查看 Markdown 原文', exact: true }).click()
+  await showSourceText(page)
   await expect(page.getByRole('textbox', { name: '材料正文', exact: true })).toHaveValue(sourceText)
 }
 

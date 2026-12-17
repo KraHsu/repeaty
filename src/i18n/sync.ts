@@ -465,4 +465,16 @@ export const syncMessages = {
   困难: 'Hard',
   良好: 'Good',
   简单: 'Easy',
+  同步如何工作: 'How sync works',
+  端到端加密: 'End-to-end encrypted',
+  '内容在离开这台设备前完成加密，中继服务器无法读取你的卡片、记录和材料。':
+    'Content is encrypted before it leaves this device. The relay server cannot read your cards, records or materials.',
+  '需要自建 HTTPS 中继服务器': 'Requires your own HTTPS relay server',
+  '目前没有官方托管的同步服务。开始前请准备一个自建或可信的 HTTPS 中继服务器地址。':
+    'There is no official hosted sync service yet. Before you start, have the address of a self-hosted or trusted HTTPS relay server ready.',
+  同步范围: 'What syncs',
+  '同步卡片、复习记录、学习材料与附件；设备凭据和插件信任保留在各自设备上，不会同步。':
+    'Cards, review history, study materials and attachments sync. Device credentials and plugin trust stay on each device and never sync.',
+  '同步仍需手动点击「立即同步」，下载完成后若无冲突将自动合入。':
+    'Sync runs when you click “Sync now”. Once the download finishes, updates merge automatically if there are no conflicts.',
 } as const

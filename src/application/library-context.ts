@@ -47,6 +47,7 @@ export interface CommitOptions {
   undoBarrier?: boolean
   operationHistory?: OperationHistory
   queue?: boolean
+  skipCheckpoint?: boolean
 }
 export interface ExclusiveTransaction {
   commit(

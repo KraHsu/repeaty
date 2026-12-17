@@ -15,7 +15,10 @@ export default defineConfig(({ mode }) => {
     base: desktop ? '/' : process.env.VITE_BASE_PATH || '/',
     optimizeDeps: { entries: ['index.html'] },
     define: { __REPEATY_EDITION__: JSON.stringify(edition) },
-    server: { watch: { ignored: ['**/target/**'] } },
+    server: {
+      headers: { 'Cache-Control': 'no-store' },
+      watch: { ignored: ['**/target/**'] },
+    },
     resolve: {
       alias: {
         '@repeaty-collection-platform': fileURLToPath(

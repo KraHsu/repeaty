@@ -330,9 +330,18 @@ impl Sessions {
         target: &Path,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<crate::backup::Summary> {
+        self.backup_with_progress(token, target, cancel, &mut |_| {})
+    }
+    pub fn backup_with_progress(
+        &self,
+        token: &str,
+        target: &Path,
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(crate::backup::Progress),
+    ) -> Result<crate::backup::Summary> {
         let active = self.active.as_ref().ok_or(Error("workspace-not-open"))?;
         active.library.guard(token)?;
-        crate::backup::create(&active.library, target, cancel)
+        crate::backup::create_with_progress(&active.library, target, cancel, on_progress)
     }
     pub fn inspect_backup(path: &Path) -> Result<crate::backup::Summary> {
         crate::backup::inspect(path)
@@ -345,6 +354,13 @@ impl Sessions {
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<crate::backup::Summary> {
         crate::backup::inspect_with_cancel(path, cancel)
+    }
+    pub fn inspect_backup_with_progress(
+        path: &Path,
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(crate::backup::Progress),
+    ) -> Result<crate::backup::Summary> {
+        crate::backup::inspect_with_progress(path, cancel, on_progress)
     }
     pub fn search_backup_checked_with_cancel(
         path: &Path,
@@ -394,6 +410,23 @@ impl Sessions {
     ) -> Result<Value> {
         crate::backup::restore_items_with_cancel(archive, target, expected_digest, paths, cancel)
     }
+    pub fn restore_backup_items_with_progress(
+        archive: &Path,
+        target: &Path,
+        expected_digest: &str,
+        paths: &[String],
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(crate::backup::Progress),
+    ) -> Result<Value> {
+        crate::backup::restore_items_with_progress(
+            archive,
+            target,
+            expected_digest,
+            paths,
+            cancel,
+            on_progress,
+        )
+    }
     pub fn restore_backup_with_cancel(
         &mut self,
         epoch: &str,
@@ -402,6 +435,24 @@ impl Sessions {
         expected_digest: &str,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Value> {
+        self.restore_backup_with_progress(
+            epoch,
+            archive,
+            target,
+            expected_digest,
+            cancel,
+            &mut |_| {},
+        )
+    }
+    pub fn restore_backup_with_progress(
+        &mut self,
+        epoch: &str,
+        archive: &Path,
+        target: &Path,
+        expected_digest: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+        on_progress: &mut dyn FnMut(crate::backup::Progress),
+    ) -> Result<Value> {
         self.check_epoch(epoch)?;
         if let Some(active) = &self.active
             && fs::canonicalize(target.parent().ok_or(Error("invalid-path"))?)?
@@ -409,7 +460,13 @@ impl Sessions {
         {
             return Err(Error("backup-target-in-workspace"));
         }
-        let restored = crate::backup::restore(archive, target, expected_digest, cancel)?;
+        let restored = crate::backup::restore_with_progress(
+            archive,
+            target,
+            expected_digest,
+            cancel,
+            on_progress,
+        )?;
         let active = self.open_library(&restored, None, false)?;
         self.index.execute("INSERT INTO recent VALUES(?1,?2,?3) ON CONFLICT(path) DO UPDATE SET id=excluded.id,used=excluded.used",params![restored.to_str().ok_or(Error("invalid-path"))?,active.library.id,chrono::Utc::now().timestamp_millis()])?;
         self.index.execute("DELETE FROM recent WHERE path NOT IN (SELECT path FROM recent ORDER BY used DESC,path LIMIT 8)",[])?;

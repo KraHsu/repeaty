@@ -80,6 +80,8 @@ pub struct Save {
     pub scan_hash: Option<String>,
     #[serde(default)]
     pub asset_observations: Vec<working_media::Observation>,
+    #[serde(default)]
+    pub skip_checkpoint: bool,
 }
 
 struct Lock(File);

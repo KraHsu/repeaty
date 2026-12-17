@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test'
 
 async function backup(page: Page) {
   await page.getByRole('button', { name: '备份与恢复', exact: true }).click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   return parseArchive(new Blob([await readFile((await (await download).path())!)]))

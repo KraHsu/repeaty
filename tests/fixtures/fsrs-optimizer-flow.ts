@@ -87,6 +87,7 @@ export async function fsrsOptimizerFlow(page: Page, info: TestInfo, workspaceSwi
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   const library = optimizerHistoryLibrary()
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'fsrs-history.json',
@@ -94,7 +95,7 @@ export async function fsrsOptimizerFlow(page: Page, info: TestInfo, workspaceSwi
     buffer: Buffer.from(JSON.stringify(library)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   for (const close of await page.getByRole('button', { name: '关闭提示', exact: true }).all())
     await close.click()
   await expect.poll(async () => (await readLibrary(page)).reviews.length).toBe(1440)

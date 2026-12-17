@@ -185,7 +185,9 @@ function resetNumber(event: FocusEvent) {
         @update:model-value="previewRange"
         @change="commitRange"
       />
-      <output :for="controlId" class="shrink-0 text-sm text-muted"
+      <output
+        :for="controlId"
+        class="min-w-[4.5em] shrink-0 text-right text-sm text-muted tabular-nums"
         >{{ draft }}<span v-if="unit"> {{ unit }}</span></output
       >
     </div>

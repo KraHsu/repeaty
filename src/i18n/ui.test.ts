@@ -68,7 +68,7 @@ async function openLanguageSettings() {
   // Follow the category containing this control. Waiting for every dynamic import
   // also waits for unrelated gesture, language-pack and plugin settings in the parent
   // category; those panels have their own tests and need not mount for this flow.
-  const category = '[data-category-key="general.appearance"]'
+  const category = '[data-category-key="general.language"]'
   await vi.waitFor(() => expect(host.querySelector(category)).not.toBeNull())
   host.querySelector<HTMLButtonElement>(category)!.click()
   await vi.waitFor(() => expect(languageInput()).toBeInstanceOf(HTMLButtonElement))
@@ -240,6 +240,9 @@ it('translates an already visible backup error and legacy snapshot labels withou
   )
   button('Backup & recovery').click()
   await nextTick()
+  // Import lives on its own tab; the hidden file input stays at the page root.
+  await vi.waitFor(() => expect(button('Import & Export')).toBeDefined())
+  button('Import & Export').click()
   await vi.waitFor(() => expect(button('Replace current library').disabled).toBe(false))
   const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!
   Object.defineProperty(fileInput, 'files', {
@@ -251,14 +254,16 @@ it('translates an already visible backup error and legacy snapshot labels withou
   )
   await language('zh-CN')
   expect(document.querySelector('[role="alert"]')!.textContent).toContain('不是有效的 JSON')
+  button('概览').click()
   await vi.waitFor(() => expect(button('立即创建快照').disabled).toBe(false))
   button('立即创建快照').click()
+  button('快照').click()
   await vi.waitFor(() =>
-    expect(host.querySelector('.snapshot-list')!.textContent).toContain('手动快照'),
+    expect(host.querySelector('.bk-timeline')!.textContent).toContain('手动快照'),
   )
   await language('en')
-  expect(host.querySelector('.snapshot-list')!.textContent).toContain('Manual snapshot')
-  expect(host.querySelector('.backup-meta')!.textContent).toContain('Cards: 27')
+  expect(host.querySelector('.bk-timeline')!.textContent).toContain('Manual snapshot')
+  expect(host.querySelector('.bk-timeline')!.textContent).toContain('27 cards')
   const repository = createRepository()
   expect((await repository.load()).library.decks[0]!.name).toContain('Start here: FSRS & Repeaty')
   await repository.close()

@@ -17,6 +17,7 @@ import type { ReadingRound } from '../../core/reading-round'
 import type { ReadingProgress } from '../../composables/useReadingProgress'
 import { useReadingPanels } from '../../composables/useReadingPanels'
 import { createMaterialKnowledge } from '../../composables/material-knowledge'
+import { registerMaterialSearchIndex } from '../../settings/search-index'
 import type { MaterialWorkbenchActions } from '../material-workbench-actions'
 import { buildReaderActions } from './constants'
 import { useSourceQueueFilters } from './useSourceQueueFilters'
@@ -100,12 +101,15 @@ export function useSourcePanelState(
       read: (id, signal, mediaId) => props.read(id, signal, mediaId),
     })
   const knowledge = shallowRef(newKnowledge())
+  let unregisterSearchIndex = registerMaterialSearchIndex(props.scope, knowledge.value)
   const wikiTarget = ref<string>()
   watch(
     () => props.scope,
-    () => {
+    (nextScope) => {
+      unregisterSearchIndex()
       knowledge.value.dispose()
       knowledge.value = newKnowledge()
+      unregisterSearchIndex = registerMaterialSearchIndex(nextScope, knowledge.value)
       wikiTarget.value = undefined
     },
     { flush: 'sync' },
@@ -113,6 +117,7 @@ export function useSourcePanelState(
 
   onUnmounted(() => {
     alive = false
+    unregisterSearchIndex()
     knowledge.value.dispose()
     releaseReading?.()
   })

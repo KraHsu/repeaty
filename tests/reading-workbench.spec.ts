@@ -70,8 +70,9 @@ async function open(page: Page, title: string) {
   )
 }
 async function preview(page: Page) {
-  const toggle = page.getByRole('button', { name: '阅读 Markdown 预览', exact: true })
-  if (await toggle.isVisible()) await toggle.click()
+  if (!(await page.locator('.source-markdown-preview').isVisible())) {
+    await clickSourceReaderAction(page, '阅读 Markdown 预览')
+  }
   await expect(page.locator('.source-markdown-preview')).toHaveAttribute('aria-busy', 'false')
 }
 async function selectSecondBold(page: Page, quote: string) {
@@ -317,7 +318,8 @@ test('fulltext search, persisted synonyms, stable Wiki previews and backlinks sh
     )
     .toBe('retain')
 
-  await search.getByRole('button', { name: '同义词设置', exact: true }).click()
+  await search.getByRole('button', { name: '搜索选项', exact: true }).click()
+  await page.getByRole('button', { name: '同义词设置', exact: true }).click()
   await expect(page.locator('[data-category-key="general.search"]')).toHaveAttribute(
     'aria-selected',
     'true',
@@ -331,7 +333,9 @@ test('fulltext search, persisted synonyms, stable Wiki previews and backlinks sh
   await search.getByRole('button', { name: '搜索', exact: true }).click()
   await expect(search.locator('.material-search-result')).toHaveCount(1)
   await expect(search.locator('.material-search-result')).toContainText(target.title)
-  await search.getByRole('checkbox', { name: '扩展同义词', exact: true }).uncheck()
+  await search.getByRole('button', { name: '搜索选项', exact: true }).click()
+  await page.getByRole('checkbox', { name: '扩展同义词', exact: true }).uncheck()
+  await page.keyboard.press('Escape')
   await search.getByRole('button', { name: '搜索', exact: true }).click()
   await expect(search.getByRole('status')).toHaveText('没有找到材料。')
   await open(page, target.title)

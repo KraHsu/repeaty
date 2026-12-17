@@ -26,6 +26,7 @@ import type { AutomationApi } from '@repeaty/plugin-api'
 import type { StudyHostApi } from '@repeaty/plugin-api'
 import type { PluginAssets } from './assets'
 import AppPage from '../components/AppPage.vue'
+import AppModal from '../components/AppModal.vue'
 import {
   SettingGroup,
   SettingSection,
@@ -393,6 +394,7 @@ export function createPluginApi(
     PracticeHistory,
     AttemptBody,
     AppPage,
+    AppModal,
     SettingGroup,
     SettingSection,
     SettingField,

@@ -233,7 +233,7 @@ export async function reviewActions027Flow(page: Page, read: () => Promise<Libra
   }
   await page.getByLabel('更多操作', { exact: true }).click()
   await page.getByRole('menuitem', { name: /^删除/ }).click()
-  const confirm = page.getByRole('dialog', { name: '删除笔记', exact: true })
+  const confirm = page.getByRole('alertdialog', { name: '删除笔记', exact: true })
   await expect(confirm).toContainText('2 张')
   await page.keyboard.press('Escape')
   await expect(confirm).toHaveCount(0)

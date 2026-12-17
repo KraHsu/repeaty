@@ -14,6 +14,7 @@ import {
   selectPlugin,
 } from './settings-flow'
 import { localLibrary } from './source-excerpt-flow'
+import { clickSourceReaderAction } from './source-controls'
 import { clickCardRowMenuAction, clickExportLegacyJson, selectUiValue } from './ui-flow'
 
 const title = '公式叶子遮挡 · 分母与根号'
@@ -29,6 +30,7 @@ async function prepare(page: Page, info: TestInfo) {
   initial.cards = []
   const library = addSource(initial, prepared.source, prepared.asset)
   await nav(page, '备份与恢复').click()
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   await expect(page.getByRole('button', { name: '替换当前学习库', exact: true })).toBeEnabled()
   await page.getByLabel('导入备份文件').setInputFiles({
     name: 'formula-source.json',
@@ -36,7 +38,7 @@ async function prepare(page: Page, info: TestInfo) {
     buffer: Buffer.from(await exportBackup(library, async () => prepared.asset.blob)),
   })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   const bundle = await buildPlugin(resolve('plugins/visual-occlusion'), {
     outdir: info.outputPath('visual-occlusion'),
   })
@@ -60,7 +62,7 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
   await prepare(page, info)
   await nav(page, '学习材料').click()
   await page.locator('.source-list-title').filter({ hasText: title }).click()
-  await page.getByRole('button', { name: '制作公式遮挡题', exact: true }).click()
+  await clickSourceReaderAction(page, '制作公式遮挡题')
   const tool = page.getByRole('dialog', { name: '制作公式遮挡题', exact: true })
   await tool.locator('[data-formula-leaf]').filter({ hasText: /^c$/ }).click()
   await tool.getByRole('button', { name: '添加遮挡区域', exact: true }).click()
@@ -125,6 +127,7 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
   const portable = parseBackup(await readFile(path!, 'utf8'))
   expect(portable.retired?.[0]?.cards[0]).toEqual(graded)
   expect(portable.retired?.[0]?.reviews).toEqual(rated.reviews)
+  await page.getByRole('tab', { name: '导入与导出', exact: true }).click()
   const archiveDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出数据包', exact: true }).click()
   const archivePath = await (await archiveDownload).path(),
@@ -136,7 +139,7 @@ export async function formulaOcclusionFlow(page: Page, info: TestInfo) {
     .getByLabel('导入备份文件')
     .setInputFiles({ name: 'formula-retired.repeaty', mimeType: 'application/zip', buffer: bytes })
   await page.getByRole('button', { name: '替换并恢复', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.reload()
   await nav(page, '全部卡片').click()
   await clickCardRowMenuAction(page.locator('.card-table tbody tr').first(), '编辑')
@@ -238,7 +241,7 @@ export async function imageOcclusionFlow(page: Page, info: TestInfo) {
     )
     .toBe(120)
   await annotation.getByRole('button', { name: '关闭', exact: true }).click()
-  await page.getByRole('button', { name: '制作图片遮挡题', exact: true }).click()
+  await clickSourceReaderAction(page, '制作图片遮挡题')
   const tool = page.getByRole('dialog', { name: '制作图片遮挡题', exact: true })
   await expect(tool.getByRole('button', { name: '创建 1 张卡片', exact: true })).toBeEnabled()
   await tool.locator('.vo-stage').scrollIntoViewIfNeeded()

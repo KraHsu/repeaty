@@ -42,7 +42,13 @@ function setup() {
   const exportData = vi.fn(async () => JSON.stringify(emptyLibrary()))
   const restoreSnapshot = vi.fn(async () => {})
   const restore = vi.fn(async () => {})
+  const createCheckpoint = vi.fn()
+  const diffCheckpoint = vi.fn()
+  const backups = ref<unknown[]>([])
   const workspace = {
+    createCheckpoint,
+    diffCheckpoint,
+    backups,
     scope,
     busy,
     getBackup,
@@ -79,6 +85,9 @@ function setup() {
     getBackup,
     exportArchive,
     exportData,
+    createCheckpoint,
+    diffCheckpoint,
+    backups,
     actions,
   }
 }
@@ -205,5 +214,46 @@ describe('useBackupActions concurrency guards (R7)', () => {
     expect(createObjectURL).not.toHaveBeenCalled()
     expect(click).not.toHaveBeenCalled()
     expect(notice.value).toEqual({ text: '已取消备份操作', error: false })
+  })
+})
+
+describe('useBackupActions snapshots', () => {
+  const summary = {
+    id: 'snap',
+    createdAt: '2026-12-10T00:00:00.000Z',
+    revision: 4,
+    reason: '手动快照',
+    cards: 1,
+    notes: 1,
+    sources: 0,
+    kind: 'manual' as const,
+    label: '考前整理完',
+    note: null,
+    pinned: true,
+    estimatedPinnedBytes: 0,
+  }
+  it('reports honestly when a manual snapshot was deduplicated (S10)', async () => {
+    const { actions, createCheckpoint, notice } = setup()
+    createCheckpoint.mockResolvedValueOnce({ created: true, checkpoint: summary })
+    await actions.createSnapshot({ label: '考前整理完', pinned: true })
+    expect(createCheckpoint).toHaveBeenCalledWith({ label: '考前整理完', pinned: true })
+    expect(notice.value).toEqual({ text: '快照已创建', error: false })
+
+    createCheckpoint.mockResolvedValueOnce({ created: false, checkpoint: summary })
+    const result = await actions.createSnapshot({})
+    expect(result?.created).toBe(false)
+    expect(notice.value).toEqual({ text: '内容与最近的快照相同，未新建', error: false })
+  })
+
+  it('opens the restore confirmation with the summary and a best-effort diff', async () => {
+    const { actions, getBackup, diffCheckpoint, backups, modal } = setup()
+    backups.value = [summary]
+    getBackup.mockResolvedValueOnce(fixture())
+    diffCheckpoint.mockRejectedValueOnce(new Error('diff unavailable'))
+    await actions.openSnapshot('snap')
+    expect(modal.value).toBe('snapshot')
+    expect(actions.pendingSnapshotSummary.value).toEqual(summary)
+    expect(actions.pendingSnapshotDiff.value).toBeUndefined()
+    expect(diffCheckpoint).toHaveBeenCalledWith('snap', 0, 1)
   })
 })
