@@ -103,7 +103,14 @@ fn item<R: Runtime, M: Manager<R>>(
     command: MenuCommand,
     label: &str,
 ) -> tauri::Result<MenuItem<R>> {
-    MenuItem::with_id(manager, command.id(), label, true, command.accelerator())
+    // This menu is attached only on macOS; `muda` on Windows rejects `Cmd` (`Modifiers::META`)
+    // when unit tests construct the menu there.
+    let accelerator = if cfg!(target_os = "windows") && command == MenuCommand::ToggleSidebar {
+        None
+    } else {
+        command.accelerator()
+    };
+    MenuItem::with_id(manager, command.id(), label, true, accelerator)
 }
 
 /// Builds the application menu without attaching it.

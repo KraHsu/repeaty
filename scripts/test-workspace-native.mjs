@@ -436,7 +436,7 @@ try {
     'retirement restored after restart',
   )
   // Retired notes moved to 备份与恢复 → 存储空间 in Wave 2; restore uses archived metadata.
-  await navigate('backup')
+  await navigate('data')
   await until(
     () =>
       execute(
